@@ -9,4 +9,5 @@ SOURCE sql/01_schema/07_areas.sql;
 SOURCE sql/01_schema/08_locations.sql;
 SOURCE sql/01_schema/09_user_accounts.sql;
 SOURCE sql/01_schema/10_officer_leaves.sql;
+SOURCE sql/01_schema/11_persons.sql;
 SOURCE sql/01_schema/99_audit_logs.sql;

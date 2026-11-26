@@ -1,0 +1,12 @@
+USE master;
+GO
+IF DB_ID('casevault') IS NOT NULL
+BEGIN
+  ALTER DATABASE casevault SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+  DROP DATABASE casevault;
+END
+GO
+CREATE DATABASE casevault;
+GO
+USE casevault;
+GO

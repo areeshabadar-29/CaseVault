@@ -1,4 +1,6 @@
-INSERT INTO officers (officer_id, station_id, full_name, badge_number, `rank`, duty_status) VALUES
+-- 02_seed_organisation.sql
+SET IDENTITY_INSERT officers ON;
+INSERT INTO officers (officer_id, station_id, full_name, badge_number, [rank], duty_status) VALUES
  (1, 1,'Tariq Mahmood','GB-1001','Superintendent','Active'),
  (2, 1,'Ayesha Khan','GB-1002','Inspector','Active'),
  (3, 1,'Bilal Ahmed','GB-1003','Sub-Inspector','Active'),
@@ -11,14 +13,14 @@ INSERT INTO officers (officer_id, station_id, full_name, badge_number, `rank`, d
  (10,3,'Kamran Butt','AN-3002','Sub-Inspector','Active'),
  (11,3,'Zainab Iqbal','AN-3003','Inspector','Active'),
  (12,3,'Asad Javed','AN-3004','Sub-Inspector','Active');
+SET IDENTITY_INSERT officers OFF;
 
+SET IDENTITY_INSERT areas ON;
 INSERT INTO areas (area_id, area_name, station_id) VALUES
- (1,'Gulberg',1),
- (2,'Garden Town',1),
- (3,'Model Town',2),
- (4,'Township',2),
- (5,'Anarkali',3);
+ (1,'Gulberg',1),(2,'Garden Town',1),(3,'Model Town',2),(4,'Township',2),(5,'Anarkali',3);
+SET IDENTITY_INSERT areas OFF;
 
+SET IDENTITY_INSERT locations ON;
 INSERT INTO locations (location_id, area_id, address, latitude, longitude) VALUES
  (1, 1,'Main Boulevard, near Liberty Market',31.510400,74.343800),
  (2, 1,'MM Alam Road, outside a restaurant',31.512300,74.349100),
@@ -30,3 +32,5 @@ INSERT INTO locations (location_id, area_id, address, latitude, longitude) VALUE
  (8, 4,'Township, main commercial area',31.452600,74.309700),
  (9, 5,'Anarkali Bazaar, food street',31.567500,74.311200),
  (10,5,'Mall Road, near the bank',31.563900,74.319800);
+SET IDENTITY_INSERT locations OFF;
+GO

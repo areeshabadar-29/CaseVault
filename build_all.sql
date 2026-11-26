@@ -16,6 +16,7 @@ SOURCE sql/01_schema/10_officer_leaves.sql;
 -- ... remaining B and C files ...
 
 -- Level 6 (A): last, because it points at user_accounts
+SOURCE sql/01_schema/11_persons.sql;
 SOURCE sql/01_schema/99_audit_logs.sql;
 
 -- Seed data (A first, then B and C)

@@ -1,26 +1,24 @@
--- Level 0 to 2 (A)
-SOURCE sql/01_schema/01_roles.sql;
-SOURCE sql/01_schema/02_police_stations.sql;
-SOURCE sql/01_schema/03_crime_categories.sql;
-SOURCE sql/01_schema/04_case_statuses.sql;
-SOURCE sql/01_schema/05_incident_statuses.sql;
-SOURCE sql/01_schema/06_officers.sql;
-SOURCE sql/01_schema/07_areas.sql;
-SOURCE sql/01_schema/08_locations.sql;
-SOURCE sql/01_schema/09_user_accounts.sql;
-SOURCE sql/01_schema/10_officer_leaves.sql;
+:r sql/00_create_database.sql
+:r sql/01_schema/01_roles.sql
+:r sql/01_schema/02_police_stations.sql
+:r sql/01_schema/03_crime_categories.sql
+:r sql/01_schema/04_case_statuses.sql
+:r sql/01_schema/05_incident_statuses.sql
+:r sql/01_schema/06_officers.sql
+:r sql/01_schema/07_areas.sql
+:r sql/01_schema/08_locations.sql
+:r sql/01_schema/09_user_accounts.sql
+:r sql/01_schema/10_officer_leaves.sql
+-- :r sql/01_schema/11_persons.sql                 (C, after conversion)
+-- B's tables 12 to 17 go here when merged
+-- :r sql/01_schema/18_incident_participants.sql   (C)
+-- :r sql/01_schema/19_case_participants.sql       (C)
+-- :r sql/01_schema/20_evidence.sql                (C)
+-- :r sql/01_schema/21_suspect_details.sql         (C)
+-- :r sql/01_schema/22_statements.sql              (C)
+-- :r sql/01_schema/23_evidence_transfers.sql      (C)
+:r sql/01_schema/99_audit_logs.sql
 
--- B and C tables (their files, in create order)
--- SOURCE sql/01_schema/11_persons.sql;   (C)
--- SOURCE sql/01_schema/12_incidents.sql; (B)
--- ... remaining B and C files ...
-
--- Level 6 (A): last, because it points at user_accounts
-SOURCE sql/01_schema/11_persons.sql;
-SOURCE sql/01_schema/99_audit_logs.sql;
-
--- Seed data (A first, then B and C)
-SOURCE sql/02_seed/01_seed_reference.sql;
-SOURCE sql/02_seed/02_seed_organisation.sql;
-SOURCE sql/02_seed/03_seed_access.sql;
--- SOURCE sql/02_seed/... B and C seed files ...
+:r sql/02_seed/01_seed_reference.sql
+:r sql/02_seed/02_seed_organisation.sql
+:r sql/02_seed/03_seed_access.sql

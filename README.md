@@ -4,15 +4,15 @@
 Police case management database in MySQL.
 
 ## Requirements
-- MySQL 8.0.16 or later (CHECK constraints and recursive CTEs)
-- Engine InnoDB, character set utf8mb4
+- Microsoft SQL Server (any current version) with SSMS, or the sqlcmd tool
 
 ## Build
-Run from the repo root:
+Run from the repo root (replace localhost with your instance name if needed, such as .\SQLEXPRESS):
 
-    mysql -u root -p -e "DROP DATABASE IF EXISTS casevault; CREATE DATABASE casevault CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
-    mysql -u root -p casevault < build_all.sql
+    sqlcmd -S localhost -E -b -i build_all.sql
 
+This drops and recreates the casevault database, then creates all tables and loads the seed data.
+In SSMS: Query menu, turn on SQLCMD Mode, open build_all.sql, run it from the repo folder.
 ## Ownership
 | Member | Role | Name |
 | --- | --- | --- |

@@ -1,15 +1,13 @@
--- 22_statements.sql  (level 5)  Owner: Member C
--- U47: a statement is never edited or deleted; a correction is a NEW row.
--- TEXT (not VARCHAR) because a statement has no fixed maximum length.
-CREATE TABLE statements (
-  statement_id   INT AUTO_INCREMENT PRIMARY KEY,
-  participant_id INT NOT NULL,
-  recorded_by    INT NOT NULL,
-  statement_text TEXT NOT NULL,
-  recorded_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT chk_statements_text CHECK (CHAR_LENGTH(TRIM(statement_text)) > 0),
+-- 22_statements.sql  
+  statement_id   INT IDENTITY(1,1) PRIMARY KEY,
+  participant_id INT         NOT NULL,
+  recorded_by    INT         NOT NULL,
+  statement_text VARCHAR(MAX) NOT NULL,
+  recorded_at    DATETIME2   NOT NULL CONSTRAINT df_statements_recorded_at DEFAULT SYSDATETIME(),
+  CONSTRAINT chk_statements_text CHECK (LEN(LTRIM(RTRIM(statement_text))) > 0),
   CONSTRAINT fk_statements_case_participants FOREIGN KEY (participant_id)
-    REFERENCES case_participants (participant_id) ON DELETE RESTRICT,
+    REFERENCES case_participants (participant_id) ON DELETE NO ACTION,
   CONSTRAINT fk_statements_officers FOREIGN KEY (recorded_by)
-    REFERENCES officers (officer_id) ON DELETE RESTRICT
-) ENGINE=InnoDB;
+    REFERENCES officers (officer_id) ON DELETE NO ACTION
+);
+GO

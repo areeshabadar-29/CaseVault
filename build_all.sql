@@ -22,3 +22,9 @@
 :r sql/02_seed/01_seed_reference.sql
 :r sql/02_seed/02_seed_organisation.sql
 :r sql/02_seed/03_seed_access.sql
+
+:r sql/03_logic/functions_a.sql
+:r sql/03_logic/procedures_a.sql
+:r sql/03_logic/triggers_a.sql
+:r sql/03_logic/views_a.sql
+:r sql/03_logic/triggers_a_after_merge.sql

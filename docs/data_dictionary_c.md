@@ -1,67 +1,72 @@
-# Data dictionary: Member C tables
-(Copy this section into docs/data_dictionary.md.)
+# Data dictionary: Member C tables (SQL Server)
 
-Global choices: INT auto-increment keys (small, fast joins, no business meaning); every foreign key `ON DELETE RESTRICT` (nothing is deleted); DATETIME instead of TIMESTAMP (no 2038 limit, no time-zone conversion, so a recorded time never shifts); ENUM only for small fixed lists that never get extra attributes (roles in a case, dispositions); lookup tables for statuses that may grow (case and incident statuses, owned by A).
+Global choices:
+- **Keys:** `INT IDENTITY(1,1)` (small, fast joins, no business meaning).
+- **Foreign keys:** every one is `ON DELETE NO ACTION`, so nothing cascades and nothing is deleted. SQL Server has no `RESTRICT`; `NO ACTION` is the same behaviour.
+- **Times:** `DATETIME2` with default `SYSDATETIME()`. It has more precision than `DATETIME` and no `TIMESTAMP` surprises (in SQL Server `TIMESTAMP` is a row version, not a time).
+- **Fixed lists:** `VARCHAR` plus a `CHECK ... IN (...)`, because SQL Server has no `ENUM`. Used only for short lists that never gain attributes (roles in a case, dispositions, suspect status). Statuses that may grow are lookup tables, owned by A.
 
 ## persons
 | Column | Type | Why |
 |---|---|---|
-| person_id | INT PK AI | surrogate key |
-| full_name | VARCHAR(100) NOT NULL | a name never exceeds 100 characters; CHECK rejects blanks |
-| national_id | VARCHAR(20) NULL, UNIQUE | VARCHAR not INT: leading zeros and dashes (CNIC). NULL allowed for children, foreigners, unknowns; UNIQUE stops the same person entered twice. CHECK rejects '' because empty strings would collide |
-| is_placeholder | BOOLEAN | marks "Unknown Suspect" rows so reports can exclude them; CHECK: a placeholder has no ID |
+| person_id | INT IDENTITY, PK | surrogate key |
+| full_name | VARCHAR(100) NOT NULL | a name fits in 100 characters; CHECK rejects blanks |
+| national_id | VARCHAR(20) NULL | text, not a number: dashes and leading zeros (CNIC). NULL for children, foreigners and unknowns. CHECK rejects `''`. |
+| is_placeholder | BIT NOT NULL DEFAULT 0 | marks "Unknown Suspect" rows so reports can exclude them. CHECK: a placeholder has no ID. |
+
+A plain UNIQUE in SQL Server allows only one NULL, so uniqueness is a **filtered unique index** (`WHERE national_id IS NOT NULL`): unique when known, many NULLs allowed.
 
 ## incident_participants
 | Column | Type | Why |
 |---|---|---|
-| incident_participant_id | INT PK AI | surrogate key |
+| incident_participant_id | INT IDENTITY, PK | |
 | incident_id | INT FK incidents | involvement before any case exists |
 | person_id | INT FK persons | |
-| role_in_incident | ENUM(Complainant, Victim, Witness, Suspect) | fixed small list; UNIQUE (incident, person, role) |
+| role_in_incident | VARCHAR(20) + CHECK (Complainant, Victim, Witness, Suspect) | fixed list. UNIQUE (incident_id, person_id, role_in_incident) |
 
 ## case_participants
 | Column | Type | Why |
 |---|---|---|
-| participant_id | INT PK AI | referenced by suspect_details and statements |
+| participant_id | INT IDENTITY, PK | referenced by suspect_details and statements |
 | case_id | INT FK cases | |
 | person_id | INT FK persons | |
-| role_in_case | ENUM(Complainant, Victim, Witness, Suspect) | role belongs to the participation, so one person can be Victim in one case and Suspect in another. UNIQUE (case_id, person_id, role_in_case) |
+| role_in_case | VARCHAR(20) + CHECK (same four roles) | the role belongs to the participation, so one person can be a Victim in one case and a Suspect in another. UNIQUE (case_id, person_id, role_in_case). A second UNIQUE (participant_id, role_in_case) is the target of suspect_details' foreign key. |
 
 ## suspect_details
 | Column | Type | Why |
 |---|---|---|
-| participant_id | INT PK + FK | one-to-one with case_participants |
-| role_in_case | ENUM, CHECK = 'Suspect' | guard column; the composite FK (participant_id, role_in_case) means only a Suspect participant can have a row |
+| participant_id | INT PK and FK | one-to-one with case_participants |
+| role_in_case | VARCHAR(20) DEFAULT 'Suspect', CHECK = 'Suspect' | guard column: the composite FK (participant_id, role_in_case) means only a Suspect participant can have a row |
 | alias | VARCHAR(100) NULL | street name, not always known |
-| suspect_status | ENUM(Suspected, Arrested, Released, Cleared, Charged) | fixed lifecycle |
+| suspect_status | VARCHAR(20) + CHECK (Suspected, Arrested, Released, Cleared, Charged) | fixed lifecycle |
 
 ## statements
 | Column | Type | Why |
 |---|---|---|
-| statement_id | INT PK AI | |
+| statement_id | INT IDENTITY, PK | |
 | participant_id | INT FK case_participants | whose statement |
 | recorded_by | INT FK officers | who wrote it down |
-| statement_text | TEXT NOT NULL | length is unbounded; VARCHAR would force an arbitrary limit |
-| recorded_at | DATETIME DEFAULT CURRENT_TIMESTAMP | when it was recorded; never edited, corrections are new rows |
+| statement_text | NVARCHAR(MAX) NOT NULL | unbounded length; `NVARCHAR` (not the deprecated `TEXT`, not `VARCHAR`) so Urdu text is stored correctly |
+| recorded_at | DATETIME2 DEFAULT SYSDATETIME() | never edited; a correction is a new row |
 
 ## evidence
 | Column | Type | Why |
 |---|---|---|
-| evidence_id | INT PK AI | |
+| evidence_id | INT IDENTITY, PK | |
 | case_id | INT FK cases | |
 | collected_by | INT FK officers | |
 | collected_location_id | INT NULL FK locations | scene may be unknown |
-| current_holder_id | INT FK officers | who holds it now |
+| current_holder_id | INT FK officers | who holds it now; changed only by a transfer |
 | description | VARCHAR(500) NOT NULL | short description |
-| collected_at | DATETIME NOT NULL | |
-| disposition_status | ENUM(In Custody, In Lab, Sent to Court, Returned, Destroyed) DEFAULT 'In Custody' | fixed list |
+| collected_at | DATETIME2 NOT NULL | |
+| disposition_status | VARCHAR(20) + CHECK (In Custody, In Lab, Sent to Court, Returned, Destroyed) DEFAULT 'In Custody' | fixed list |
 
 ## evidence_transfers
 | Column | Type | Why |
 |---|---|---|
-| transfer_id | INT PK AI | |
+| transfer_id | INT IDENTITY, PK | |
 | evidence_id | INT FK evidence | |
-| from_officer_id / to_officer_id | INT FK officers | CHECK from <> to |
+| from_officer_id, to_officer_id | INT FK officers | CHECK from <> to |
 | authorized_by | INT NULL FK officers | set only when a supervisor approves (holder on leave) |
-| transferred_at | DATETIME DEFAULT CURRENT_TIMESTAMP | |
+| transferred_at | DATETIME2 DEFAULT SYSDATETIME() | |
 | reason | VARCHAR(255) NOT NULL | |

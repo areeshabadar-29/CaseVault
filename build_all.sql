@@ -9,8 +9,13 @@
 :r sql/01_schema/08_locations.sql
 :r sql/01_schema/09_user_accounts.sql
 :r sql/01_schema/10_officer_leaves.sql
--- :r sql/01_schema/11_persons.sql                 (C, after conversion)
--- B's tables 12 to 17 go here when merged
+:r sql/01_schema/11_persons.sql                
+:r sql/01_schema/12_incidents.sql
+:r sql/01_schema/13_cases.sql
+:r sql/01_schema/14_case_incidents.sql
+:r sql/01_schema/15_case_assignments.sql
+:r sql/01_schema/16_case_relationships.sql
+:r sql/01_schema/17_investigation_updates.sql
 -- :r sql/01_schema/18_incident_participants.sql   (C)
 -- :r sql/01_schema/19_case_participants.sql       (C)
 -- :r sql/01_schema/20_evidence.sql                (C)

@@ -144,3 +144,35 @@ GROUP BY case_id
 ORDER BY steps_from_case_1, case_id
 OPTION (MAXRECURSION 10);
 GO
+
+-- ---------------------------------------------------------------------
+-- Q1b SELF-JOIN (taskbook version): each duplicate incident joined to its ORIGINAL incident.
+-- Why: duplicate_of_incident_id points back into the same table, so incidents is joined to itself:
+--      d is the duplicate, o is the original. An INNER JOIN lists only incidents that are duplicates.
+-- ---------------------------------------------------------------------
+SELECT d.incident_id AS duplicate_incident,
+       o.incident_id AS original_incident,
+       d.reported_at AS duplicate_reported_at,
+       o.reported_at AS original_reported_at,
+       DATEDIFF(HOUR, o.reported_at, d.reported_at) AS hours_later,
+       d.review_reason
+FROM incidents d
+JOIN incidents o ON o.incident_id = d.duplicate_of_incident_id
+ORDER BY d.incident_id;
+GO
+
+-- ---------------------------------------------------------------------
+-- Q5b WINDOW FUNCTION (taskbook version): rank officers by the number of cases they closed as Primary.
+-- Why: RANK() orders officers by their count without collapsing rows, and gives equal officers the same
+--      rank (ties), leaving a gap after them. LEFT JOINs keep officers with zero closed cases (rank last).
+-- ---------------------------------------------------------------------
+SELECT o.officer_id,
+       o.full_name,
+       COUNT(DISTINCT c.case_id) AS cases_closed,
+       RANK() OVER (ORDER BY COUNT(DISTINCT c.case_id) DESC) AS rank_no
+FROM officers o
+LEFT JOIN case_assignments ca ON ca.officer_id = o.officer_id AND ca.assignment_type = 'Primary'
+LEFT JOIN cases c             ON c.case_id = ca.case_id AND c.status_id = 5
+GROUP BY o.officer_id, o.full_name
+ORDER BY rank_no, o.full_name;
+GO

@@ -16,7 +16,7 @@ INSERT INTO evidence (evidence_id, case_id, collected_by, collected_location_id,
  (8,  4, 7,  5,    6,  'Victim''s damaged mobile phone',                               '2026-11-09T12:40:00', 'Returned'),
  (9,  5, 9,  NULL, 9,  'Printed bank transfer records and call log',                   '2026-10-10T15:00:00', 'Returned'),
  (10, 6, 11, 9,    11, 'Lock fragments from the parking area',                         '2026-11-12T09:30:00', 'In Lab'),
- (11, 6, 12, 9,    11, 'Dealer receipt and registration papers',                       '2026-11-02T14:00:00', 'Sent to Court'),
+ (11, 6, 12, 9,    11, 'Dealer receipt and registration papers',                       '2026-11-12T10:30:00', 'Sent to Court'),
  (12, 7, 4,  4,    3,  'Shop key duplicate found near the back door',                  '2026-11-14T16:00:00', 'In Custody');
 SET IDENTITY_INSERT evidence OFF;
 GO
@@ -39,7 +39,7 @@ INSERT INTO evidence_transfers (transfer_id, evidence_id, from_officer_id, to_of
  (14, 9, 11, 9,  NULL, '2026-10-28T11:30:00', 'Withdrawn for return to the complainant'),
  (15, 10, 11, 12, NULL, '2026-11-13T09:00:00', 'Stored in the evidence room'),
  (16, 10, 12, 11, NULL, '2026-11-18T10:45:00', 'Taken for fingerprint analysis'),
- (17, 11, 12, 11, NULL, '2026-11-04T15:00:00', 'Prepared for court submission'),
+ (17, 11, 12, 11, NULL, '2026-11-14T15:00:00', 'Prepared for court submission'),
  (18, 12, 4,  3,  1,    '2026-11-21T09:30:00', 'Holder on leave; supervisor authorized handover to temporary cover');
 SET IDENTITY_INSERT evidence_transfers OFF;
 GO

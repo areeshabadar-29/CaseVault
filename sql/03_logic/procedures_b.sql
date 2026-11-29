@@ -427,3 +427,106 @@ BEGIN
   END CATCH
 END;
 GO
+
+-- =====================================================================
+-- sp_change_case_status: moves a case along its life cycle.
+-- Allowed moves (anything else is rejected, U25):
+--   Open Unassigned -> Closed          (e.g. complainant withdraws, U28)
+--   Open Assigned   -> Under Investigation | On Hold | Closed
+--   Under Investigation -> On Hold | Closed
+--   On Hold         -> Under Investigation | Closed
+--   Closed          -> Reopened        (needs a reason and a supervisor, U26)
+--   Reopened        -> Under Investigation | On Hold | Closed
+--   Open Unassigned -> Open Assigned happens only through sp_assign_officer.
+-- Who: Closed and Reopened = supervisor only. Under Investigation / On Hold = a supervisor OR an
+--      officer with an active assignment on the case (fn_has_active_assignment, H6).
+-- Closing (U27) needs: at least one investigation update, every evidence item with a final
+--      disposition (fn_case_has_open_evidence, H7), and a closure outcome. Active assignments are ended.
+-- Every change needs a note; the case row is locked (U29); the change is logged and audited.
+-- =====================================================================
+CREATE OR ALTER PROCEDURE dbo.sp_change_case_status
+  @case_id         INT,
+  @new_status      VARCHAR(30),
+  @changed_by      INT,
+  @note            VARCHAR(1000),
+  @closure_outcome VARCHAR(30) = NULL      -- Solved, Unsolved, Withdrawn or Insufficient Evidence (only when closing)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+
+  BEGIN TRY
+    IF @note IS NULL OR LEN(LTRIM(RTRIM(@note))) = 0
+      THROW 50180, 'A note explaining the change is required.', 1;
+
+    DECLARE @new_id INT = (SELECT status_id FROM case_statuses WHERE status_name = @new_status);
+    IF @new_id IS NULL
+      THROW 50181, 'Unknown case status.', 1;
+    IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @changed_by AND duty_status = 'Active')
+      THROW 50182, 'Only an Active officer can change a case status.', 1;
+
+    BEGIN TRANSACTION;
+
+    DECLARE @old_id INT;
+    SELECT @old_id = status_id FROM cases WITH (UPDLOCK, HOLDLOCK) WHERE case_id = @case_id;
+
+    IF @old_id IS NULL
+      THROW 50183, 'Case does not exist.', 1;
+    IF @old_id = @new_id
+      THROW 50184, 'The case already has that status.', 1;
+    IF NOT EXISTS (SELECT 1 FROM (VALUES (1,5),(2,3),(2,4),(2,5),(3,4),(3,5),(4,3),(4,5),(5,6),(6,3),(6,4),(6,5)) t(f, t)
+                   WHERE f = @old_id AND t = @new_id)
+      THROW 50185, 'That status change is not allowed from the current status.', 1;
+
+    -- who may do it
+    IF @new_id IN (5, 6)
+    BEGIN
+      IF dbo.fn_is_supervisor(@changed_by) = 0
+        THROW 50186, 'Only a supervisor can close or reopen a case.', 1;
+    END
+    ELSE IF dbo.fn_is_supervisor(@changed_by) = 0 AND dbo.fn_has_active_assignment(@changed_by, @case_id) = 0
+      THROW 50187, 'Only a supervisor or an officer assigned to this case can make this change.', 1;
+
+    IF @new_id = 3 AND NOT EXISTS (SELECT 1 FROM case_assignments
+                                   WHERE case_id = @case_id AND assignment_type = 'Primary' AND end_date IS NULL)
+      THROW 50188, 'The case needs an active Primary investigator before it can be Under Investigation.', 1;
+
+    IF @new_id <> 5 AND @closure_outcome IS NOT NULL
+      THROW 50189, 'A closure outcome only applies when closing a case.', 1;
+
+    IF @new_id = 5
+    BEGIN
+      IF @closure_outcome IS NULL OR @closure_outcome NOT IN ('Solved', 'Unsolved', 'Withdrawn', 'Insufficient Evidence')
+        THROW 50190, 'Closing needs an outcome: Solved, Unsolved, Withdrawn or Insufficient Evidence.', 1;
+      IF NOT EXISTS (SELECT 1 FROM investigation_updates WHERE case_id = @case_id)
+        THROW 50191, 'Case cannot be closed: it has no investigation updates.', 1;
+      IF dbo.fn_case_has_open_evidence(@case_id) = 1
+        THROW 50192, 'Case cannot be closed: some evidence has no final disposition.', 1;
+
+      -- close: end every active assignment (never deleted)
+      UPDATE case_assignments
+      SET end_date = CASE WHEN start_date > CAST(SYSDATETIME() AS DATE) THEN start_date
+                          ELSE CAST(SYSDATETIME() AS DATE) END
+      WHERE case_id = @case_id AND end_date IS NULL;
+    END
+
+    UPDATE cases
+    SET status_id = @new_id,
+        closed_at = CASE WHEN @new_id = 5 THEN SYSDATETIME() WHEN @new_id = 6 THEN NULL ELSE closed_at END,
+        closure_outcome = CASE WHEN @new_id = 5 THEN @closure_outcome WHEN @new_id = 6 THEN NULL ELSE closure_outcome END
+    WHERE case_id = @case_id;
+
+    INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+    VALUES (@case_id, @changed_by, @old_id, @new_id, @note);
+
+    DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @changed_by);
+    EXEC dbo.sp_write_audit @user_id, 'CHANGE_CASE_STATUS', 'cases', @case_id;
+
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
+END;
+GO

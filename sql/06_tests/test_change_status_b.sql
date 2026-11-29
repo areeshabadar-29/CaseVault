@@ -1,0 +1,81 @@
+-- =====================================================================
+-- TEST: sp_change_case_status          (Member B)
+-- EXPECTED RESULT: every row shows PASS. Run in the casevault database.
+-- Seed facts: case 1 Under Investigation (officer 2 Primary, 3 Support); case 3 Closed;
+-- case 4 On Hold (officer 6 Primary); case 8 Open Unassigned; supervisors = officers 1 and 5.
+-- =====================================================================
+USE casevault;
+GO
+SET NOCOUNT ON;
+DECLARE @r TABLE (n INT IDENTITY, test_name VARCHAR(90), actual VARCHAR(200), result VARCHAR(4));
+DECLARE @msg VARCHAR(200);
+
+-- ---------- error tests ----------
+BEGIN TRY EXEC dbo.sp_change_case_status 1, 'On Hold', 2, NULL; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Note is required', @msg, CASE WHEN @msg LIKE 'A note explaining%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 1, 'Flying', 2, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Unknown status rejected', @msg, CASE WHEN @msg LIKE 'Unknown case status%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 1, 'Under Investigation', 2, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Same status rejected', @msg, CASE WHEN @msg LIKE 'The case already has that status%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 8, 'Under Investigation', 1, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Illegal jump Open Unassigned -> Under Investigation (U25)', @msg, CASE WHEN @msg LIKE 'That status change is not allowed%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 3, 'On Hold', 1, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Closed case cannot jump to On Hold (U25)', @msg, CASE WHEN @msg LIKE 'That status change is not allowed%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 3, 'Reopened', 6, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Reopen by non-supervisor rejected (U26)', @msg, CASE WHEN @msg LIKE 'Only a supervisor can close or reopen%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 1, 'On Hold', 10, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Officer not assigned to the case rejected', @msg, CASE WHEN @msg LIKE 'Only a supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 1, 'Closed', 1, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Closing without outcome rejected', @msg, CASE WHEN @msg LIKE 'Closing needs an outcome%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 1, 'On Hold', 2, 'x', 'Solved'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Outcome given when not closing rejected', @msg, CASE WHEN @msg LIKE 'A closure outcome only applies%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_change_case_status 1, 'Closed', 1, 'x', 'Solved'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Closing with open evidence rejected (U27)', @msg, CASE WHEN @msg LIKE 'Case cannot be closed: some evidence%' THEN 'PASS' ELSE 'FAIL' END);
+
+-- ---------- success tests (rolled back) ----------
+BEGIN TRANSACTION;
+
+EXEC dbo.sp_change_case_status 1, 'On Hold', 2, 'Waiting for lab results';
+INSERT @r VALUES ('Assigned officer puts case 1 On Hold',
+  CAST((SELECT status_id FROM cases WHERE case_id = 1) AS VARCHAR(20)),
+  CASE WHEN (SELECT status_id FROM cases WHERE case_id = 1) = 4 THEN 'PASS' ELSE 'FAIL' END);
+
+INSERT @r VALUES ('Change logged with old and new status',
+  CAST((SELECT COUNT(*) FROM investigation_updates WHERE case_id = 1 AND old_status_id = 3 AND new_status_id = 4) AS VARCHAR(20)),
+  CASE WHEN (SELECT COUNT(*) FROM investigation_updates WHERE case_id = 1 AND old_status_id = 3 AND new_status_id = 4) = 1 THEN 'PASS' ELSE 'FAIL' END);
+
+EXEC dbo.sp_change_case_status 4, 'Under Investigation', 6, 'Lab results received';
+INSERT @r VALUES ('Case 4 On Hold -> Under Investigation',
+  CAST((SELECT status_id FROM cases WHERE case_id = 4) AS VARCHAR(20)),
+  CASE WHEN (SELECT status_id FROM cases WHERE case_id = 4) = 3 THEN 'PASS' ELSE 'FAIL' END);
+
+EXEC dbo.sp_change_case_status 3, 'Reopened', 1, 'New witness came forward';
+INSERT @r VALUES ('Supervisor reopens closed case 3: closed_at and outcome cleared',
+  CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
+  CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 6
+        AND (SELECT closed_at FROM cases WHERE case_id = 3) IS NULL
+        AND (SELECT closure_outcome FROM cases WHERE case_id = 3) IS NULL THEN 'PASS' ELSE 'FAIL' END);
+
+EXEC dbo.sp_change_case_status 3, 'Closed', 1, 'Nothing further found', 'Unsolved';
+INSERT @r VALUES ('Supervisor closes case 3 again with an outcome',
+  CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
+  CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 5
+        AND (SELECT closed_at FROM cases WHERE case_id = 3) IS NOT NULL
+        AND (SELECT closure_outcome FROM cases WHERE case_id = 3) = 'Unsolved' THEN 'PASS' ELSE 'FAIL' END);
+
+INSERT @r VALUES ('Audit rows written',
+  CAST((SELECT COUNT(*) FROM audit_logs WHERE action = 'CHANGE_CASE_STATUS') AS VARCHAR(20)),
+  CASE WHEN (SELECT COUNT(*) FROM audit_logs WHERE action = 'CHANGE_CASE_STATUS') >= 4 THEN 'PASS' ELSE 'FAIL' END);
+
+ROLLBACK TRANSACTION;
+
+SELECT * FROM @r ORDER BY n;

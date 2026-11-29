@@ -1,3 +1,6 @@
+-- Run from the repo root:  sqlcmd -S .\SQLEXPRESS -E -C -b -i build_all.sql
+-- Order matters: tables, then seed data, then logic. The seed files insert rows directly, so the
+-- triggers must not exist yet while they run.
 :r sql/00_create_database.sql
 :r sql/01_schema/01_roles.sql
 :r sql/01_schema/02_police_stations.sql
@@ -9,19 +12,19 @@
 :r sql/01_schema/08_locations.sql
 :r sql/01_schema/09_user_accounts.sql
 :r sql/01_schema/10_officer_leaves.sql
-:r sql/01_schema/11_persons.sql                
+:r sql/01_schema/11_persons.sql
 :r sql/01_schema/12_incidents.sql
 :r sql/01_schema/13_cases.sql
 :r sql/01_schema/14_case_incidents.sql
 :r sql/01_schema/15_case_assignments.sql
 :r sql/01_schema/16_case_relationships.sql
 :r sql/01_schema/17_investigation_updates.sql
--- :r sql/01_schema/18_incident_participants.sql   (C)
--- :r sql/01_schema/19_case_participants.sql       (C)
--- :r sql/01_schema/20_evidence.sql                (C)
--- :r sql/01_schema/21_suspect_details.sql         (C)
--- :r sql/01_schema/22_statements.sql              (C)
--- :r sql/01_schema/23_evidence_transfers.sql      (C)
+:r sql/01_schema/18_incident_participants.sql
+:r sql/01_schema/19_case_participants.sql
+:r sql/01_schema/20_evidence.sql
+:r sql/01_schema/21_suspect_details.sql
+:r sql/01_schema/22_statements.sql
+:r sql/01_schema/23_evidence_transfers.sql
 :r sql/01_schema/99_audit_logs.sql
 
 :r sql/02_seed/01_seed_reference.sql
@@ -31,13 +34,17 @@
 :r sql/02_seed/04_seed_incidents.sql
 :r sql/02_seed/05_seed_cases.sql
 :r sql/02_seed/06_seed_case_work.sql
---:r sql/02_seed/08_seed_participants.sql    (C: uncomment after tables 18-23 are loaded)
---:r sql/02_seed/09_seed_evidence.sql    (C: uncomment after tables 18-23 are loaded)
+:r sql/02_seed/08_seed_participants.sql
+:r sql/02_seed/09_seed_evidence.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
+:r sql/03_logic/functions_c.sql
 :r sql/03_logic/procedures_a.sql
 :r sql/03_logic/procedures_b.sql
+:r sql/03_logic/procedures_c.sql
 :r sql/03_logic/triggers_a.sql
+:r sql/03_logic/triggers_c.sql
 :r sql/03_logic/views_a.sql
+:r sql/03_logic/views_c.sql
 :r sql/03_logic/triggers_a_after_merge.sql

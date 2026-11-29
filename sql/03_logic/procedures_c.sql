@@ -215,3 +215,62 @@ BEGIN
   END CATCH
 END;
 GO
+
+-- sp_move_held_evidence: moves every open evidence item (In Custody or In Lab) held by one officer
+-- to another officer, with a supervisor's authorization. Used when an investigator goes on leave (S7).
+-- It loops over the items with a cursor and calls sp_transfer_evidence for each, so every handover is
+-- validated, written to the chain and audited exactly like a single transfer. All or nothing.
+-- Error numbers 50361-50363 belong to Member C.
+CREATE OR ALTER PROCEDURE dbo.sp_move_held_evidence
+  @from_officer_id INT,
+  @to_officer_id   INT,
+  @authorized_by   INT,                    -- must be an Active supervisor
+  @reason          VARCHAR(255),
+  @moved_count     INT OUTPUT              -- how many items were moved
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+  SET @moved_count = 0;
+
+  BEGIN TRY
+    IF @from_officer_id = @to_officer_id
+      THROW 50361, 'The two officers must be different.', 1;
+    IF @authorized_by IS NULL OR dbo.fn_is_supervisor(@authorized_by) = 0
+      THROW 50362, 'Only an Active supervisor can authorize moving held evidence.', 1;
+    IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @to_officer_id AND duty_status = 'Active')
+      THROW 50363, 'The receiving officer must exist and be Active.', 1;
+
+    BEGIN TRANSACTION;
+
+    DECLARE @evidence_id INT, @transfer_id INT;
+
+    -- STATIC: the list is fixed before the loop starts, so the transfers below cannot change it
+    DECLARE ev_cur CURSOR LOCAL STATIC FORWARD_ONLY READ_ONLY FOR
+      SELECT evidence_id
+      FROM evidence
+      WHERE current_holder_id = @from_officer_id
+        AND disposition_status IN ('In Custody', 'In Lab')
+      ORDER BY evidence_id;
+
+    OPEN ev_cur;
+    FETCH NEXT FROM ev_cur INTO @evidence_id;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+      EXEC dbo.sp_transfer_evidence @evidence_id, @from_officer_id, @to_officer_id,
+                                    @authorized_by, @reason, @transfer_id OUTPUT;
+      SET @moved_count += 1;
+      FETCH NEXT FROM ev_cur INTO @evidence_id;
+    END
+    CLOSE ev_cur;
+    DEALLOCATE ev_cur;
+
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    SET @moved_count = 0;
+    THROW;
+  END CATCH
+END;
+GO

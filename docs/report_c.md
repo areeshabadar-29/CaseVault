@@ -1,4 +1,4 @@
-﻿# Member C report sections: people, statements, evidence and chain of custody
+# Member C report sections: people, statements, evidence and chain of custody
 
 Written for the final report. Section 4 is the uncertainty table for the rows owned by C. Each row names the real database object and the test that shows it. Test files are in `sql/06_tests/`.
 

@@ -5,8 +5,8 @@ const sql = require('mssql');
 // To add a report: create reports/<name>.js and list it here.
 const reports = {
   workload: require('./reports/workload'),
-  cases_by_status: require('./reports/cases_by_status'),
-  evidence: require('./reports/evidence')
+  evidence: require('./reports/evidence'),
+  cases_by_status: require('./reports/cases_by_status')
 };
 
 const pool = new sql.ConnectionPool({

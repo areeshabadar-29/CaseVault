@@ -112,3 +112,217 @@ BEGIN
   END CATCH
 END;
 GO
+
+-- =====================================================================
+-- sp_mark_duplicate: marks an incident as a duplicate of an ORIGINAL incident.
+-- Rules handled:
+--   U4   original must not itself be a duplicate (no chains)
+--   U15  an incident that already has its own case cannot become a duplicate
+--   U14  only a supervisor decides
+--   situation 1: original has no case yet  -> only the incident is marked, original moves to Under Review
+--   situation 2: original has an open case -> duplicate is linked to that case ('Duplicate Report') + note
+--   situation 3: original's case is Closed -> still linked, note tells the supervisor to consider reopening
+--   U11  duplicates from another station are allowed
+--   Nothing is deleted. Needs a reason.
+-- =====================================================================
+CREATE OR ALTER PROCEDURE dbo.sp_mark_duplicate
+  @incident_id          INT,
+  @original_incident_id INT,
+  @reviewed_by          INT,
+  @reason               VARCHAR(500)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+
+  BEGIN TRY
+    IF dbo.fn_is_supervisor(@reviewed_by) = 0
+      THROW 50120, 'Only a supervisor can mark an incident as a duplicate.', 1;
+    IF @reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0
+      THROW 50121, 'A reason is required when marking a duplicate.', 1;
+    IF @incident_id = @original_incident_id
+      THROW 50122, 'An incident cannot be a duplicate of itself.', 1;
+
+    BEGIN TRANSACTION;
+
+    DECLARE @status INT, @orig_status INT, @orig_dup_of INT;
+
+    SELECT @status = incident_status_id
+    FROM incidents WITH (UPDLOCK, HOLDLOCK) WHERE incident_id = @incident_id;
+    SELECT @orig_status = incident_status_id, @orig_dup_of = duplicate_of_incident_id
+    FROM incidents WITH (UPDLOCK, HOLDLOCK) WHERE incident_id = @original_incident_id;
+
+    IF @status IS NULL          THROW 50123, 'The incident does not exist.', 1;
+    IF @orig_status IS NULL     THROW 50124, 'The original incident does not exist.', 1;
+    IF @status = 3 OR EXISTS (SELECT 1 FROM case_incidents WHERE incident_id = @incident_id)
+      THROW 50125, 'This incident already has its own case, so it cannot be marked as a duplicate.', 1;
+    IF @status = 4
+      THROW 50126, 'This incident is already a duplicate. Review it again to reverse that first.', 1;
+    IF @status = 6
+      THROW 50127, 'Invalid reports are final and cannot be changed.', 1;
+    IF @orig_dup_of IS NOT NULL OR @orig_status = 4
+      THROW 50128, 'The original is itself a duplicate. Point to the real original instead (no duplicate chains).', 1;
+    IF @orig_status = 6
+      THROW 50129, 'The original report is Invalid, so nothing can be a duplicate of it.', 1;
+
+    -- the original's case (if any)
+    DECLARE @case_id INT, @case_status INT;
+    SELECT TOP 1 @case_id = ci.case_id
+    FROM case_incidents ci WHERE ci.incident_id = @original_incident_id
+    ORDER BY CASE ci.link_type WHEN 'Original' THEN 0 ELSE 1 END;
+
+    UPDATE incidents
+    SET incident_status_id = 4,
+        duplicate_of_incident_id = @original_incident_id,
+        reviewed_by = @reviewed_by,
+        reviewed_at = SYSDATETIME(),
+        review_reason = @reason
+    WHERE incident_id = @incident_id;
+
+    IF @case_id IS NULL
+    BEGIN
+      -- situation 1: no case yet; make sure someone still decides on the original
+      IF @orig_status = 1
+        UPDATE incidents SET incident_status_id = 2 WHERE incident_id = @original_incident_id;
+    END
+    ELSE
+    BEGIN
+      SELECT @case_status = status_id FROM cases WITH (UPDLOCK) WHERE case_id = @case_id;
+
+      INSERT INTO case_incidents (case_id, incident_id, link_type)
+      VALUES (@case_id, @incident_id, 'Duplicate Report');
+
+      INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+      VALUES (@case_id, @reviewed_by, NULL, NULL,
+        CASE WHEN @case_status = 5
+             THEN CONCAT('Duplicate report ', @incident_id, ' received after closure; supervisor should consider reopening. ', @reason)
+             ELSE CONCAT('Duplicate report ', @incident_id, ' linked to this case. ', @reason) END);
+    END
+
+    DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @reviewed_by);
+    EXEC dbo.sp_write_audit @user_id, 'MARK_DUPLICATE', 'incidents', @incident_id;
+
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
+END;
+GO
+
+-- =====================================================================
+-- sp_review_incident: the supervisor's decision on an incident.
+-- @outcome: 'Case Opened', 'Duplicate', 'No Investigation Required', 'Invalid'
+-- Rules handled:
+--   U14  supervisor only        U7   a "No Investigation Required" incident can be re-reviewed later
+--   U5   a mistaken Duplicate can be reversed by reviewing it again (link removed, audited, note left on the case)
+--   Invalid is final. An incident that already has a case cannot be reviewed again.
+--   Reason is required for every outcome except Case Opened.
+--   Case Opened: creates the case (Open Unassigned) at the incident's station and also links any
+--                incidents already marked as duplicates of this one.
+--   Duplicate:   needs @duplicate_of_incident_id and is handed to sp_mark_duplicate.
+-- =====================================================================
+CREATE OR ALTER PROCEDURE dbo.sp_review_incident
+  @incident_id              INT,
+  @outcome                  VARCHAR(30),
+  @reviewed_by              INT,
+  @reason                   VARCHAR(500) = NULL,
+  @duplicate_of_incident_id INT = NULL,
+  @case_id                  INT = NULL OUTPUT      -- the new case when the outcome is Case Opened
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+  SET @case_id = NULL;
+
+  BEGIN TRY
+    IF dbo.fn_is_supervisor(@reviewed_by) = 0
+      THROW 50140, 'Only a supervisor can review an incident.', 1;
+    IF @outcome IS NULL OR @outcome NOT IN ('Case Opened', 'Duplicate', 'No Investigation Required', 'Invalid')
+      THROW 50141, 'Outcome must be Case Opened, Duplicate, No Investigation Required or Invalid.', 1;
+    IF @outcome <> 'Case Opened' AND (@reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0)
+      THROW 50142, 'A reason is required for this outcome.', 1;
+    IF @outcome = 'Duplicate' AND @duplicate_of_incident_id IS NULL
+      THROW 50143, 'Say which incident this is a duplicate of.', 1;
+
+    BEGIN TRANSACTION;
+
+    DECLARE @status INT, @dup_of INT;
+    SELECT @status = incident_status_id, @dup_of = duplicate_of_incident_id
+    FROM incidents WITH (UPDLOCK, HOLDLOCK) WHERE incident_id = @incident_id;
+
+    IF @status IS NULL THROW 50144, 'The incident does not exist.', 1;
+    IF @status = 6     THROW 50145, 'Invalid reports are final and cannot be reviewed again.', 1;
+    IF @status = 3 OR EXISTS (SELECT 1 FROM case_incidents WHERE incident_id = @incident_id AND link_type = 'Original')
+      THROW 50146, 'This incident already has a case. Manage it through the case.', 1;
+
+    DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @reviewed_by);
+
+    -- U5: reverse an earlier (mistaken) duplicate decision
+    IF @status = 4
+    BEGIN
+      IF @outcome = 'Duplicate' AND @duplicate_of_incident_id = @dup_of
+        THROW 50147, 'It is already marked as a duplicate of that incident.', 1;
+
+      DECLARE @old_case INT = (SELECT TOP 1 case_id FROM case_incidents
+                               WHERE incident_id = @incident_id AND link_type = 'Duplicate Report');
+      IF @old_case IS NOT NULL
+      BEGIN
+        DELETE FROM case_incidents WHERE incident_id = @incident_id AND link_type = 'Duplicate Report';
+        INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+        VALUES (@old_case, @reviewed_by, NULL, NULL,
+                CONCAT('Report ', @incident_id, ' was wrongly marked a duplicate and has been unlinked from this case.'));
+      END
+      UPDATE incidents SET duplicate_of_incident_id = NULL, incident_status_id = 2
+      WHERE incident_id = @incident_id;
+      EXEC dbo.sp_write_audit @user_id, 'REVERSE_DUPLICATE', 'incidents', @incident_id;
+      SET @status = 2;
+    END
+
+    IF @outcome = 'Duplicate'
+    BEGIN
+      EXEC dbo.sp_mark_duplicate @incident_id, @duplicate_of_incident_id, @reviewed_by, @reason;
+    END
+    ELSE IF @outcome = 'Case Opened'
+    BEGIN
+      INSERT INTO cases (status_id, created_by) VALUES (1, @reviewed_by);
+      SET @case_id = SCOPE_IDENTITY();
+
+      INSERT INTO case_incidents (case_id, incident_id, link_type) VALUES (@case_id, @incident_id, 'Original');
+
+      -- incidents earlier marked as duplicates of this one now join the case
+      INSERT INTO case_incidents (case_id, incident_id, link_type)
+      SELECT @case_id, d.incident_id, 'Duplicate Report'
+      FROM incidents d
+      WHERE d.duplicate_of_incident_id = @incident_id
+        AND NOT EXISTS (SELECT 1 FROM case_incidents x WHERE x.incident_id = d.incident_id);
+
+      INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+      VALUES (@case_id, @reviewed_by, NULL, 1, CONCAT('Case opened from incident ', @incident_id, '.'));
+
+      UPDATE incidents
+      SET incident_status_id = 3, reviewed_by = @reviewed_by, reviewed_at = SYSDATETIME(),
+          review_reason = @reason
+      WHERE incident_id = @incident_id;
+
+      EXEC dbo.sp_write_audit @user_id, 'OPEN_CASE', 'cases', @case_id;
+    END
+    ELSE
+    BEGIN
+      UPDATE incidents
+      SET incident_status_id = CASE @outcome WHEN 'No Investigation Required' THEN 5 ELSE 6 END,
+          reviewed_by = @reviewed_by, reviewed_at = SYSDATETIME(), review_reason = @reason
+      WHERE incident_id = @incident_id;
+
+      EXEC dbo.sp_write_audit @user_id, 'REVIEW_INCIDENT', 'incidents', @incident_id;
+    END
+
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
+END;
+GO

@@ -3,7 +3,11 @@ const express = require('express');
 const sql = require('mssql');
 
 // To add a report: create reports/<name>.js and list it here.
-const reports = { workload: require('./reports/workload'), evidence: require('./reports/evidence') };
+const reports = {
+  workload: require('./reports/workload'),
+  cases_by_status: require('./reports/cases_by_status'),
+  evidence: require('./reports/evidence')
+};
 
 const pool = new sql.ConnectionPool({
   server: process.env.DB_SERVER || 'localhost',

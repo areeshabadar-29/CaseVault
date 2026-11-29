@@ -88,9 +88,9 @@ WHERE cs.status_name <> 'Closed'
 GO
 
 -- v_similar_incident_candidates (U10): pairs of incidents a supervisor may want to compare.
--- It only SUGGESTS. Nothing is marked or changed (the supervisor decides).
+-- It only SUGGESTS (flagged, never merged). Nothing is marked or changed (the supervisor decides).
 -- A pair shows up when both are the same crime category, happened within 3 days of each other, and either
--- the same complainant reported both, or both happened at the same location (U11: stations may differ).
+-- they are in the same AREA, or the same complainant reported both (U11: stations may differ).
 -- Pairs already decided (one is marked a duplicate of the other), pairs in the same case, and
 -- Invalid reports are left out.
 CREATE OR ALTER VIEW dbo.v_similar_incident_candidates AS
@@ -101,15 +101,18 @@ SELECT i1.incident_id AS incident_1,
        i2.occurred_at AS occurred_at_2,
        ABS(DATEDIFF(DAY, i1.occurred_at, i2.occurred_at)) AS days_apart,
        CASE WHEN i1.complainant_id IS NOT NULL AND i1.complainant_id = i2.complainant_id THEN 1 ELSE 0 END AS same_complainant,
+       CASE WHEN l1.area_id = l2.area_id THEN 1 ELSE 0 END AS same_area,
        CASE WHEN i1.location_id = i2.location_id THEN 1 ELSE 0 END AS same_location,
        CASE WHEN i1.station_id  = i2.station_id  THEN 1 ELSE 0 END AS same_station
 FROM incidents i1
 JOIN incidents i2        ON i2.incident_id > i1.incident_id
                         AND i2.category_id = i1.category_id
                         AND ABS(DATEDIFF(DAY, i1.occurred_at, i2.occurred_at)) <= 3
+JOIN locations l1        ON l1.location_id = i1.location_id
+JOIN locations l2        ON l2.location_id = i2.location_id
 JOIN crime_categories cc ON cc.category_id = i1.category_id
 WHERE (   (i1.complainant_id IS NOT NULL AND i1.complainant_id = i2.complainant_id)
-       OR i1.location_id = i2.location_id)
+       OR l1.area_id = l2.area_id)
   AND i1.incident_status_id <> 6 AND i2.incident_status_id <> 6
   AND ISNULL(i1.duplicate_of_incident_id, 0) <> i2.incident_id
   AND ISNULL(i2.duplicate_of_incident_id, 0) <> i1.incident_id

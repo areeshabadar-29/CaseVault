@@ -48,4 +48,5 @@
 :r sql/03_logic/triggers_b.sql
 :r sql/03_logic/views_a.sql
 :r sql/03_logic/views_c.sql
+:r sql/03_logic/views_b.sql
 :r sql/03_logic/triggers_a_after_merge.sql

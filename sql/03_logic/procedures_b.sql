@@ -326,3 +326,104 @@ BEGIN
   END CATCH
 END;
 GO
+
+-- =====================================================================
+-- sp_link_related_cases: records that two cases are related (same suspect, same method, ...).
+-- Rules handled:
+--   the pair is stored once, smaller id first (LEAST / GREATEST), so (7,1) and (1,7) are the same link
+--   Suspected: any Active officer can raise it
+--   Confirmed / Disproved: need a supervisor in @approved_by (U14)
+--   calling it again for the same pair + type UPDATES that link (Suspected -> Confirmed / Disproved)
+--   Confirmed cannot go back to Suspected; Disproved can only be revisited by a supervisor
+--   nothing is deleted; both cases get a note and the change is audited
+--   both case rows are locked in id order, so two supervisors cannot deadlock (U29)
+-- =====================================================================
+CREATE OR ALTER PROCEDURE dbo.sp_link_related_cases
+  @case_id_1          INT,
+  @case_id_2          INT,
+  @relationship_type  VARCHAR(30),
+  @relationship_status VARCHAR(20),
+  @identified_by      INT,
+  @approved_by        INT = NULL,
+  @reason             VARCHAR(500)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+
+  BEGIN TRY
+    IF @case_id_1 = @case_id_2
+      THROW 50160, 'A case cannot be related to itself.', 1;
+    IF @relationship_status NOT IN ('Suspected', 'Confirmed', 'Disproved')
+      THROW 50161, 'Status must be Suspected, Confirmed or Disproved.', 1;
+    IF @relationship_type IS NULL OR LEN(LTRIM(RTRIM(@relationship_type))) = 0
+      THROW 50162, 'Say what kind of relationship this is (for example Same Suspect).', 1;
+    IF @reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0
+      THROW 50163, 'A reason is required.', 1;
+    IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @identified_by AND duty_status = 'Active')
+      THROW 50164, 'Only an Active officer can raise a relationship.', 1;
+    IF @relationship_status IN ('Confirmed', 'Disproved')
+       AND (@approved_by IS NULL OR dbo.fn_is_supervisor(@approved_by) = 0)
+      THROW 50165, 'Confirming or disproving a relationship needs a supervisor.', 1;
+
+    DECLARE @lo INT = (SELECT LEAST(@case_id_1, @case_id_2));
+    DECLARE @hi INT = (SELECT GREATEST(@case_id_1, @case_id_2));
+
+    BEGIN TRANSACTION;
+
+    -- lock both cases, smaller id first
+    DECLARE @found INT = 0;
+    SELECT @found = COUNT(*) FROM (
+      SELECT TOP 2 case_id FROM cases WITH (UPDLOCK, HOLDLOCK)
+      WHERE case_id IN (@lo, @hi) ORDER BY case_id) x;
+    IF @found <> 2
+      THROW 50166, 'One of the cases does not exist.', 1;
+
+    DECLARE @rel_id INT, @old_status VARCHAR(20);
+    SELECT @rel_id = relationship_id, @old_status = relationship_status
+    FROM case_relationships
+    WHERE case_id_1 = @lo AND case_id_2 = @hi AND relationship_type = @relationship_type;
+
+    IF @rel_id IS NULL
+    BEGIN
+      INSERT INTO case_relationships
+        (case_id_1, case_id_2, identified_by, approved_by, relationship_type, relationship_status, reason)
+      VALUES (@lo, @hi, @identified_by,
+              CASE WHEN @relationship_status = 'Suspected' THEN NULL ELSE @approved_by END,
+              @relationship_type, @relationship_status, @reason);
+      SET @rel_id = SCOPE_IDENTITY();
+    END
+    ELSE
+    BEGIN
+      IF @old_status = @relationship_status
+        THROW 50167, 'This relationship already has that status.', 1;
+      IF @old_status = 'Confirmed'
+        THROW 50168, 'A confirmed relationship cannot be changed back.', 1;
+      IF @old_status = 'Disproved' AND dbo.fn_is_supervisor(ISNULL(@approved_by, -1)) = 0
+        THROW 50169, 'Only a supervisor can revisit a disproved relationship.', 1;
+
+      UPDATE case_relationships
+      SET relationship_status = @relationship_status,
+          approved_by = CASE WHEN @relationship_status = 'Suspected' THEN NULL ELSE @approved_by END,
+          reason = @reason
+      WHERE relationship_id = @rel_id;
+    END
+
+    INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+    SELECT c, @identified_by, NULL, NULL,
+           CONCAT('Related to case ', CASE WHEN c = @lo THEN @hi ELSE @lo END, ' (',
+                  @relationship_type, ', ', @relationship_status, '). ', @reason)
+    FROM (VALUES (@lo), (@hi)) AS v(c);
+
+    DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts
+                            WHERE officer_id = ISNULL(@approved_by, @identified_by));
+    EXEC dbo.sp_write_audit @user_id, 'LINK_CASES', 'case_relationships', @rel_id;
+
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
+END;
+GO

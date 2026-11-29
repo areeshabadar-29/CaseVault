@@ -42,6 +42,7 @@
 :r sql/03_logic/functions_c.sql
 :r sql/03_logic/procedures_a.sql
 :r sql/03_logic/procedures_b.sql
+:r sql/03_logic/reports_b.sql
 :r sql/03_logic/procedures_c.sql
 :r sql/03_logic/triggers_a.sql
 :r sql/03_logic/triggers_c.sql

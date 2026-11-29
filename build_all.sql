@@ -27,9 +27,17 @@
 :r sql/02_seed/01_seed_reference.sql
 :r sql/02_seed/02_seed_organisation.sql
 :r sql/02_seed/03_seed_access.sql
+:r sql/02_seed/07_seed_persons.sql
+:r sql/02_seed/04_seed_incidents.sql
+:r sql/02_seed/05_seed_cases.sql
+:r sql/02_seed/06_seed_case_work.sql
+--:r sql/02_seed/08_seed_participants.sql    (C: uncomment after tables 18-23 are loaded)
+--:r sql/02_seed/09_seed_evidence.sql    (C: uncomment after tables 18-23 are loaded)
 
 :r sql/03_logic/functions_a.sql
+:r sql/03_logic/functions_b.sql
 :r sql/03_logic/procedures_a.sql
+:r sql/03_logic/procedures_b.sql
 :r sql/03_logic/triggers_a.sql
 :r sql/03_logic/views_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql

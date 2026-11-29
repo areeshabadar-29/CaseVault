@@ -22,7 +22,6 @@ GROUP BY p.person_id, p.full_name
 HAVING COUNT(DISTINCT cp.case_id) > 1
 ORDER BY cases_as_suspect DESC, p.full_name;
 GO
-SELECT name FROM sys.tables ORDER BY name;
 -- Q1b: self-join of case_participants. Pairs of cases that share one person, with the role in each
 -- (one person can be a victim in one case and a suspect in another).
 SELECT p.full_name,

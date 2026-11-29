@@ -35,6 +35,7 @@
 --:r sql/02_seed/09_seed_evidence.sql    (C: uncomment after tables 18-23 are loaded)
 
 :r sql/03_logic/functions_a.sql
+:r sql/03_logic/functions_b.sql
 :r sql/03_logic/procedures_a.sql
 :r sql/03_logic/triggers_a.sql
 :r sql/03_logic/views_a.sql

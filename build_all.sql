@@ -12,19 +12,19 @@
 :r sql/01_schema/08_locations.sql
 :r sql/01_schema/09_user_accounts.sql
 :r sql/01_schema/10_officer_leaves.sql
-:r sql/01_schema/11_persons.sql
+:r sql/01_schema/11_persons.sql                
 :r sql/01_schema/12_incidents.sql
 :r sql/01_schema/13_cases.sql
 :r sql/01_schema/14_case_incidents.sql
 :r sql/01_schema/15_case_assignments.sql
 :r sql/01_schema/16_case_relationships.sql
 :r sql/01_schema/17_investigation_updates.sql
-:r sql/01_schema/18_incident_participants.sql
-:r sql/01_schema/19_case_participants.sql
-:r sql/01_schema/20_evidence.sql
-:r sql/01_schema/21_suspect_details.sql
-:r sql/01_schema/22_statements.sql
-:r sql/01_schema/23_evidence_transfers.sql
+:r sql/01_schema/18_incident_participants.sql   
+:r sql/01_schema/19_case_participants.sql     
+:r sql/01_schema/20_evidence.sql                
+:r sql/01_schema/21_suspect_details.sql        
+:r sql/01_schema/22_statements.sql              
+:r sql/01_schema/23_evidence_transfers.sql      
 :r sql/01_schema/99_audit_logs.sql
 
 :r sql/02_seed/01_seed_reference.sql
@@ -44,10 +44,17 @@
 :r sql/03_logic/procedures_b.sql
 :r sql/03_logic/reports_b.sql
 :r sql/03_logic/procedures_c.sql
+:r sql/03_logic/procedures_a_leave.sql
 :r sql/03_logic/triggers_a.sql
 :r sql/03_logic/triggers_c.sql
 :r sql/03_logic/triggers_b.sql
 :r sql/03_logic/views_a.sql
 :r sql/03_logic/views_c.sql
 :r sql/03_logic/views_b.sql
+:r sql/03_logic/views_analytics_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql
+
+:r sql/04_queries/indexes_a.sql
+:r sql/04_queries/indexes_c.sql
+
+:r sql/05_security/users_a.sql

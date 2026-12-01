@@ -4,15 +4,22 @@
 Police case management database in MySQL.
 
 ## Requirements
-- Microsoft SQL Server (any current version) with SSMS, or the sqlcmd tool
+- Microsoft SQL Server (Express is fine) and the sqlcmd tool
+- Node.js 18 or later, for the report app
 
 ## Build
-Run from the repo root (replace localhost with your instance name if needed, such as .\SQLEXPRESS):
+Run from the repo root (replace localhost with your instance, for example .\SQLEXPRESS):
 
-    sqlcmd -S localhost -E -b -i build_all.sql
+    sqlcmd -S localhost -E -C -b -I -i build_all.sql
 
-This drops and recreates the casevault database, then creates all tables and loads the seed data.
-In SSMS: Query menu, turn on SQLCMD Mode, open build_all.sql, run it from the repo folder.
+The `-I` switch is required: persons.national_id uses a filtered unique index, which needs QUOTED_IDENTIFIER on.
+
+## Report app
+    cd report_app
+    copy .env.example .env
+    npm install
+    node server.js
+Then open http://localhost:3000. The app logs in as the cv_commander database user.
 ## Ownership
 | Member | Role | Name |
 | --- | --- | --- |

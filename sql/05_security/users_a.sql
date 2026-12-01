@@ -46,21 +46,47 @@ GRANT EXECUTE ON dbo.sp_assign_officer     TO r_commander;   -- B
 GRANT EXECUTE ON dbo.sp_change_case_status TO r_commander;   -- B
 GRANT EXECUTE ON dbo.sp_link_related_cases TO r_commander;   -- B
 -- Station Commander: add C's transfer procedure (a supervisor authorizes a transfer when the holder is on leave)
-GRANT EXECUTE ON dbo.sp_transfer_evidence TO r_commander;  
+-- Station Commander (supervisor): reads lists and reports, changes data only through procedures
+GRANT SELECT ON dbo.v_cases_needing_cover          TO r_commander;
+GRANT SELECT ON dbo.v_officer_workload             TO r_commander;
+GRANT SELECT ON dbo.v_open_cases_by_station        TO r_commander;
+GRANT SELECT ON dbo.v_case_timeline                TO r_commander;
+GRANT SELECT ON dbo.v_unassigned_cases             TO r_commander;
+GRANT SELECT ON dbo.v_similar_incident_candidates  TO r_commander;
+GRANT SELECT ON dbo.v_evidence_custody_chain       TO r_commander;
+GRANT SELECT ON dbo.v_persons_in_multiple_cases    TO r_commander;
+GRANT EXECUTE ON dbo.sp_start_leave_cover               TO r_commander;
+GRANT EXECUTE ON dbo.sp_end_leave                       TO r_commander;
+GRANT EXECUTE ON dbo.sp_review_incident                 TO r_commander;
+GRANT EXECUTE ON dbo.sp_mark_duplicate                  TO r_commander;
+GRANT EXECUTE ON dbo.sp_assign_officer                  TO r_commander;
+GRANT EXECUTE ON dbo.sp_change_case_status              TO r_commander;
+GRANT EXECUTE ON dbo.sp_link_related_cases              TO r_commander;
+GRANT EXECUTE ON dbo.sp_transfer_evidence               TO r_commander;
+GRANT EXECUTE ON dbo.sp_report_cases_by_status          TO r_commander;
+GRANT EXECUTE ON dbo.sp_report_cases_by_status_period   TO r_commander;
 
--- Investigating Officer: reads their cases, collects evidence, records statements. Cannot assign or review.
-GRANT SELECT  ON cases                          TO r_investigator;
-GRANT SELECT  ON case_assignments               TO r_investigator;
-GRANT SELECT  ON investigation_updates          TO r_investigator;
-GRANT EXECUTE ON dbo.sp_record_statement        TO r_investigator;        -- C
-GRANT EXECUTE ON dbo.sp_add_evidence            TO r_investigator;        -- C
+GRANT SELECT ON dbo.v_analytics_cases_by_status          TO r_commander;
+GRANT SELECT ON dbo.v_analytics_cases_per_month          TO r_commander;
+GRANT SELECT ON dbo.v_analytics_incidents_by_category    TO r_commander;
+GRANT SELECT ON dbo.v_analytics_evidence_by_disposition  TO r_commander;
+GRANT SELECT ON dbo.v_analytics_cases_by_station         TO r_commander;
+GRANT SELECT ON dbo.v_analytics_kpis                     TO r_commander;
 
--- Evidence Custodian: sees evidence and its custody chain, hands it over and sets its disposition
-GRANT SELECT  ON evidence                       TO r_custodian;
-GRANT SELECT  ON evidence_transfers             TO r_custodian;
-GRANT EXECUTE ON dbo.sp_transfer_evidence       TO r_custodian;           -- C
-GRANT EXECUTE ON dbo.sp_set_evidence_disposition TO r_custodian;          -- C
+-- Investigating Officer: reads their cases, collects evidence, records statements
+GRANT SELECT  ON cases                     TO r_investigator;
+GRANT SELECT  ON case_assignments          TO r_investigator;
+GRANT SELECT  ON investigation_updates     TO r_investigator;
+GRANT SELECT  ON dbo.v_case_timeline       TO r_investigator;
+GRANT EXECUTE ON dbo.sp_record_statement   TO r_investigator;
+GRANT EXECUTE ON dbo.sp_add_evidence       TO r_investigator;
 
+-- Evidence Custodian: sees evidence and its chain, hands it over, sets its disposition
+GRANT SELECT  ON evidence                          TO r_custodian;
+GRANT SELECT  ON evidence_transfers                TO r_custodian;
+GRANT SELECT  ON dbo.v_evidence_custody_chain      TO r_custodian;
+GRANT EXECUTE ON dbo.sp_transfer_evidence          TO r_custodian;
+GRANT EXECUTE ON dbo.sp_set_evidence_disposition   TO r_custodian;
 -- Auditor: read-only, through one view that hides password hashes and case details
 GRANT SELECT ON dbo.v_auditor_activity TO r_auditor;
 GO

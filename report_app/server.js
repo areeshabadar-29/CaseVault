@@ -63,6 +63,48 @@ function csv(rows) {
 }
 
 const app = express();
+const path = require('path');
+// Serves the built React app (report_app/client/dist) when it exists
+app.use(express.static(path.join(__dirname, 'client', 'dist')));
+
+app.get('/api/reports', (req, res) =>
+  res.json(Object.entries(reports).map(([name, r]) => ({ name, title: r.title }))));
+
+app.get('/api/report/:name', async (req, res) => {
+  const report = reports[req.params.name];
+  if (!report) return res.status(404).json({ error: 'Unknown report.' });
+  try {
+    await connected;
+    const rows = await report.run(pool, req.query);
+    res.json({ title: report.title, filters: report.filters, rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+const analyticsQueries = {
+  kpis: 'SELECT * FROM v_analytics_kpis',
+  casesByStatus: 'SELECT status_name, case_count FROM v_analytics_cases_by_status ORDER BY sort_order',
+  casesPerMonth: 'SELECT period_month, cases_opened FROM v_analytics_cases_per_month ORDER BY period_month',
+  incidentsByCategory: 'SELECT category_name, incident_count FROM v_analytics_incidents_by_category ORDER BY incident_count DESC',
+  evidenceByDisposition: 'SELECT disposition_status, item_count FROM v_analytics_evidence_by_disposition',
+  casesByStation: 'SELECT station_name, open_cases, closed_cases FROM v_analytics_cases_by_station ORDER BY station_name',
+  workload: 'SELECT full_name, primary_cases, support_cases, cover_cases FROM v_officer_workload WHERE open_cases > 0 ORDER BY open_cases DESC'
+};
+
+app.get('/api/analytics', async (req, res) => {
+  try {
+    await connected;
+    const out = {};
+    for (const [key, q] of Object.entries(analyticsQueries)) {
+      out[key] = (await pool.request().query(q)).recordset;
+    }
+    out.kpis = out.kpis[0];
+    res.json(out);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
 app.get('/', (req, res) => res.send(page('CaseVault reports',
   `<h1>CaseVault reports</h1><ul>${Object.entries(reports)

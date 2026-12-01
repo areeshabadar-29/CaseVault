@@ -44,16 +44,17 @@
 :r sql/03_logic/procedures_b.sql
 :r sql/03_logic/reports_b.sql
 :r sql/03_logic/procedures_c.sql
+:r sql/03_logic/procedures_a_leave.sql
 :r sql/03_logic/triggers_a.sql
 :r sql/03_logic/triggers_c.sql
 :r sql/03_logic/triggers_b.sql
 :r sql/03_logic/views_a.sql
 :r sql/03_logic/views_c.sql
 :r sql/03_logic/views_b.sql
+:r sql/03_logic/views_analytics_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql
 
--- Indexes (after the schema exists)
 :r sql/04_queries/indexes_a.sql
+:r sql/04_queries/indexes_c.sql
 
--- Security: must be LAST, because it grants on objects created above
 :r sql/05_security/users_a.sql

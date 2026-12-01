@@ -20,6 +20,12 @@ The `-I` switch is required: persons.national_id uses a filtered unique index, w
     npm install
     node server.js
 Then open http://localhost:3000. The app logs in as the cv_commander database user.
+
+terminal2
+    cd report_app
+    cd client
+    npm install
+    npm run dev
 ## Ownership
 | Member | Role | Name |
 | --- | --- | --- |

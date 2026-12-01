@@ -65,7 +65,7 @@ GRANT EXECUTE ON dbo.sp_link_related_cases              TO r_commander;
 GRANT EXECUTE ON dbo.sp_transfer_evidence               TO r_commander;
 GRANT EXECUTE ON dbo.sp_report_cases_by_status          TO r_commander;
 GRANT EXECUTE ON dbo.sp_report_cases_by_status_period   TO r_commander;
-
+GRANT SELECT  ON dbo.v_evidence_custody_chain           TO r_commander;
 GRANT SELECT ON dbo.v_analytics_cases_by_status          TO r_commander;
 GRANT SELECT ON dbo.v_analytics_cases_per_month          TO r_commander;
 GRANT SELECT ON dbo.v_analytics_incidents_by_category    TO r_commander;
@@ -83,7 +83,8 @@ GRANT EXECUTE ON dbo.sp_add_evidence       TO r_investigator;
 
 -- Evidence Custodian: sees evidence and its chain, hands it over, sets its disposition
 GRANT SELECT  ON evidence                          TO r_custodian;
-GRANT SELECT  ON evidence_transfers                TO r_custodian;
+GRANT SELECT  ON dbo.sp_transfer_evidence                TO r_custodian;
+GRANT EXECUTE ON dbo.sp_move_held_evidence              TO r_custodian;
 GRANT SELECT  ON dbo.v_evidence_custody_chain      TO r_custodian;
 GRANT EXECUTE ON dbo.sp_transfer_evidence          TO r_custodian;
 GRANT EXECUTE ON dbo.sp_set_evidence_disposition   TO r_custodian;

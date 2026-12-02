@@ -222,6 +222,7 @@ GO
 --   Case Opened: creates the case (Open Unassigned) at the incident's station and also links any
 --                incidents already marked as duplicates of this one.
 --   Duplicate:   needs @duplicate_of_incident_id and is handed to sp_mark_duplicate.
+--   U11:         optional @station_id corrects the incident's station (audited CORRECT_STATION) before the decision is applied.
 -- =====================================================================
 CREATE OR ALTER PROCEDURE dbo.sp_review_incident
   @incident_id              INT,
@@ -229,7 +230,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_review_incident
   @reviewed_by              INT,
   @reason                   VARCHAR(500) = NULL,
   @duplicate_of_incident_id INT = NULL,
-  @case_id                  INT = NULL OUTPUT      -- the new case when the outcome is Case Opened
+  @case_id                  INT = NULL OUTPUT,     -- the new case when the outcome is Case Opened
+  @station_id               INT = NULL             -- U11: optional, corrects the incident's station during review
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -258,6 +260,18 @@ BEGIN
       THROW 50146, 'This incident already has a case. Manage it through the case.', 1;
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @reviewed_by);
+
+    -- U11: the supervisor may correct the station during review (the case takes its station from this incident)
+    IF @station_id IS NOT NULL
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM police_stations WHERE station_id = @station_id)
+        THROW 50148, 'The station does not exist.', 1;
+      IF @station_id <> (SELECT station_id FROM incidents WHERE incident_id = @incident_id)
+      BEGIN
+        UPDATE incidents SET station_id = @station_id WHERE incident_id = @incident_id;
+        EXEC dbo.sp_write_audit @user_id, 'CORRECT_STATION', 'incidents', @incident_id;
+      END
+    END
 
     -- U5: reverse an earlier (mistaken) duplicate decision
     IF @status = 4

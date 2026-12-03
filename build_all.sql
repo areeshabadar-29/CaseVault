@@ -26,7 +26,10 @@
 :r sql/01_schema/20_evidence.sql                
 :r sql/01_schema/21_suspect_details.sql        
 :r sql/01_schema/22_statements.sql              
-:r sql/01_schema/23_evidence_transfers.sql      
+:r sql/01_schema/23_evidence_transfers.sql
+:r sql/01_schema/24_legal_sections.sql
+:r sql/01_schema/25_firs.sql
+:r sql/01_schema/26_fir_sections.sql      
 :r sql/01_schema/99_audit_logs.sql
 
 :r sql/02_seed/00_seed_ranks.sql
@@ -40,6 +43,8 @@
 :r sql/02_seed/06_seed_case_work.sql
 :r sql/02_seed/08_seed_participants.sql
 :r sql/02_seed/09_seed_evidence.sql
+:r sql/02_seed/11_seed_legal_sections.sql
+:r sql/02_seed/12_seed_firs.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -53,9 +58,11 @@
 :r sql/03_logic/triggers_c.sql
 :r sql/03_logic/triggers_b.sql
 :r sql/03_logic/triggers_ranks.sql
+:r sql/03_logic/triggers_firs.sql
 :r sql/03_logic/views_a.sql
 :r sql/03_logic/views_c.sql
 :r sql/03_logic/views_b.sql
+:r sql/03_logic/views_fir_b.sql
 :r sql/03_logic/views_analytics_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql
 

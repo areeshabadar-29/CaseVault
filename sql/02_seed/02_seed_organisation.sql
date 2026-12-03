@@ -1,19 +1,28 @@
 -- 02_seed_organisation.sql
 SET IDENTITY_INSERT officers ON;
-INSERT INTO officers (officer_id, station_id, full_name, badge_number, [rank], duty_status) VALUES
- (1, 1,'Tariq Mahmood','GB-1001','Superintendent','Active'),
- (2, 1,'Ayesha Khan','GB-1002','Inspector','Active'),
- (3, 1,'Bilal Ahmed','GB-1003','Sub-Inspector','Active'),
- (4, 1,'Hina Raza','GB-1004','Sub-Inspector','On Leave'),
- (5, 2,'Imran Sheikh','MT-2001','Superintendent','Active'),
- (6, 2,'Sana Malik','MT-2002','Inspector','Active'),
- (7, 2,'Usman Ali','MT-2003','Sub-Inspector','Active'),
- (8, 2,'Farhan Qureshi','MT-2004','Assistant Sub-Inspector','Retired'),
- (9, 3,'Nadia Hussain','AN-3001','Inspector','Active'),
- (10,3,'Kamran Butt','AN-3002','Sub-Inspector','Active'),
- (11,3,'Zainab Iqbal','AN-3003','Inspector','Active'),
- (12,3,'Asad Javed','AN-3004','Sub-Inspector','Active');
+INSERT INTO officers (officer_id, station_id, rank_id, full_name, badge_number, duty_status) VALUES
+ (1,1,7,'Tariq Mahmood','GB-1001','Active'),
+ (2,1,5,'Ayesha Khan','GB-1002','Active'),
+ (3,1,4,'Bilal Ahmed','GB-1003','Active'),
+ (4,1,4,'Hina Raza','GB-1004','On Leave'),
+ (5,2,7,'Imran Sheikh','MT-2001','Active'),
+ (6,2,5,'Sana Malik','MT-2002','Active'),
+ (7,2,4,'Usman Ali','MT-2003','Active'),
+ (8,2,3,'Farhan Qureshi','MT-2004','Retired'),
+ (9,3,5,'Nadia Hussain','AN-3001','Active'),
+ (10,3,4,'Kamran Butt','AN-3002','Active'),
+ (11,3,5,'Zainab Iqbal','AN-3003','Active'),
+ (12,3,4,'Asad Javed','AN-3004','Active');
 SET IDENTITY_INSERT officers OFF;
+
+-- Chain of command (Phase 1): who reports to whom. A supervisor always has a higher rank.
+UPDATE officers SET reports_to_officer_id = 1 WHERE officer_id IN (2, 9, 11);
+UPDATE officers SET reports_to_officer_id = 2 WHERE officer_id IN (3, 4);
+UPDATE officers SET reports_to_officer_id = 5 WHERE officer_id = 6;
+UPDATE officers SET reports_to_officer_id = 6 WHERE officer_id = 7;
+UPDATE officers SET reports_to_officer_id = 7 WHERE officer_id = 8;
+UPDATE officers SET reports_to_officer_id = 9 WHERE officer_id = 10;
+UPDATE officers SET reports_to_officer_id = 11 WHERE officer_id = 12;
 
 SET IDENTITY_INSERT areas ON;
 INSERT INTO areas (area_id, area_name, station_id) VALUES

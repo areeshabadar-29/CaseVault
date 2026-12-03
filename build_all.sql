@@ -7,7 +7,9 @@
 :r sql/01_schema/03_crime_categories.sql
 :r sql/01_schema/04_case_statuses.sql
 :r sql/01_schema/05_incident_statuses.sql
+:r sql/01_schema/05b_ranks.sql
 :r sql/01_schema/06_officers.sql
+:r sql/01_schema/06b_station_postings.sql
 :r sql/01_schema/07_areas.sql
 :r sql/01_schema/08_locations.sql
 :r sql/01_schema/09_user_accounts.sql
@@ -27,8 +29,10 @@
 :r sql/01_schema/23_evidence_transfers.sql      
 :r sql/01_schema/99_audit_logs.sql
 
+:r sql/02_seed/00_seed_ranks.sql
 :r sql/02_seed/01_seed_reference.sql
 :r sql/02_seed/02_seed_organisation.sql
+:r sql/02_seed/10_seed_postings.sql
 :r sql/02_seed/03_seed_access.sql
 :r sql/02_seed/07_seed_persons.sql
 :r sql/02_seed/04_seed_incidents.sql
@@ -48,6 +52,7 @@
 :r sql/03_logic/triggers_a.sql
 :r sql/03_logic/triggers_c.sql
 :r sql/03_logic/triggers_b.sql
+:r sql/03_logic/triggers_ranks.sql
 :r sql/03_logic/views_a.sql
 :r sql/03_logic/views_c.sql
 :r sql/03_logic/views_b.sql

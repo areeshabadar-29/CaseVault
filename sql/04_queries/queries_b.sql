@@ -74,8 +74,9 @@ ORDER BY c.case_id;
 GO
 
 -- Q4b NOT EXISTS: Active officers with no current assignment (available to take a case).
-SELECT o.officer_id, o.full_name, o.[rank], ps.station_name
+SELECT o.officer_id, o.full_name, rk.rank_name, ps.station_name
 FROM officers o
+JOIN ranks rk ON rk.rank_id = o.rank_id
 JOIN police_stations ps ON ps.station_id = o.station_id
 WHERE o.duty_status = 'Active'
   AND NOT EXISTS (SELECT 1 FROM case_assignments ca

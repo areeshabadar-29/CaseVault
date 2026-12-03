@@ -1,10 +1,11 @@
 -- Q1 (DISTINCT, IN, LIKE, ORDER BY): which senior ranks exist at each station
-SELECT DISTINCT ps.station_name, o.[rank]
+SELECT DISTINCT ps.station_name, rk.rank_name
 FROM officers o
+JOIN ranks rk ON rk.rank_id = o.rank_id
 JOIN police_stations ps ON ps.station_id = o.station_id
-WHERE o.[rank] IN ('Superintendent', 'Inspector', 'Sub-Inspector')
+WHERE rk.rank_name IN ('Superintendent', 'Inspector', 'Sub-Inspector')
   AND ps.station_name LIKE '%Police Station'
-ORDER BY ps.station_name, o.[rank];
+ORDER BY ps.station_name, rk.rank_name;
 GO
 
 -- Q2 (BETWEEN, CASE, DATEDIFF, date function): leave records this quarter and their state today

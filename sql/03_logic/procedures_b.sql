@@ -231,7 +231,9 @@ CREATE OR ALTER PROCEDURE dbo.sp_review_incident
   @reason                   VARCHAR(500) = NULL,
   @duplicate_of_incident_id INT = NULL,
   @case_id                  INT = NULL OUTPUT,     -- the new case when the outcome is Case Opened
-  @station_id               INT = NULL             -- U11: optional, corrects the incident's station during review
+  @station_id               INT = NULL,            -- U11: optional, corrects the incident's station during review
+  @section_ids              VARCHAR(200) = NULL,   -- Phase 3: legal section ids for the FIR, e.g. '1,5' (Case Opened only)
+  @fir_narrative            VARCHAR(1000) = NULL   -- Phase 3: FIR text; a default sentence is used if empty
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -247,6 +249,22 @@ BEGIN
       THROW 50142, 'A reason is required for this outcome.', 1;
     IF @outcome = 'Duplicate' AND @duplicate_of_incident_id IS NULL
       THROW 50143, 'Say which incident this is a duplicate of.', 1;
+
+    -- Phase 3: check the FIR sections before anything is changed
+    IF @section_ids IS NOT NULL
+    BEGIN
+      IF @outcome <> 'Case Opened'
+        THROW 50225, 'Legal sections can only be given when the outcome is Case Opened.', 1;
+      IF EXISTS (SELECT 1 FROM STRING_SPLIT(@section_ids, ',') s
+                 WHERE TRY_CAST(LTRIM(RTRIM(s.value)) AS INT) IS NULL
+                    OR NOT EXISTS (SELECT 1 FROM legal_sections l
+                                   WHERE l.section_id = TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)))
+        THROW 50221, 'One of the legal section ids does not exist.', 1;
+      IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@section_ids, ',') s
+                     JOIN legal_sections l ON l.section_id = TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)
+                     WHERE l.is_cognizable = 1)
+        THROW 50222, 'Every section given is non-cognizable. Police cannot register an FIR for these without a magistrate''s order. Record it in the daily register instead.', 1;
+    END
 
     BEGIN TRANSACTION;
 
@@ -320,10 +338,49 @@ BEGIN
           review_reason = @reason
       WHERE incident_id = @incident_id;
 
+      -- Phase 3: register the FIR (the incident must already be 'Case Opened', see trg_firs_rules)
+      DECLARE @fir_station INT, @fir_by INT, @fir_reported DATETIME2(0), @fir_time DATETIME2(0),
+              @fir_no INT, @fir_id INT;
+      SELECT @fir_station = station_id, @fir_by = reported_by, @fir_reported = reported_at
+      FROM incidents WHERE incident_id = @incident_id;
+
+      -- the FIR is registered by an officer of the incident's station:
+      -- the officer who took the report, else the reviewer, else the most senior officer of that station
+      IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @fir_by AND station_id = @fir_station)
+      BEGIN
+        IF EXISTS (SELECT 1 FROM officers WHERE officer_id = @reviewed_by AND station_id = @fir_station)
+          SET @fir_by = @reviewed_by;
+        ELSE
+          SET @fir_by = (SELECT TOP 1 officer_id FROM officers
+                         WHERE station_id = @fir_station ORDER BY rank_id DESC, officer_id);
+      END
+      IF @fir_by IS NULL
+        THROW 50224, 'The station has no officer who can register the FIR.', 1;
+
+      SET @fir_time = CASE WHEN SYSDATETIME() < @fir_reported THEN @fir_reported ELSE SYSDATETIME() END;
+
+      -- next FIR number of this station in this year (locked so two reviews cannot take the same number)
+      SELECT @fir_no = ISNULL(MAX(fir_no), 0) + 1
+      FROM firs WITH (UPDLOCK, HOLDLOCK)
+      WHERE station_id = @fir_station AND fir_year = YEAR(@fir_time);
+
+      INSERT INTO firs (station_id, incident_id, registered_by, fir_no, registered_at, narrative)
+      VALUES (@fir_station, @incident_id, @fir_by, @fir_no, @fir_time,
+              ISNULL(NULLIF(LTRIM(RTRIM(@fir_narrative)), ''),
+                     CONCAT('FIR registered on review of incident ', @incident_id, '.')));
+      SET @fir_id = SCOPE_IDENTITY();
+
+      IF @section_ids IS NOT NULL
+        INSERT INTO fir_sections (fir_id, section_id)
+        SELECT DISTINCT @fir_id, TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)
+        FROM STRING_SPLIT(@section_ids, ',') s;
+
       EXEC dbo.sp_write_audit @user_id, 'OPEN_CASE', 'cases', @case_id;
+      EXEC dbo.sp_write_audit @user_id, 'REGISTER_FIR', 'firs', @fir_id;
     END
     ELSE
     BEGIN
+      -- 'No Investigation Required' is the daily-register entry (see v_daily_register)
       UPDATE incidents
       SET incident_status_id = CASE @outcome WHEN 'No Investigation Required' THEN 5 ELSE 6 END,
           reviewed_by = @reviewed_by, reviewed_at = SYSDATETIME(), review_reason = @reason
@@ -333,6 +390,37 @@ BEGIN
     END
 
     COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
+END;
+GO
+
+-- Phase 3: add a legal section to an existing FIR (sections are often added later in real life)
+CREATE OR ALTER PROCEDURE dbo.sp_add_fir_section
+  @fir_id     INT,
+  @section_id INT,
+  @officer_id INT
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+  BEGIN TRY
+    IF dbo.fn_is_supervisor(@officer_id) = 0
+      THROW 50226, 'Only a supervisor can add a section to an FIR.', 1;
+    IF NOT EXISTS (SELECT 1 FROM firs WHERE fir_id = @fir_id)
+      THROW 50227, 'The FIR does not exist.', 1;
+    IF NOT EXISTS (SELECT 1 FROM legal_sections WHERE section_id = @section_id)
+      THROW 50221, 'The legal section does not exist.', 1;
+    IF EXISTS (SELECT 1 FROM fir_sections WHERE fir_id = @fir_id AND section_id = @section_id)
+      THROW 50223, 'This section is already on the FIR.', 1;
+
+    INSERT INTO fir_sections (fir_id, section_id) VALUES (@fir_id, @section_id);
+
+    DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @officer_id);
+    EXEC dbo.sp_write_audit @user_id, 'ADD_FIR_SECTION', 'firs', @fir_id;
   END TRY
   BEGIN CATCH
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;

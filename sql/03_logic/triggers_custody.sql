@@ -1,0 +1,54 @@
+-- triggers_custody.sql  (Phase 5)
+CREATE OR ALTER TRIGGER dbo.trg_custody_rules ON dbo.custody_records
+AFTER INSERT, UPDATE
+AS
+BEGIN
+  SET NOCOUNT ON;
+  -- 50250: a new custody record is made by a supervisor or an officer assigned to the case
+  IF EXISTS (SELECT 1 FROM inserted i
+             JOIN dbo.case_participants cp ON cp.participant_id = i.participant_id
+             WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.custody_id = i.custody_id)
+               AND dbo.fn_is_supervisor(i.arrested_by) = 0
+               AND dbo.fn_has_active_assignment(i.arrested_by, cp.case_id) = 0)
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50250, 'Only a supervisor or an officer assigned to the case can record a custody.', 1;
+  END
+  -- 50251: once custody has ended the record is final
+  IF EXISTS (SELECT 1 FROM deleted d WHERE d.status <> 'In Custody')
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50251, 'A custody record that has ended cannot be changed.', 1;
+  END
+END;
+GO
+
+-- A magistrate's remand order: only while the suspect is in custody, 15 days in total, never edited.
+CREATE OR ALTER TRIGGER dbo.trg_custody_remands_rules ON dbo.custody_remands
+AFTER INSERT, UPDATE
+AS
+BEGIN
+  SET NOCOUNT ON;
+  -- 50270: a remand order cannot be changed after it is recorded
+  IF EXISTS (SELECT 1 FROM deleted)
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50270, 'A remand order cannot be changed once it is recorded.', 1;
+  END
+  -- 50271: remand only applies while the suspect is in custody
+  IF EXISTS (SELECT 1 FROM inserted i JOIN dbo.custody_records c ON c.custody_id = i.custody_id
+             WHERE c.status <> 'In Custody')
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50271, 'Remand can only be recorded while the suspect is in custody.', 1;
+  END
+  -- 50272: at most 15 days of physical remand in total (CrPC s.167)
+  IF EXISTS (SELECT 1 FROM dbo.custody_remands r
+             WHERE r.custody_id IN (SELECT custody_id FROM inserted)
+             GROUP BY r.custody_id HAVING SUM(r.days_granted) > 15)
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50272, 'Physical remand cannot be more than 15 days in total (CrPC section 167).', 1;
+  END
+END;
+GO

@@ -59,7 +59,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_grant_remand
   @recorded_by INT,
   @magistrate  VARCHAR(100) = NULL,
   @order_note  VARCHAR(300) = NULL,
-  @remand_id   INT = NULL OUTPUT
+  @remand_id   INT = NULL OUTPUT,
+  @court_id    INT = NULL                   -- the magistrate's court (optional)
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -68,6 +69,8 @@ BEGIN
   BEGIN TRY
     IF @days IS NULL OR @days NOT BETWEEN 1 AND 15
       THROW 50264, 'Remand days must be between 1 and 15.', 1;
+    IF @court_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM courts WHERE court_id = @court_id)
+      THROW 50330, 'The court does not exist.', 1;
 
     BEGIN TRANSACTION;
     DECLARE @status VARCHAR(30), @must DATETIME2(0), @case_id INT;
@@ -90,8 +93,8 @@ BEGIN
     DECLARE @deadline DATETIME2(0) = CASE WHEN @last_until IS NOT NULL AND @last_until > @must THEN @last_until ELSE @must END;
     DECLARE @from DATETIME2(0) = CASE WHEN @deadline < SYSDATETIME() THEN SYSDATETIME() ELSE @deadline END;
 
-    INSERT INTO custody_remands (custody_id, remand_from, days_granted, magistrate, order_note, recorded_by)
-    VALUES (@custody_id, @from, @days, @magistrate, @order_note, @recorded_by);
+    INSERT INTO custody_remands (custody_id, remand_from, days_granted, magistrate, court_id, order_note, recorded_by)
+    VALUES (@custody_id, @from, @days, @magistrate, @court_id, @order_note, @recorded_by);
     SET @remand_id = SCOPE_IDENTITY();
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @recorded_by);

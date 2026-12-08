@@ -101,7 +101,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_record_magistrate_decision
   @decision    VARCHAR(10),                 -- Accepted or Rejected
   @recorded_by INT,
   @decided_on  DATE = NULL,                 -- default: today
-  @note        VARCHAR(300) = NULL
+  @note        VARCHAR(300) = NULL,
+  @court_id    INT = NULL                   -- the magistrate's court (optional)
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -109,6 +110,8 @@ BEGIN
   BEGIN TRY
     IF @decision IS NULL OR @decision NOT IN ('Accepted', 'Rejected')
       THROW 50314, 'The decision must be Accepted or Rejected.', 1;
+    IF @court_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM courts WHERE court_id = @court_id)
+      THROW 50330, 'The court does not exist.', 1;
     IF dbo.fn_is_supervisor(@recorded_by) = 0
       THROW 50317, 'Only a supervisor can record the magistrate''s decision.', 1;
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
@@ -125,7 +128,7 @@ BEGIN
       THROW 50318, 'The decision date cannot be before the check or in the future.', 1;
 
     UPDATE final_reports
-    SET magistrate_decision = @decision, decided_on = @decided_on, decision_note = @note
+    SET magistrate_decision = @decision, decided_on = @decided_on, decision_note = @note, court_id = @court_id
     WHERE report_id = @report_id;
 
     INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)

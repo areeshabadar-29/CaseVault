@@ -1,0 +1,14 @@
+-- views_final_reports_b.sql  (Phase 6)
+-- Every final report with where it stands.
+CREATE OR ALTER VIEW dbo.v_final_reports
+AS
+SELECT f.report_id, f.case_id, f.report_type, f.prepared_by, f.prepared_at, f.checked_by, f.checked_at,
+       f.magistrate_decision, f.decided_on, f.is_current,
+       CASE WHEN f.is_current = 0 THEN 'History (case was reopened)'
+            WHEN f.checked_at IS NULL THEN 'Waiting for check'
+            WHEN f.magistrate_decision = 'Pending' THEN 'Checked, waiting for the magistrate'
+            WHEN f.magistrate_decision = 'Accepted' THEN 'Accepted by the magistrate'
+            ELSE 'Rejected by the magistrate' END AS report_state,
+       f.summary
+FROM dbo.final_reports f;
+GO

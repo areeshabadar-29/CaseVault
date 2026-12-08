@@ -65,6 +65,7 @@ INSERT @r VALUES ('Supervisor reopens closed case 3: closed_at and outcome clear
         AND (SELECT closed_at FROM cases WHERE case_id = 3) IS NULL
         AND (SELECT closure_outcome FROM cases WHERE case_id = 3) IS NULL THEN 'PASS' ELSE 'FAIL' END);
 
+DECLARE @p6fr INT; EXEC dbo.sp_prepare_final_report 3, 'Untraced', 5, 'Offender could not be traced.', @p6fr OUTPUT; EXEC dbo.sp_check_final_report @p6fr, 1;
 EXEC dbo.sp_change_case_status 3, 'Closed', 1, 'Nothing further found', 'Unsolved';
 INSERT @r VALUES ('Supervisor closes case 3 again with an outcome',
   CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),

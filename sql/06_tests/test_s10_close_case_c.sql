@@ -62,6 +62,7 @@ VALUES ('B3 case 6 holds no open evidence any more', '0', CAST(dbo.fn_case_has_o
 
 -- ===== C. now the close succeeds =====
 BEGIN TRY
+  DECLARE @p6fr INT; EXEC dbo.sp_prepare_final_report 6, 'Untraced', 5, 'Offender could not be traced.', @p6fr OUTPUT; EXEC dbo.sp_check_final_report @p6fr, 1;
   EXEC dbo.sp_change_case_status 6, 'Closed', 1, 'S10: all evidence has a disposition, case solved', 'Solved';
   INSERT #r (test_name, expected, actual) VALUES ('C1 supervisor closes case 6', 'ok', 'ok');
 END TRY

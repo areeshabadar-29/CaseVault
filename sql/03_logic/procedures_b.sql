@@ -41,6 +41,12 @@ BEGIN
       THROW 50103, 'Officer does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @officer_id AND duty_status = 'Active')
       THROW 50104, 'Only an Active officer can be assigned (this officer is on leave, suspended or inactive).', 1;
+    -- Phase 6: a Primary investigator must be a Sub-Inspector or above (rank id 4)
+    IF @assignment_type = 'Primary' AND NOT EXISTS (
+         SELECT 1 FROM officers o JOIN ranks r ON r.rank_id = o.rank_id
+         WHERE o.officer_id = @officer_id
+           AND r.rank_level >= (SELECT rank_level FROM ranks WHERE rank_id = 4))
+      THROW 50300, 'A Primary investigator must be a Sub-Inspector or above.', 1;
 
     BEGIN TRANSACTION;
 
@@ -604,6 +610,14 @@ BEGIN
         THROW 50191, 'Case cannot be closed: it has no investigation updates.', 1;
       IF dbo.fn_case_has_open_evidence(@case_id) = 1
         THROW 50192, 'Case cannot be closed: some evidence has no final disposition.', 1;
+      -- Phase 6: a case closes only after a checked final report, and with nobody still in custody
+      IF NOT EXISTS (SELECT 1 FROM final_reports
+                     WHERE case_id = @case_id AND is_current = 1 AND checked_at IS NOT NULL
+                       AND magistrate_decision <> 'Rejected')
+        THROW 50301, 'Case cannot be closed: it needs a final report that a senior officer has checked.', 1;
+      IF EXISTS (SELECT 1 FROM custody_records c JOIN case_participants p ON p.participant_id = c.participant_id
+                 WHERE p.case_id = @case_id AND c.status = 'In Custody')
+        THROW 50302, 'Case cannot be closed: a suspect is still in custody.', 1;
 
       -- close: end every active assignment (never deleted)
       UPDATE case_assignments
@@ -611,6 +625,10 @@ BEGIN
                           ELSE CAST(SYSDATETIME() AS DATE) END
       WHERE case_id = @case_id AND end_date IS NULL;
     END
+
+    -- Phase 6: reopening makes the old final report history; a new one is needed before closing again
+    IF @new_id = 6
+      UPDATE final_reports SET is_current = 0 WHERE case_id = @case_id AND is_current = 1;
 
     UPDATE cases
     SET status_id = @new_id,

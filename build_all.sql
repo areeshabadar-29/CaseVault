@@ -32,7 +32,8 @@
 :r sql/01_schema/26_fir_sections.sql
 :r sql/01_schema/27_summons.sql
 :r sql/01_schema/28_custody_records.sql
-:r sql/01_schema/29_custody_remands.sql      
+:r sql/01_schema/29_custody_remands.sql
+:r sql/01_schema/30_final_reports.sql      
 :r sql/01_schema/99_audit_logs.sql
 
 :r sql/02_seed/00_seed_ranks.sql
@@ -50,6 +51,7 @@
 :r sql/02_seed/12_seed_firs.sql
 :r sql/02_seed/13_seed_summons.sql
 :r sql/02_seed/14_seed_custody.sql
+:r sql/02_seed/15_seed_final_reports.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -58,6 +60,7 @@
 :r sql/03_logic/procedures_b.sql
 :r sql/03_logic/procedures_summons_b.sql
 :r sql/03_logic/procedures_custody_b.sql
+:r sql/03_logic/procedures_final_reports_b.sql
 :r sql/03_logic/reports_b.sql
 :r sql/03_logic/procedures_c.sql
 :r sql/03_logic/procedures_a_leave.sql
@@ -68,12 +71,14 @@
 :r sql/03_logic/triggers_firs.sql
 :r sql/03_logic/triggers_summons.sql
 :r sql/03_logic/triggers_custody.sql
+:r sql/03_logic/triggers_final_reports.sql
 :r sql/03_logic/views_a.sql
 :r sql/03_logic/views_c.sql
 :r sql/03_logic/views_b.sql
 :r sql/03_logic/views_fir_b.sql
 :r sql/03_logic/views_summons_b.sql
 :r sql/03_logic/views_custody_b.sql
+:r sql/03_logic/views_final_reports_b.sql
 :r sql/03_logic/views_analytics_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql
 

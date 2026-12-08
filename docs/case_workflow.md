@@ -96,6 +96,8 @@ A case can close only when:
 2. a closure outcome is given: Solved, Unsolved, Withdrawn or Insufficient Evidence;
 3. the case has at least one investigation update;
 4. all evidence on the case is in a final state (`fn_case_has_open_evidence` = 0).
+5. a checked, non-rejected, current final report exists (error 50301, see section 12);
+6. no suspect of the case is still In Custody (error 50302, see section 13).
 
 Reopening needs a supervisor and a reason.
 
@@ -113,3 +115,19 @@ Every procedure writes a row to `audit_logs` (ASSIGN_OFFICER, MARK_DUPLICATE, OP
 
 - The parameter order of `sp_review_incident` and `sp_link_related_cases` follows our implementation (reviewer after the outcome) and adds extra optional parameters. The behaviour is the same.
 - Seed data: 1 closed case, not 2 (see `seed_counts.md`).
+
+## 12. Later additions (professor feedback, Dec 3)
+
+The system flags problems and the supervisor decides. Nothing is deleted: history is kept (for example with `is_current`), and late events are recorded and flagged, not blocked.
+
+**FIR at review (CrPC s.154).** When `sp_review_incident` gives the outcome Case Opened, the FIR is registered in the same step. The FIR number is the next number for that station and year. Sections are passed as `@section_ids` and at least one must be cognizable. `sp_add_fir_section` adds more sections later. The Primary officer on a case must be at least a Sub-Inspector (error 50300).
+
+**Non-cognizable incidents (s.155).** They are not opened as cases. They go to the daily register, shown in `v_daily_register`.
+
+**Summons.** `sp_issue_summons` calls a case participant, and `sp_record_summons_outcome` records Appeared, Did Not Appear or Cancelled. A finished summons cannot be changed. The issuer must be a supervisor or assigned to the case.
+
+**Final report (s.173).** `sp_prepare_final_report` is allowed while the case is Under Investigation, On Hold or Reopened. A supervisor of rank Inspector or above checks it (`sp_check_final_report`). The magistrate's decision is recorded with `sp_record_magistrate_decision`, with the court as an optional parameter. Reopening a case marks its final reports as no longer current.
+
+## 13. Custody and court
+
+Suspect custody and remand rules are in `suspect_custody_rules.md`; courts and hearings are in `court_rules.md`. Closing a case is blocked while a suspect is still In Custody (50302).

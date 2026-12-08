@@ -13,7 +13,7 @@ SET IDENTITY_INSERT user_accounts OFF;
 -- Leave 1 is current (officer 4 is On Leave); leave 2 is in the past.
 SET IDENTITY_INSERT officer_leaves ON;
 INSERT INTO officer_leaves (leave_id, officer_id, approved_by, from_date, to_date, reason) VALUES
- (1, 4, 1,'2026-11-20','2026-12-05','Medical leave'),
+ (1, 4, 1, DATEADD(DAY, -14, CAST(SYSDATETIME() AS DATE)), DATEADD(DAY, 14, CAST(SYSDATETIME() AS DATE)), 'Medical leave'),
  (2, 7, 5,'2026-10-05','2026-10-12','Family event');
 SET IDENTITY_INSERT officer_leaves OFF;
 

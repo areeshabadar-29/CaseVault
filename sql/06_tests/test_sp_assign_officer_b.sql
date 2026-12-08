@@ -59,7 +59,7 @@ INSERT @r VALUES ('Replace Primary: old one ended, not deleted (U23)', '2 rows, 
          AND (SELECT COUNT(*) FROM case_assignments WHERE case_id = 8 AND assignment_type = 'Primary' AND end_date IS NOT NULL) = 1
         THEN 'PASS' ELSE 'FAIL' END);
 
-EXEC dbo.sp_assign_officer 7, 6, 'Temporary Cover', '2026-12-01', NULL, 1;   -- leave looked up automatically
+DECLARE @p7lv DATE = (SELECT from_date FROM officer_leaves WHERE leave_id = 1); EXEC dbo.sp_assign_officer 7, 6, 'Temporary Cover', @p7lv, NULL, 1;   -- leave looked up automatically
 INSERT @r VALUES ('Temporary Cover finds the leave by itself', 'leave_id not null',
    ISNULL(CAST((SELECT TOP 1 leave_id FROM case_assignments WHERE case_id = 7 AND officer_id = 6) AS VARCHAR(20)), 'NULL'),
    CASE WHEN (SELECT TOP 1 leave_id FROM case_assignments WHERE case_id = 7 AND officer_id = 6) IS NOT NULL THEN 'PASS' ELSE 'FAIL' END);

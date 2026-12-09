@@ -83,11 +83,38 @@ GRANT EXECUTE ON dbo.sp_add_evidence       TO r_investigator;
 
 -- Evidence Custodian: sees evidence and its chain, hands it over, sets its disposition
 GRANT SELECT  ON evidence                          TO r_custodian;
-GRANT SELECT  ON dbo.sp_transfer_evidence                TO r_custodian;
 GRANT EXECUTE ON dbo.sp_move_held_evidence              TO r_custodian;
 GRANT SELECT  ON dbo.v_evidence_custody_chain      TO r_custodian;
 GRANT EXECUTE ON dbo.sp_transfer_evidence          TO r_custodian;
 GRANT EXECUTE ON dbo.sp_set_evidence_disposition   TO r_custodian;
+
+-- Station Commander (the SHO): the full case workflow
+GRANT EXECUTE ON dbo.sp_add_fir_section             TO r_commander;
+GRANT EXECUTE ON dbo.sp_issue_summons               TO r_commander;
+GRANT EXECUTE ON dbo.sp_record_summons_outcome      TO r_commander;
+GRANT EXECUTE ON dbo.sp_start_custody               TO r_commander;
+GRANT EXECUTE ON dbo.sp_grant_remand                TO r_commander;
+GRANT EXECUTE ON dbo.sp_end_custody                 TO r_commander;
+GRANT EXECUTE ON dbo.sp_prepare_final_report        TO r_commander;
+GRANT EXECUTE ON dbo.sp_check_final_report          TO r_commander;
+GRANT EXECUTE ON dbo.sp_record_magistrate_decision  TO r_commander;
+GRANT EXECUTE ON dbo.sp_schedule_hearing            TO r_commander;
+GRANT EXECUTE ON dbo.sp_record_hearing_outcome      TO r_commander;
+GRANT SELECT  ON dbo.v_fir_register                 TO r_commander;
+GRANT SELECT  ON dbo.v_daily_register               TO r_commander;
+GRANT SELECT  ON dbo.v_summons_count                TO r_commander;
+GRANT SELECT  ON dbo.v_custody_status               TO r_commander;
+GRANT SELECT  ON dbo.v_final_reports               TO r_commander;
+GRANT SELECT  ON dbo.v_court_calendar               TO r_commander;
+
+-- Investigating Officer: summons, suspect custody start, draft the final report
+GRANT EXECUTE ON dbo.sp_add_fir_section             TO r_investigator;
+GRANT EXECUTE ON dbo.sp_issue_summons               TO r_investigator;
+GRANT EXECUTE ON dbo.sp_record_summons_outcome      TO r_investigator;
+GRANT EXECUTE ON dbo.sp_start_custody               TO r_investigator;
+GRANT EXECUTE ON dbo.sp_prepare_final_report        TO r_investigator;
+GRANT SELECT  ON dbo.v_summons_count                TO r_investigator;
+GRANT SELECT  ON dbo.v_custody_status               TO r_investigator;
 -- Auditor: read-only, through one view that hides password hashes and case details
 GRANT SELECT ON dbo.v_auditor_activity TO r_auditor;
 GO

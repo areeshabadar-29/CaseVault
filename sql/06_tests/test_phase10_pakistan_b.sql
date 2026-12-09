@@ -35,7 +35,7 @@ INSERT @r VALUES ('1.2 Gazetted flag is 1 for DSP (level 6) and above, 0 for Ins
 -- 2. DESIGNATIONS & HISTORY (delete nothing, is_current)
 -- =====================================================================
 SELECT @n = COUNT(*) FROM dbo.designations;
-INSERT @r VALUES ('2.1 All 9 Pakistani police designations are seeded', CASE WHEN @n = 9 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
+INSERT @r VALUES ('2.1 All Pakistani police designations are seeded (>= 9, Phase 11 = 14)', CASE WHEN @n >= 9 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
 
 SELECT @n = COUNT(*) FROM dbo.officer_designations WHERE is_current = 0;
 INSERT @r VALUES ('2.2 Designation history rows (is_current = 0) are preserved', CASE WHEN @n >= 3 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n, ' history rows'));
@@ -106,12 +106,12 @@ WHERE status_name IN ('Complaint Submitted','Under Initial Review','FIR Register
                       'Bail Granted','Bail Rejected','Challan Submitted','Untraced','Cancellation Recommended','Closed');
 INSERT @r VALUES ('4.1 All 14 Pakistani workflow case statuses exist in case_statuses', CASE WHEN @n = 14 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n, ' of 14'));
 
--- Reporting Officer records a non-cognizable complaint (PPC 504 = section 8); SHO cannot open FIR for it
+-- Reporting Officer records a non-cognizable complaint (PPC 504 = section 8); SHO Gulberg (officer 1) cannot open FIR for it
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_record_complaint 3, 1, 1, 19, 1, '2026-12-01T19:00:00', 'Verbal insult at Liberty Market (titled Murder falsely)', '8', @inc OUTPUT, @is_cog OUTPUT;
 BEGIN TRY
-  EXEC dbo.sp_review_incident @inc, 'Case Opened', 18, NULL, NULL, @case OUTPUT;
+  EXEC dbo.sp_review_incident @inc, 'Case Opened', 1, NULL, NULL, @case OUTPUT;
 END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
@@ -120,7 +120,7 @@ INSERT @r VALUES ('4.2 Non-cognizable classification comes from legal sections (
 -- Non-cognizable complaint goes to Daily Register (s.155) and is referred to Magistrate
 BEGIN TRANSACTION;
 EXEC dbo.sp_record_complaint 3, 1, 1, 19, 1, '2026-12-01T19:00:00', 'Simple insult complaint', '8', @inc OUTPUT, @is_cog OUTPUT;
-EXEC dbo.sp_review_incident @inc, 'Non-Cognizable (s.155)', 18, 'Non-cognizable PPC 504; referred to Area Magistrate under s.155';
+EXEC dbo.sp_review_incident @inc, 'Non-Cognizable (s.155)', 1, 'Non-cognizable PPC 504; referred to Area Magistrate under s.155';
 SELECT @n = COUNT(*) FROM dbo.v_daily_register WHERE incident_id = @inc AND referred_to_magistrate = 1;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('4.3 Non-cognizable complaint recorded in Daily Register (s.155) with Magistrate referral', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows=', @n));
@@ -152,12 +152,12 @@ DECLARE @m_part INT = (SELECT TOP 1 participant_id FROM dbo.case_participants WH
 DECLARE @m_st_before INT = (SELECT status_id FROM dbo.cases WHERE case_id = @m_case);
 DECLARE @m_st_after INT;
 BEGIN TRANSACTION;
-EXEC dbo.sp_record_bail_application @m_case, @m_part, 'Post-arrest', 3, '2026-12-01', 1, 'Filed in LHC', @bail OUTPUT;
-EXEC dbo.sp_record_bail_decision @bail, 'Granted', 1, '2026-12-05', 'High Court granted bail on further inquiry';
+EXEC dbo.sp_record_bail_application @m_case, @m_part, 'Post-arrest', 3, '2026-12-01', 5, 'Filed in LHC', @bail OUTPUT;
+EXEC dbo.sp_record_bail_decision @bail, 'Granted', 5, '2026-12-05', 'High Court granted bail on further inquiry';
 SELECT @m_st_after = status_id FROM dbo.cases WHERE case_id = @m_case;
 SELECT @n = COUNT(*) FROM dbo.bail_records WHERE bail_id = @bail AND decision = 'Granted';
 SET @err = 0;
-BEGIN TRY EXEC dbo.sp_record_bail_decision @bail, 'Rejected', 1, '2026-12-06', 'Attempt overwrite'; END TRY
+BEGIN TRY EXEC dbo.sp_record_bail_decision @bail, 'Rejected', 5, '2026-12-06', 'Attempt overwrite'; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('4.6 Bail court outcome recorded even for Murder, separate from case status, immutable once decided (50370)',
@@ -170,17 +170,17 @@ INSERT @r VALUES ('4.7 Statements (s.161) view exposes case/participant statemen
 
 -- Case links (IO coordination, separate FIRs never merged)
 BEGIN TRANSACTION;
-EXEC dbo.sp_link_cases_coordination 6, 2, 'Same Gang', 'Joint IO coordination across Anarkali and Gulberg', 2, 18, 'Confirmed', @link OUTPUT;
+EXEC dbo.sp_link_cases_coordination 6, 2, 'Same Gang', 'Joint IO coordination across Anarkali and Gulberg', 2, 1, 'Confirmed', @link OUTPUT;
 SELECT @n = COUNT(*) FROM dbo.case_links WHERE link_id = @link AND case_id_1 = 2 AND case_id_2 = 6;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('4.8 Case links store smaller case_id first and support IO coordination without merging FIRs', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows=', @n));
 
--- Case teams / JIT: requires High/Critical priority + SHO approval + SP approval (distinct officers)
+-- Case teams / JIT: requires High/Critical priority + SHO approval (officer 1) + SP approval (officer 5, distinct officers)
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 BEGIN TRY
   -- Case 1 is Normal priority (Theft) -> rejected
-  EXEC dbo.sp_create_case_team_member 1, 26, 'Co-Investigator', 'JIT', 18, 1, 'Should fail on Normal priority', @tm OUTPUT;
+  EXEC dbo.sp_create_case_team_member 1, 26, 'Co-Investigator', 'JIT', 1, 5, 'Should fail on Normal priority', @tm OUTPUT;
 END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
@@ -190,14 +190,14 @@ SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 BEGIN TRY
   -- Case 2 is High priority (Robbery), but officer 21 is Inspector (not SP!) -> rejected 50377
-  EXEC dbo.sp_create_case_team_member 2, 26, 'Co-Investigator', 'Specialized Team', 18, 21, 'Inspector cannot give SP approval', @tm OUTPUT;
+  EXEC dbo.sp_create_case_team_member 2, 26, 'Co-Investigator', 'Specialized Team', 1, 21, 'Inspector cannot give SP approval', @tm OUTPUT;
 END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('4.10 NEGATIVE: JIT/Specialized Team requires SP-level approval (50377)', CASE WHEN @err = 50377 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
 BEGIN TRANSACTION;
-EXEC dbo.sp_create_case_team_member 2, 26, 'Co-Investigator', 'Specialized Team', 18, 1, 'Approved by SHO Gulberg + SP Investigation', @tm OUTPUT;
+EXEC dbo.sp_create_case_team_member 2, 26, 'Co-Investigator', 'Specialized Team', 1, 5, 'Approved by SHO Gulberg + SP Investigation', @tm OUTPUT;
 SELECT @n = COUNT(*) FROM dbo.case_teams WHERE team_member_id = @tm;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('4.11 High/Critical priority case team succeeds with SHO + SP approval', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows=', @n));
@@ -208,7 +208,7 @@ INSERT @r VALUES ('4.11 High/Critical priority case team succeeds with SHO + SP 
 -- 5.1 NEGATIVE: Constable cannot be assigned as Primary IO (50355)
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-BEGIN TRY EXEC dbo.sp_assign_officer 8, 20, 'Primary', NULL, NULL, 18; END TRY
+BEGIN TRY EXEC dbo.sp_assign_officer 8, 20, 'Primary', NULL, NULL, 21; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.1 NEGATIVE: Constable cannot be assigned as Primary IO (50355)', CASE WHEN @err = 50355 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
@@ -216,7 +216,7 @@ INSERT @r VALUES ('5.1 NEGATIVE: Constable cannot be assigned as Primary IO (503
 -- 5.2 NEGATIVE: Head Constable cannot be assigned as Primary IO (50355)
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-BEGIN TRY EXEC dbo.sp_assign_officer 8, 19, 'Primary', NULL, NULL, 18; END TRY
+BEGIN TRY EXEC dbo.sp_assign_officer 8, 19, 'Primary', NULL, NULL, 21; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.2 NEGATIVE: Head Constable cannot be assigned as Primary IO (50355)', CASE WHEN @err = 50355 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
@@ -233,7 +233,7 @@ DECLARE @kidnap_case INT = (SELECT TOP 1 c.case_id FROM dbo.cases c JOIN dbo.cas
                             JOIN dbo.incidents i ON i.incident_id = ci.incident_id WHERE i.category_id = 8 AND c.status_id <> 5 ORDER BY c.case_id);
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-BEGIN TRY EXEC dbo.sp_assign_officer @kidnap_case, 27, 'Primary', NULL, NULL, 18; END TRY
+BEGIN TRY EXEC dbo.sp_assign_officer @kidnap_case, 27, 'Primary', NULL, NULL, 5; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.4 NEGATIVE: ASI cannot be assigned as Primary IO on a serious Kidnapping case (50356)', CASE WHEN @err = 50356 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
@@ -246,15 +246,15 @@ DECLARE @murder_no_jit INT = (
   ORDER BY c.case_id);
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-BEGIN TRY EXEC dbo.sp_assign_officer @murder_no_jit, 26, 'Primary', NULL, NULL, 18; END TRY
+BEGIN TRY EXEC dbo.sp_assign_officer @murder_no_jit, 26, 'Primary', NULL, NULL, 5; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.5 NEGATIVE: SI cannot be the sole IO on a Murder case without Inspector+ or JIT (50357)', CASE WHEN @err = 50357 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
--- 5.6 POSITIVE: Inspector CAN be assigned as Primary IO on that Murder case
+-- 5.6 POSITIVE: Inspector (officer 18) CAN be assigned as Primary IO on that Murder case
 BEGIN TRANSACTION;
-EXEC dbo.sp_assign_officer @murder_no_jit, 2, 'Primary', NULL, NULL, 18;
-SELECT @n = COUNT(*) FROM dbo.case_assignments WHERE case_id = @murder_no_jit AND officer_id = 2 AND assignment_type = 'Primary' AND end_date IS NULL;
+EXEC dbo.sp_assign_officer @murder_no_jit, 18, 'Primary', NULL, NULL, 5;
+SELECT @n = COUNT(*) FROM dbo.case_assignments WHERE case_id = @murder_no_jit AND officer_id = 18 AND assignment_type = 'Primary' AND end_date IS NULL;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.6 POSITIVE: Inspector can be assigned as Primary IO on a Murder case', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows=', @n));
 
@@ -266,22 +266,22 @@ BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.7 NEGATIVE: IO cannot assign officers to a case; SHO authority required (50102)', CASE WHEN @err = 50102 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
--- 5.8 Final report chain: IO prepares -> SHO forwards -> SDPO (DSP+) reviews; self-forward & Inspector review blocked!
+-- 5.8 Final report chain: assigned IO (officer 12) prepares -> SHO Anarkali (23) forwards -> SDPO City (16) reviews; self-forward & Inspector review blocked!
 DECLARE @err_self_fwd INT = 0, @err_insp_chk INT = 0;
 
 BEGIN TRANSACTION;
-EXEC dbo.sp_prepare_final_report 6, 'Challan', 11, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
-BEGIN TRY EXEC dbo.sp_forward_final_report @fr, 11; END TRY BEGIN CATCH SET @err_self_fwd = ERROR_NUMBER(); END CATCH
+EXEC dbo.sp_prepare_final_report 6, 'Challan', 12, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
+BEGIN TRY EXEC dbo.sp_forward_final_report @fr, 12; END TRY BEGIN CATCH SET @err_self_fwd = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
 BEGIN TRANSACTION;
-EXEC dbo.sp_prepare_final_report 6, 'Challan', 11, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
+EXEC dbo.sp_prepare_final_report 6, 'Challan', 12, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 23;
-BEGIN TRY EXEC dbo.sp_check_final_report @fr, 18; END TRY BEGIN CATCH SET @err_insp_chk = ERROR_NUMBER(); END CATCH
+BEGIN TRY EXEC dbo.sp_check_final_report @fr, 1; END TRY BEGIN CATCH SET @err_insp_chk = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
 BEGIN TRANSACTION;
-EXEC dbo.sp_prepare_final_report 6, 'Challan', 11, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
+EXEC dbo.sp_prepare_final_report 6, 'Challan', 12, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 23;
 EXEC dbo.sp_check_final_report @fr, 16;
 SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 23 AND checked_by = 16;
@@ -290,11 +290,11 @@ INSERT @r VALUES ('5.8 Final report chain: IO prepares, SHO forwards, SDPO (DSP+
   CASE WHEN @err_self_fwd = 50358 AND @err_insp_chk = 50312 AND @n = 1 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('self_fwd=', @err_self_fwd, ', insp_chk=', @err_insp_chk, ', completed=', @n));
 
--- 5.9 NEGATIVE: An officer (even SP!) cannot review/approve their own final report (50313)
+-- 5.9 NEGATIVE: An officer cannot review/approve their own final report (50313)
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-EXEC dbo.sp_prepare_final_report 6, 'Untraced', 1, 'SP drafted report directly', @fr OUTPUT;
-BEGIN TRY EXEC dbo.sp_check_final_report @fr, 1; END TRY
+EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'IO drafted report', @fr OUTPUT;
+BEGIN TRY EXEC dbo.sp_check_final_report @fr, 12; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.9 NEGATIVE: An officer cannot review or approve their own final report (50313)', CASE WHEN @err = 50313 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
@@ -304,7 +304,7 @@ DECLARE @err_no_mag INT = 0, @st_closed INT = 0, @st_reopen INT = 0;
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_set_evidence_disposition 10, 'Returned', 11;
-EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 11, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
+EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 23;
 EXEC dbo.sp_check_final_report @fr, 16;
 BEGIN TRY EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'Try closing before Magistrate order', 'Withdrawn'; END TRY
@@ -313,7 +313,7 @@ IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_set_evidence_disposition 10, 'Returned', 11;
-EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 11, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
+EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 23;
 EXEC dbo.sp_check_final_report @fr, 16;
 EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 23, NULL, 'Magistrate approved cancellation', 1;
@@ -343,9 +343,9 @@ INSERT @r VALUES ('6.2 Seeded data fires LATE_FIR (SDPO), OVERDUE_SUMMONS (IO), 
 DECLARE @f24 INT = 0, @f15 INT = 0;
 BEGIN TRANSACTION;
 DECLARE @ago30 DATETIME2(0) = DATEADD(HOUR, -30, SYSDATETIME());
-EXEC dbo.sp_start_custody 3, 18, 'Flag test >24h', 1, @ago30, @cust OUTPUT;
+EXEC dbo.sp_start_custody 3, 1, 'Flag test >24h', 1, @ago30, @cust OUTPUT;
 SELECT @f24 = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'CUSTODY_OVER_24H' AND record_id = @cust AND action_designation = 'SHO';
-EXEC dbo.sp_grant_remand @cust, 15, 18, 'Area Magistrate', 'Max 15-day remand test', @rm OUTPUT, 1;
+EXEC dbo.sp_grant_remand @cust, 15, 1, 'Area Magistrate', 'Max 15-day remand test', @rm OUTPUT, 1;
 SELECT @f15 = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'REMAND_OVER_15D' AND record_id = @cust AND action_designation = 'SDPO';
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('6.3 Custody >24h flags CUSTODY_OVER_24H (SHO) and 15-day remand flags REMAND_OVER_15D (SDPO)',
@@ -356,21 +356,21 @@ INSERT @r VALUES ('6.3 Custody >24h flags CUSTODY_OVER_24H (SHO) and 15-day rema
 -- =====================================================================
 DECLARE @login TABLE (
   user_id INT, officer_id INT, role_id INT, role_name VARCHAR(50), full_name VARCHAR(100), badge_number VARCHAR(20),
-  branch VARCHAR(20), rank_id INT, rank_name VARCHAR(50), rank_code VARCHAR(15), rank_level TINYINT, is_gazetted BIT,
+  branch VARCHAR(20), duty_status VARCHAR(20), rank_id INT, rank_name VARCHAR(50), rank_code VARCHAR(15), rank_level TINYINT, is_gazetted BIT,
   designation_id INT, designation_name VARCHAR(60), designation_code VARCHAR(20),
   station_id INT, station_name VARCHAR(100), sub_division_id INT, sub_division_name VARCHAR(100),
-  district_id INT, district_name VARCHAR(100), visibility_scope VARCHAR(20)
+  district_id INT, district_name VARCHAR(100), beat_area_id INT, beat_area_name VARCHAR(100), visibility_scope VARCHAR(20)
 );
-INSERT @login EXEC dbo.sp_app_login 'sho.gulberg', 'Pass@1234';
-INSERT @login EXEC dbo.sp_app_login 'sdpo.cantt',  'Pass@1234';
-INSERT @login EXEC dbo.sp_app_login 'ccpo.lahore', 'Pass@1234';
-INSERT @login EXEC dbo.sp_app_login 'ro.gulberg',  'Pass@1234';
+INSERT @login EXEC dbo.sp_app_login 'tariq.mahmood', 'Pass@1234';
+INSERT @login EXEC dbo.sp_app_login 'sdpo.cantt',    'Pass@1234';
+INSERT @login EXEC dbo.sp_app_login 'ccpo.lahore',   'Pass@1234';
+INSERT @login EXEC dbo.sp_app_login 'clerk.gulberg', 'Pass@1234';
 
 SELECT @n = COUNT(*) FROM @login
-WHERE (role_name = 'SHO'               AND visibility_scope = 'Station'      AND designation_name = 'SHO' AND district_name = 'Lahore')
-   OR (role_name = 'SDPO'              AND visibility_scope = 'Sub-Division' AND designation_name = 'SDPO' AND sub_division_name = 'Cantt & Defence Circle')
-   OR (role_name = 'DPO/CPO'           AND visibility_scope = 'District'     AND designation_name = 'DPO/CPO' AND is_gazetted = 1)
-   OR (role_name = 'Reporting Officer' AND visibility_scope = 'Station'      AND designation_name = 'Reporting Officer / Muharrir');
+WHERE (designation_code = 'SHO'      AND visibility_scope = 'Station'      AND district_name = 'Lahore')
+   OR (designation_code = 'SDPO'     AND visibility_scope = 'Sub-Division' AND sub_division_name = 'Cantt & Defence Circle')
+   OR (designation_code = 'CPO'      AND visibility_scope = 'District'     AND is_gazetted = 1)
+   OR (designation_code IN ('MOHARRIR','FDO') AND visibility_scope = 'Station');
 INSERT @r VALUES ('7.1 sp_app_login returns rank, designation, sub-division, district, and visibility_scope for all roles',
   CASE WHEN @n = 4 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' of 4 role logins verified'));
 

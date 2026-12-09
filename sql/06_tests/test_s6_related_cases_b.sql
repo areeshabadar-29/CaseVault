@@ -22,8 +22,8 @@ INSERT INTO incidents (category_id, location_id, station_id, incident_status_id,
 SELECT category_id, location_id, station_id, 1, reported_by, complainant_id, occurred_at, DATEADD(DAY, 1, reported_at) FROM incidents WHERE incident_id = 8;
 SET @Y = SCOPE_IDENTITY();
 
-EXEC dbo.sp_review_incident @X, 'Case Opened', 1, NULL, NULL, @c1 OUTPUT;
-EXEC dbo.sp_review_incident @Y, 'Case Opened', 1, NULL, NULL, @c2 OUTPUT;
+EXEC dbo.sp_review_incident @X, 'Case Opened', 21, NULL, NULL, @c1 OUTPUT;
+EXEC dbo.sp_review_incident @Y, 'Case Opened', 21, NULL, NULL, @c2 OUTPUT;
 
 INSERT @r VALUES ('Two separate cases exist (not one merged case)',
   CONCAT(@c1, ' and ', @c2),

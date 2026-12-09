@@ -12,6 +12,14 @@ GRANT SELECT, INSERT, UPDATE ON dbo.ranks                TO r_admin;
 GRANT SELECT, INSERT, UPDATE ON dbo.designations         TO r_admin;
 GRANT SELECT, INSERT, UPDATE ON dbo.officer_designations TO r_admin;
 GRANT EXECUTE ON dbo.sp_assign_officer_designation       TO r_admin;
+GRANT EXECUTE ON dbo.sp_end_officer_designation          TO r_admin;
+GRANT SELECT, INSERT, UPDATE ON dbo.permissions          TO r_admin;
+GRANT SELECT, INSERT, UPDATE ON dbo.designation_permissions TO r_admin;
+GRANT EXECUTE ON dbo.fn_officer_can                      TO r_admin;
+GRANT EXECUTE ON dbo.fn_officer_can                      TO r_investigator;
+GRANT EXECUTE ON dbo.fn_officer_can_in_station           TO r_investigator;
+GRANT EXECUTE ON dbo.sp_add_case_diary_update            TO r_investigator;
+GRANT EXECUTE ON dbo.sp_identify_suspect                 TO r_investigator;
 
 GRANT EXECUTE ON dbo.sp_record_bail_application          TO r_investigator;
 GRANT EXECUTE ON dbo.sp_record_bail_decision             TO r_investigator;

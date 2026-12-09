@@ -29,8 +29,9 @@ BEGIN
       THROW 50305, 'The case does not exist.', 1;
     IF @status NOT IN (3, 4, 6, 11, 12, 13, 14, 15, 16, 17, 18, 19)
       THROW 50306, 'A final report can only be prepared while the case is Under Investigation, On Hold or Reopened (or in active investigation progress).', 1;
-    IF dbo.fn_is_sho_or_above(@prepared_by) = 0 AND dbo.fn_has_active_assignment(@prepared_by, @case_id) = 0
-      THROW 50307, 'Only an SHO, SDPO, SP, or an IO assigned to the case can prepare a final report.', 1;
+    IF dbo.fn_officer_can(@prepared_by, 'finalreport.prepare') = 0
+       OR dbo.fn_has_active_assignment(@prepared_by, @case_id) = 0
+      THROW 50307, 'Only an Active Investigation Officer assigned to this case (with finalreport.prepare permission) can prepare a final report.', 1;
     IF EXISTS (SELECT 1 FROM final_reports
                WHERE case_id = @case_id AND is_current = 1 AND magistrate_decision <> 'Rejected')
       THROW 50308, 'This case already has a final report. Wait for its decision first.', 1;
@@ -77,8 +78,10 @@ BEGIN
       THROW 50313, 'The report must be reviewed by a different officer than the one who prepared it.', 1;
     IF @fwd_by IS NOT NULL AND @checked_by = @fwd_by
       THROW 50359, 'The SDPO reviewing a final report must be a different officer than the SHO who forwarded it.', 1;
-    IF dbo.fn_is_sdpo_or_above(@checked_by) = 0
-      THROW 50312, 'A final report must be reviewed by an Active SDPO (rank DSP or above).', 1;
+    IF dbo.fn_officer_can(@checked_by, 'finalreport.review') = 0
+      THROW 50312, 'A final report must be reviewed by an Active SDPO (rank DSP or above) or SP with finalreport.review permission.', 1;
+    IF dbo.fn_officer_can_in_station(@checked_by, 'finalreport.review', dbo.fn_case_station_id(@case_id)) = 0
+      THROW 50361, 'Scope denied: SDPO can only review final reports for stations in their own sub-division.', 1;
 
     DECLARE @now DATETIME2(0) = SYSDATETIME();
     UPDATE final_reports
@@ -117,8 +120,10 @@ BEGIN
       THROW 50314, 'The decision must be Accepted or Rejected.', 1;
     IF @court_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM courts WHERE court_id = @court_id)
       THROW 50330, 'The court does not exist.', 1;
-    IF dbo.fn_is_sho_or_above(@recorded_by) = 0
-      THROW 50317, 'Only an SHO, SDPO, SP, or DPO/CPO can record the Magistrate''s decision.', 1;
+    IF dbo.fn_officer_can(@recorded_by, 'finalreport.forward') = 0
+       AND dbo.fn_officer_can(@recorded_by, 'finalreport.review') = 0
+       AND dbo.fn_officer_can(@recorded_by, 'finalreport.approve') = 0
+      THROW 50317, 'Only an Active SHO, SDPO, or SP can record the Magistrate''s decision.', 1;
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
 
     BEGIN TRANSACTION;
@@ -127,6 +132,11 @@ BEGIN
     FROM final_reports WITH (UPDLOCK, HOLDLOCK) WHERE report_id = @report_id;
 
     IF @case_id IS NULL THROW 50310, 'The final report does not exist.', 1;
+    DECLARE @mag_st INT = dbo.fn_case_station_id(@case_id);
+    IF dbo.fn_officer_can_in_station(@recorded_by, 'finalreport.forward', @mag_st) = 0
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'finalreport.review', @mag_st) = 0
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'finalreport.approve', @mag_st) = 0
+      THROW 50361, 'Scope denied: cannot record a Magistrate decision outside your station or sub-division.', 1;
     IF @checked_at IS NULL THROW 50315, 'The final report must be checked first.', 1;
     IF @current <> 'Pending' THROW 50316, 'The Magistrate''s decision is already recorded.', 1;
     IF @decided_on < CAST(@checked_at AS DATE) OR @decided_on > CAST(SYSDATETIME() AS DATE)

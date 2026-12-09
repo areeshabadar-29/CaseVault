@@ -16,7 +16,7 @@ export default function Login({ onLogin }) {
       <div className="login-art">
         <svg viewBox="0 0 34 38" width="56" aria-hidden="true"><path d="M17 1 32 6v11c0 10-6.5 17-15 20C8.5 34 2 27 2 17V6z" fill="#C8963E"/><path d="M17 8l8 3v6c0 5.5-3.4 9.4-8 11-4.6-1.6-8-5.5-8-11v-6z" fill="#112B4F"/></svg>
         <h1>CaseVault</h1>
-        <p>Punjab Police District Case Management (Lahore): complaints, FIRs (s.154), investigations, custody, bail records, s.173 final reports, and crime hotspots.</p>
+        <p>Punjab Police District Case Management (Lahore — Police Rules 1934, ch. 22): front desk intake, Moharrir registers, SHO FIR authorization, IO investigations, lock-up clocks, SDPO/SP review, and crime hotspots.</p>
       </div>
       <div className="login-box">
         <form onSubmit={go}>
@@ -28,7 +28,7 @@ export default function Login({ onLogin }) {
           <button className="btn" style={{ width: '100%' }} disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
           <div className="demo">
             Demo accounts (Password: <b>Pass@1234</b>):<br />
-            <b>sho.gulberg</b> (SHO) · <b>ro.gulberg</b> (Reporting Officer) · <b>ayesha.khan</b> (IO) · <b>sdpo.cantt</b> (SDPO) · <b>tariq.mahmood</b> (SP Investigation) · <b>ccpo.lahore</b> (DPO/CPO) · <b>nadia.hussain</b> (Administrator) · <b>bilal.ahmed</b> (Evidence Custodian) · <b>zainab.iqbal</b> (Auditor)
+            <b>fdo.gulberg</b> (Constable Front Desk) · <b>clerk.gulberg</b> (HC Front Desk + Moharrir) · <b>do.gulberg</b> (Duty Officer) · <b>tariq.mahmood</b> (Inspector SHO) · <b>ayesha.khan</b> / <b>sana.malik</b> (IO) · <b>custody.gulberg</b> (Custody Officer) · <b>beat.gulberg</b> (Beat Officer) · <b>bilal.ahmed</b> (Evidence Custodian) · <b>sdpo.cantt</b> (DSP SDPO) · <b>imran.sheikh</b> (SP Investigation) · <b>sp.operations</b> (SP Operations) · <b>ccpo.lahore</b> (DPO/CPO) · <b>nadia.hussain</b> (Administrator) · <b>zainab.iqbal</b> (Auditor)
           </div>
         </form>
       </div>

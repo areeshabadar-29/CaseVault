@@ -28,8 +28,10 @@ BEGIN
     SET @arrested_at = ISNULL(@arrested_at, SYSDATETIME());
     IF @arrested_at > CAST(SYSDATETIME() AS DATETIME2(0))
       THROW 50257, 'The arrest time cannot be in the future.', 1;
-    IF dbo.fn_is_sho_or_above(@arrested_by) = 0 AND dbo.fn_has_active_assignment(@arrested_by, @case_id) = 0
-      THROW 50250, 'Only an SHO, SDPO, SP, or an officer assigned to the case can record a custody.', 1;
+    IF NOT (dbo.fn_officer_can(@arrested_by, 'arrest.record') = 1 AND dbo.fn_has_active_assignment(@arrested_by, @case_id) = 1)
+       AND dbo.fn_officer_can_in_station(@arrested_by, 'custody.record_entry', @station_id) = 0
+       AND dbo.fn_officer_can_in_station(@arrested_by, 'custody.supervise', @station_id) = 0
+      THROW 50250, 'Only a station SHO, Custody Duty Officer, or an officer assigned to the case (arrest.record) can record a custody.', 1;
 
     BEGIN TRANSACTION;
     IF EXISTS (SELECT 1 FROM custody_records WITH (UPDLOCK, HOLDLOCK)
@@ -73,16 +75,17 @@ BEGIN
       THROW 50330, 'The court does not exist.', 1;
 
     BEGIN TRANSACTION;
-    DECLARE @status VARCHAR(30), @must DATETIME2(0), @case_id INT;
-    SELECT @status = c.status, @must = c.must_release_by, @case_id = cp.case_id
+    DECLARE @status VARCHAR(30), @must DATETIME2(0), @case_id INT, @st_id INT;
+    SELECT @status = c.status, @must = c.must_release_by, @case_id = cp.case_id, @st_id = c.station_id
     FROM custody_records c WITH (UPDLOCK, HOLDLOCK)
     JOIN case_participants cp ON cp.participant_id = c.participant_id
     WHERE c.custody_id = @custody_id;
 
     IF @status IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50265, 'This custody has already ended. Remand cannot be added.', 1;
-    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50263, 'Only an SHO, SDPO, SP, or an officer assigned to the case can record a remand.', 1;
+    IF NOT (dbo.fn_officer_can(@recorded_by, 'remand.apply') = 1 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 1)
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'custody.supervise', @st_id) = 0
+      THROW 50263, 'Only an assigned IO (remand.apply) or station SHO (custody.supervise) can record a Magistrate remand order.', 1;
 
     DECLARE @total INT, @last_until DATETIME2(0);
     SELECT @total = ISNULL(SUM(days_granted), 0), @last_until = MAX(remand_until)
@@ -128,8 +131,8 @@ BEGIN
       THROW 50257, 'The end time cannot be in the future.', 1;
 
     BEGIN TRANSACTION;
-    DECLARE @status VARCHAR(30), @arrested DATETIME2(0), @case_id INT;
-    SELECT @status = c.status, @arrested = c.arrested_at, @case_id = cp.case_id
+    DECLARE @status VARCHAR(30), @arrested DATETIME2(0), @case_id INT, @st_id INT;
+    SELECT @status = c.status, @arrested = c.arrested_at, @case_id = cp.case_id, @st_id = c.station_id
     FROM custody_records c WITH (UPDLOCK, HOLDLOCK)
     JOIN case_participants cp ON cp.participant_id = c.participant_id
     WHERE c.custody_id = @custody_id;
@@ -137,8 +140,10 @@ BEGIN
     IF @status IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50261, 'This custody has already ended.', 1;
     IF @ended_at < @arrested THROW 50262, 'The custody cannot end before it began.', 1;
-    IF dbo.fn_is_sho_or_above(@ended_by) = 0 AND dbo.fn_has_active_assignment(@ended_by, @case_id) = 0
-      THROW 50263, 'Only an SHO, SDPO, SP, or an officer assigned to the case can end a custody.', 1;
+    IF NOT (dbo.fn_officer_can(@ended_by, 'arrest.record') = 1 AND dbo.fn_has_active_assignment(@ended_by, @case_id) = 1)
+       AND dbo.fn_officer_can_in_station(@ended_by, 'custody.record_exit', @st_id) = 0
+       AND dbo.fn_officer_can_in_station(@ended_by, 'custody.supervise', @st_id) = 0
+      THROW 50263, 'Only an assigned IO (arrest.record), station Custody Duty Officer (custody.record_exit), or SHO (custody.supervise) can end a custody.', 1;
 
     UPDATE custody_records
     SET status = @outcome, ended_at = @ended_at, ended_by = @ended_by, end_note = @note

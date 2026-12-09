@@ -1,4 +1,4 @@
--- procedures_app_b.sql  (Phase 9 & Phase 10)
+-- procedures_app_b.sql  (Phase 9, Phase 10 & Phase 11)
 -- Login and Administrator management procedures for the web app.
 -- Password hashes never leave the database.
 SET QUOTED_IDENTIFIER ON;
@@ -10,30 +10,40 @@ CREATE OR ALTER PROCEDURE dbo.sp_app_login
 AS
 BEGIN
   SET NOCOUNT ON;
-  SELECT u.user_id,
+  SELECT TOP 1
+         u.user_id,
          u.officer_id,
          u.role_id,
          r.role_name,
          o.full_name,
          o.badge_number,
          o.branch,
+         o.duty_status,
          rk.rank_id,
          rk.rank_name,
          rk.short_code AS rank_code,
          rk.rank_level,
          rk.is_gazetted,
-         d.designation_id,
-         ISNULL(d.designation_name, r.role_name) AS designation_name,
-         d.short_code AS designation_code,
+         prim.designation_id,
+         ISNULL(prim.designation_name, r.role_name) AS designation_name,
+         prim.short_code AS designation_code,
          o.station_id,
          ps.station_name,
-         COALESCE(od.sub_division_id, ps.sub_division_id) AS sub_division_id,
+         COALESCE(prim.sub_division_id, ps.sub_division_id) AS sub_division_id,
          sd.sub_division_name,
-         COALESCE(od.district_id, sd.district_id) AS district_id,
+         COALESCE(prim.district_id, sd.district_id) AS district_id,
          dist.district_name,
+         prim.area_id AS beat_area_id,
+         ba.area_name AS beat_area_name,
          CASE
-           WHEN r.role_name IN ('SP', 'DPO/CPO', 'Auditor', 'Administrator') THEN 'District'
-           WHEN r.role_name = 'SDPO' THEN 'Sub-Division'
+           WHEN EXISTS (
+             SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
+             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level IN ('District', 'System')
+           ) THEN 'District'
+           WHEN EXISTS (
+             SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
+             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level = 'Sub-Division'
+           ) THEN 'Sub-Division'
            ELSE 'Station'
          END AS visibility_scope
   FROM dbo.user_accounts u
@@ -41,10 +51,16 @@ BEGIN
   JOIN dbo.officers o         ON o.officer_id = u.officer_id
   JOIN dbo.ranks rk           ON rk.rank_id = o.rank_id
   JOIN dbo.police_stations ps ON ps.station_id = o.station_id
-  LEFT JOIN dbo.officer_designations od ON od.officer_id = o.officer_id AND od.is_current = 1
-  LEFT JOIN dbo.designations d          ON d.designation_id = od.designation_id
-  LEFT JOIN dbo.sub_divisions sd        ON sd.sub_division_id = COALESCE(od.sub_division_id, ps.sub_division_id)
-  LEFT JOIN dbo.districts dist          ON dist.district_id = COALESCE(od.district_id, sd.district_id)
+  OUTER APPLY (
+    SELECT TOP 1 od.designation_id, d.designation_name, d.short_code, od.sub_division_id, od.district_id, od.area_id
+    FROM dbo.officer_designations od
+    JOIN dbo.designations d ON d.designation_id = od.designation_id
+    WHERE od.officer_id = o.officer_id AND od.is_current = 1
+    ORDER BY od.officer_designation_id
+  ) prim
+  LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = COALESCE(prim.sub_division_id, ps.sub_division_id)
+  LEFT JOIN dbo.districts dist   ON dist.district_id = COALESCE(prim.district_id, sd.district_id)
+  LEFT JOIN dbo.areas ba         ON ba.area_id = prim.area_id
   WHERE u.username = @username
     AND u.is_active = 1
     AND u.password_hash = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @password), 2);
@@ -59,15 +75,16 @@ BEGIN
   SELECT u.user_id, u.username, u.is_active, u.role_id, r.role_name,
          u.officer_id, o.full_name, o.badge_number, o.branch, o.duty_status,
          rk.rank_name, rk.short_code AS rank_code,
-         ps.station_name, sd.sub_division_name, d.designation_name
+         ps.station_name, sd.sub_division_name,
+         (SELECT STRING_AGG(d.designation_name, ' + ') WITHIN GROUP (ORDER BY od.officer_designation_id)
+          FROM dbo.officer_designations od JOIN dbo.designations d ON d.designation_id = od.designation_id
+          WHERE od.officer_id = o.officer_id AND od.is_current = 1) AS designation_name
   FROM dbo.user_accounts u
   JOIN dbo.roles r            ON r.role_id = u.role_id
   JOIN dbo.officers o         ON o.officer_id = u.officer_id
   JOIN dbo.ranks rk           ON rk.rank_id = o.rank_id
   JOIN dbo.police_stations ps ON ps.station_id = o.station_id
-  LEFT JOIN dbo.sub_divisions sd        ON sd.sub_division_id = ps.sub_division_id
-  LEFT JOIN dbo.officer_designations od ON od.officer_id = o.officer_id AND od.is_current = 1
-  LEFT JOIN dbo.designations d          ON d.designation_id = od.designation_id
+  LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
   ORDER BY u.user_id;
 END;
 GO
@@ -86,9 +103,8 @@ BEGIN
   SET XACT_ABORT ON;
   SET @user_id = NULL;
   BEGIN TRY
-    IF NOT EXISTS (SELECT 1 FROM dbo.user_accounts ua JOIN dbo.roles r ON r.role_id = ua.role_id
-                   WHERE ua.officer_id = @admin_by AND ua.is_active = 1 AND r.role_name = 'Administrator')
-      THROW 50390, 'Only an active Administrator can create user accounts.', 1;
+    IF dbo.fn_officer_can(@admin_by, 'admin.users') = 0
+      THROW 50360, 'Permission denied: only an Active Administrator with admin.users permission can create user accounts.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @officer_id)
       THROW 50391, 'Officer does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.roles WHERE role_id = @role_id)
@@ -127,9 +143,8 @@ BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
   BEGIN TRY
-    IF NOT EXISTS (SELECT 1 FROM dbo.user_accounts ua JOIN dbo.roles r ON r.role_id = ua.role_id
-                   WHERE ua.officer_id = @admin_by AND ua.is_active = 1 AND r.role_name = 'Administrator')
-      THROW 50390, 'Only an active Administrator can manage user accounts.', 1;
+    IF dbo.fn_officer_can(@admin_by, 'admin.users') = 0
+      THROW 50360, 'Permission denied: only an Active Administrator with admin.users permission can manage user accounts.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.user_accounts WHERE user_id = @target_user_id)
       THROW 50396, 'User account does not exist.', 1;
 
@@ -160,9 +175,8 @@ BEGIN
   SET XACT_ABORT ON;
   SET @station_id = NULL;
   BEGIN TRY
-    IF NOT EXISTS (SELECT 1 FROM dbo.user_accounts ua JOIN dbo.roles r ON r.role_id = ua.role_id
-                   WHERE ua.officer_id = @admin_by AND ua.is_active = 1 AND r.role_name = 'Administrator')
-      THROW 50390, 'Only an active Administrator can create police stations.', 1;
+    IF dbo.fn_officer_can(@admin_by, 'admin.stations') = 0
+      THROW 50360, 'Permission denied: only an Active Administrator with admin.stations permission can create police stations.', 1;
     IF @station_name IS NULL OR LEN(LTRIM(RTRIM(@station_name))) = 0
       THROW 50397, 'Station name is required.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.sub_divisions WHERE sub_division_id = @sub_division_id)

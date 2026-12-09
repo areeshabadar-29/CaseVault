@@ -35,8 +35,9 @@ BEGIN
       THROW 50100, 'Assignment type must be Primary, Support or Temporary Cover.', 1;
     IF @end_date IS NOT NULL AND @end_date < @start_date
       THROW 50101, 'End date cannot be before the start date.', 1;
-    IF dbo.fn_is_sho_or_above(@assigned_by) = 0
-      THROW 50102, 'Only an SHO, SDPO, or senior command officer can assign officers to a case.', 1;
+    IF dbo.fn_officer_can(@assigned_by, 'case.assign') = 0
+       AND dbo.fn_officer_can(@assigned_by, 'case.reassign') = 0
+      THROW 50102, 'Only an Active SHO, SDPO, or SP with case.assign or case.reassign permission can assign officers to a case.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @officer_id)
       THROW 50103, 'Officer does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @officer_id AND duty_status = 'Active')
@@ -59,6 +60,10 @@ BEGIN
 
     IF @status_id IS NULL
       THROW 50105, 'Case does not exist.', 1;
+    DECLARE @case_st INT = dbo.fn_case_station_id(@case_id);
+    IF dbo.fn_officer_can_in_station(@assigned_by, 'case.assign', @case_st) = 0
+       AND dbo.fn_officer_can_in_station(@assigned_by, 'case.reassign', @case_st) = 0
+      THROW 50361, 'Scope denied: you cannot assign officers to a case outside your station or sub-division.', 1;
     IF @status_id = 5
       THROW 50106, 'Case is Closed. Reopen it before assigning officers.', 1;
 
@@ -169,8 +174,8 @@ BEGIN
   SET XACT_ABORT ON;
 
   BEGIN TRY
-    IF dbo.fn_is_sho_or_above(@reviewed_by) = 0
-      THROW 50120, 'Only an SHO, SDPO, or senior command officer can mark an incident as a duplicate.', 1;
+    IF dbo.fn_officer_can(@reviewed_by, 'incident.review') = 0
+      THROW 50120, 'Only an Active SHO with incident.review permission can mark an incident as a duplicate.', 1;
     IF @reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0
       THROW 50121, 'A reason is required when marking a duplicate.', 1;
     IF @incident_id = @original_incident_id
@@ -178,15 +183,17 @@ BEGIN
 
     BEGIN TRANSACTION;
 
-    DECLARE @status INT, @orig_status INT, @orig_dup_of INT;
+    DECLARE @status INT, @orig_status INT, @orig_dup_of INT, @inc_st INT;
 
-    SELECT @status = incident_status_id
+    SELECT @status = incident_status_id, @inc_st = station_id
     FROM incidents WITH (UPDLOCK, HOLDLOCK) WHERE incident_id = @incident_id;
     SELECT @orig_status = incident_status_id, @orig_dup_of = duplicate_of_incident_id
     FROM incidents WITH (UPDLOCK, HOLDLOCK) WHERE incident_id = @original_incident_id;
 
     IF @status IS NULL          THROW 50123, 'The incident does not exist.', 1;
     IF @orig_status IS NULL     THROW 50124, 'The original incident does not exist.', 1;
+    IF dbo.fn_officer_can_in_station(@reviewed_by, 'incident.review', @inc_st) = 0
+      THROW 50361, 'Scope denied: SHO can only mark duplicates for incidents at their own station.', 1;
     IF @status = 3 OR EXISTS (SELECT 1 FROM case_incidents WHERE incident_id = @incident_id)
       THROW 50125, 'This incident already has its own case, so it cannot be marked as a duplicate.', 1;
     IF @status = 4
@@ -264,8 +271,10 @@ BEGIN
   SET @case_id = NULL;
 
   BEGIN TRY
-    IF dbo.fn_is_sho_or_above(@reviewed_by) = 0
-      THROW 50140, 'Only an SHO, SDPO, or senior command officer can review an incident and authorize FIR registration.', 1;
+    IF dbo.fn_officer_can(@reviewed_by, 'incident.review') = 0
+      THROW 50140, 'Only an Active SHO with incident.review permission can review an incident and authorize FIR registration.', 1;
+    IF @outcome = 'Case Opened' AND dbo.fn_officer_can(@reviewed_by, 'fir.register') = 0
+      THROW 50360, 'Permission denied: fir.register permission is required to register an FIR.', 1;
     IF @outcome IS NULL OR @outcome NOT IN ('Case Opened', 'Duplicate', 'No Investigation Required', 'Non-Cognizable (s.155)', 'Invalid')
       THROW 50141, 'Outcome must be Case Opened, Duplicate, No Investigation Required, Non-Cognizable (s.155) or Invalid.', 1;
     IF @outcome <> 'Case Opened' AND (@reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0)
@@ -299,11 +308,13 @@ BEGIN
 
     BEGIN TRANSACTION;
 
-    DECLARE @status INT, @dup_of INT;
-    SELECT @status = incident_status_id, @dup_of = duplicate_of_incident_id
+    DECLARE @status INT, @dup_of INT, @orig_inc_st INT;
+    SELECT @status = incident_status_id, @dup_of = duplicate_of_incident_id, @orig_inc_st = station_id
     FROM incidents WITH (UPDLOCK, HOLDLOCK) WHERE incident_id = @incident_id;
 
     IF @status IS NULL THROW 50144, 'The incident does not exist.', 1;
+    IF dbo.fn_officer_can_in_station(@reviewed_by, 'incident.review', @orig_inc_st) = 0
+      THROW 50361, 'Scope denied: SHO can only review incidents belonging to their own police station.', 1;
     IF @status = 6     THROW 50145, 'Invalid reports are final and cannot be reviewed again.', 1;
     IF @status = 3 OR EXISTS (SELECT 1 FROM case_incidents WHERE incident_id = @incident_id AND link_type = 'Original')
       THROW 50146, 'This incident already has a case. Manage it through the case.', 1;
@@ -448,10 +459,13 @@ BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
   BEGIN TRY
-    IF dbo.fn_is_sho_or_above(@officer_id) = 0
-      THROW 50226, 'Only an SHO, SDPO, or senior command officer can add a section to an FIR.', 1;
-    IF NOT EXISTS (SELECT 1 FROM firs WHERE fir_id = @fir_id)
+    IF dbo.fn_officer_can(@officer_id, 'fir.register') = 0
+      THROW 50226, 'Only an Active SHO with fir.register permission can add a section to an FIR.', 1;
+    DECLARE @fir_st INT = (SELECT station_id FROM firs WHERE fir_id = @fir_id);
+    IF @fir_st IS NULL
       THROW 50227, 'The FIR does not exist.', 1;
+    IF dbo.fn_officer_can_in_station(@officer_id, 'fir.register', @fir_st) = 0
+      THROW 50361, 'Scope denied: SHO can only amend sections on FIRs at their own police station.', 1;
     IF NOT EXISTS (SELECT 1 FROM legal_sections WHERE section_id = @section_id)
       THROW 50221, 'The legal section does not exist.', 1;
     IF EXISTS (SELECT 1 FROM fir_sections WHERE fir_id = @fir_id AND section_id = @section_id)
@@ -494,11 +508,14 @@ BEGIN
       THROW 50162, 'Say what kind of relationship this is (for example Same Suspect).', 1;
     IF @reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0
       THROW 50163, 'A reason is required.', 1;
-    IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @identified_by AND duty_status = 'Active')
-      THROW 50164, 'Only an Active officer can raise a relationship.', 1;
+    IF dbo.fn_officer_can(@identified_by, 'case.link') = 0
+       AND dbo.fn_officer_can(@identified_by, 'case.status') = 0
+       AND dbo.fn_officer_can(@identified_by, 'case.reassign') = 0
+      THROW 50164, 'Only an Active officer with case.link permission (IO, SHO, SDPO, or SP) can raise a relationship.', 1;
     IF @relationship_status IN ('Confirmed', 'Disproved')
-       AND (@approved_by IS NULL OR dbo.fn_is_sho_or_above(@approved_by) = 0)
-      THROW 50165, 'Confirming or disproving a relationship needs an SHO, SDPO, or SP.', 1;
+       AND (@approved_by IS NULL
+            OR (dbo.fn_officer_can(@approved_by, 'case.status') = 0 AND dbo.fn_officer_can(@approved_by, 'case.reassign') = 0))
+      THROW 50165, 'Confirming or disproving a relationship needs an Active SHO, SDPO, or SP.', 1;
 
     DECLARE @lo INT = (SELECT LEAST(@case_id_1, @case_id_2));
     DECLARE @hi INT = (SELECT GREATEST(@case_id_1, @case_id_2));
@@ -532,8 +549,10 @@ BEGIN
         THROW 50167, 'This relationship already has that status.', 1;
       IF @old_status = 'Confirmed'
         THROW 50168, 'A confirmed relationship cannot be changed back.', 1;
-      IF @old_status = 'Disproved' AND dbo.fn_is_sho_or_above(ISNULL(@approved_by, -1)) = 0
-        THROW 50169, 'Only an SHO, SDPO, or SP can revisit a disproved relationship.', 1;
+      IF @old_status = 'Disproved'
+         AND dbo.fn_officer_can(ISNULL(@approved_by, -1), 'case.status') = 0
+         AND dbo.fn_officer_can(ISNULL(@approved_by, -1), 'case.reassign') = 0
+        THROW 50169, 'Only an Active SHO, SDPO, or SP can revisit a disproved relationship.', 1;
 
       UPDATE case_relationships
       SET relationship_status = @relationship_status,
@@ -617,14 +636,21 @@ BEGIN
     IF @allowed = 0
       THROW 50185, 'That status change is not allowed from the current status.', 1;
 
-    -- Who may perform the transition
+    -- Who may perform the transition (enforced via fn_officer_can_in_station)
+    DECLARE @chg_st INT = dbo.fn_case_station_id(@case_id);
     IF @new_id IN (5, 6)
     BEGIN
-      IF dbo.fn_is_sho_or_above(@changed_by) = 0
-        THROW 50186, 'Only an SHO, SDPO, SP, or DPO/CPO can close or reopen a case.', 1;
+      IF dbo.fn_officer_can(@changed_by, 'case.close') = 0
+        THROW 50186, 'Only an Active SHO, SDPO, or SP with case.close permission can close or reopen a case.', 1;
+      IF dbo.fn_officer_can_in_station(@changed_by, 'case.close', @chg_st) = 0
+        THROW 50361, 'Scope denied: you cannot close or reopen a case outside your station or sub-division.', 1;
     END
-    ELSE IF dbo.fn_is_sho_or_above(@changed_by) = 0 AND dbo.fn_has_active_assignment(@changed_by, @case_id) = 0
-      THROW 50187, 'Only an SHO, SDPO, SP, or an IO assigned to this case can make this change.', 1;
+    ELSE
+    BEGIN
+      IF dbo.fn_officer_can_in_station(@changed_by, 'case.status', @chg_st) = 0
+         AND NOT (dbo.fn_officer_can(@changed_by, 'case.update_diary') = 1 AND dbo.fn_has_active_assignment(@changed_by, @case_id) = 1)
+        THROW 50187, 'Only an in-scope SHO (case.status) or an IO assigned to this case (case.update_diary) can make this change.', 1;
+    END
 
     IF @new_id IN (3, 11) AND NOT EXISTS (SELECT 1 FROM case_assignments
                                           WHERE case_id = @case_id AND assignment_type = 'Primary' AND end_date IS NULL)

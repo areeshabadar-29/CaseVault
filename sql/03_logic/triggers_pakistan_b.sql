@@ -134,16 +134,19 @@ BEGIN
     THROW 50375, 'A Specialized Team or JIT requires a High or Critical priority case.', 1;
   END
 
-  IF EXISTS (SELECT 1 FROM inserted i WHERE dbo.fn_is_sho_or_above(i.sho_approved_by) = 0)
+  IF EXISTS (SELECT 1 FROM inserted i
+             WHERE dbo.fn_officer_can_in_station(i.sho_approved_by, 'case.assign', dbo.fn_case_station_id(i.case_id)) = 0
+               AND dbo.fn_officer_can_in_station(i.sho_approved_by, 'case.reassign', dbo.fn_case_station_id(i.case_id)) = 0)
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 50376, 'SHO approval must be granted by an Active SHO or senior command officer.', 1;
+    THROW 50376, 'SHO approval must be granted by an Active in-scope SHO with case.assign permission.', 1;
   END
 
-  IF EXISTS (SELECT 1 FROM inserted i WHERE dbo.fn_is_sp_or_above(i.sp_approved_by) = 0)
+  IF EXISTS (SELECT 1 FROM inserted i
+             WHERE dbo.fn_officer_can_in_station(i.sp_approved_by, 'team.create', dbo.fn_case_station_id(i.case_id)) = 0)
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 50377, 'SP-level approval (rank SP or above) is required for a Specialized Team or JIT.', 1;
+    THROW 50377, 'SP-level approval (team.create permission, rank SP or above) is required for a Specialized Team or JIT.', 1;
   END
 
   IF EXISTS (

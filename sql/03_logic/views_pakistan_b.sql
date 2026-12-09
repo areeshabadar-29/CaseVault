@@ -23,11 +23,13 @@ LEFT JOIN dbo.officers sdpo ON sdpo.officer_id = sd.sdpo_officer_id
 LEFT JOIN dbo.officers sho  ON sho.officer_id = ps.sho_officer_id;
 GO
 
--- 2. Full officer directory with rank, designation, branch, station, sub-division, district, and caseload
+-- 2. Full officer directory with rank, current designation(s) aggregated (one row per officer), branch, station, sub-division, district, and caseload
 CREATE OR ALTER VIEW dbo.v_officer_directory AS
 SELECT o.officer_id, o.full_name, o.badge_number, o.duty_status, o.branch,
        r.rank_id, r.rank_name, r.short_code AS rank_code, r.rank_level, r.bps_scale, r.is_gazetted,
-       d.designation_id, d.designation_name, d.short_code AS designation_code,
+       pd.designation_id,
+       COALESCE(ad.all_designations, pd.designation_name) AS designation_name,
+       pd.short_code AS designation_code,
        ps.station_id, ps.station_name,
        sd.sub_division_id, sd.sub_division_name,
        dist.district_id, dist.district_name,
@@ -38,8 +40,19 @@ JOIN dbo.ranks r            ON r.rank_id = o.rank_id
 JOIN dbo.police_stations ps ON ps.station_id = o.station_id
 LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
 LEFT JOIN dbo.districts dist   ON dist.district_id = sd.district_id
-LEFT JOIN dbo.officer_designations od ON od.officer_id = o.officer_id AND od.is_current = 1
-LEFT JOIN dbo.designations d          ON d.designation_id = od.designation_id
+OUTER APPLY (
+  SELECT TOP 1 d.designation_id, d.designation_name, d.short_code
+  FROM dbo.officer_designations od
+  JOIN dbo.designations d ON d.designation_id = od.designation_id
+  WHERE od.officer_id = o.officer_id AND od.is_current = 1
+  ORDER BY od.officer_designation_id
+) pd
+OUTER APPLY (
+  SELECT STRING_AGG(d.designation_name, ' + ') WITHIN GROUP (ORDER BY od.officer_designation_id) AS all_designations
+  FROM dbo.officer_designations od
+  JOIN dbo.designations d ON d.designation_id = od.designation_id
+  WHERE od.officer_id = o.officer_id AND od.is_current = 1
+) ad
 LEFT JOIN dbo.officers mgr            ON mgr.officer_id = o.reports_to_officer_id
 LEFT JOIN dbo.v_officer_workload w    ON w.officer_id = o.officer_id;
 GO

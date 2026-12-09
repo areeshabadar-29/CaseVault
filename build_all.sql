@@ -38,6 +38,7 @@
 :r sql/01_schema/32_pakistan_police_structure.sql
 :r sql/01_schema/33_case_workflow_extensions.sql
 :r sql/01_schema/34_bail_links_teams.sql
+:r sql/01_schema/35_roles_permissions_matrix.sql
 :r sql/01_schema/99_audit_logs.sql
 
 :r sql/02_seed/00_seed_ranks.sql
@@ -59,11 +60,13 @@
 :r sql/02_seed/16_seed_courts.sql
 :r sql/02_seed/17_seed_pakistan_police.sql
 :r sql/02_seed/18_seed_lahore_incidents.sql
+:r sql/02_seed/19_seed_roles_permissions.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
 :r sql/03_logic/functions_c.sql
 :r sql/03_logic/functions_pakistan_b.sql
+:r sql/03_logic/functions_permissions_b.sql
 :r sql/03_logic/procedures_a.sql
 :r sql/03_logic/procedures_b.sql
 :r sql/03_logic/procedures_summons_b.sql
@@ -71,6 +74,7 @@
 :r sql/03_logic/procedures_final_reports_b.sql
 :r sql/03_logic/procedures_courts_b.sql
 :r sql/03_logic/procedures_pakistan_b.sql
+:r sql/03_logic/procedures_roles_b.sql
 :r sql/03_logic/reports_b.sql
 :r sql/03_logic/procedures_c.sql
 :r sql/03_logic/procedures_a_leave.sql

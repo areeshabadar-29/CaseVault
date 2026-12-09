@@ -27,10 +27,10 @@ BEGIN TRY EXEC dbo.sp_change_case_status 3, 'On Hold', 1, 'x'; SET @msg='no erro
 INSERT @r VALUES ('Closed case cannot jump to On Hold (U25)', @msg, CASE WHEN @msg LIKE 'That status change is not allowed%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_change_case_status 3, 'Reopened', 6, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
-INSERT @r VALUES ('Reopen by non-SHO/SP rejected (U26)', @msg, CASE WHEN @msg LIKE 'Only an SHO, SDPO, SP, or DPO/CPO can close or reopen%' THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Reopen by non-SHO/SP rejected (U26)', @msg, CASE WHEN @msg LIKE 'Only an Active SHO, SDPO, or SP%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_change_case_status 1, 'On Hold', 10, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
-INSERT @r VALUES ('Officer not assigned to the case rejected', @msg, CASE WHEN @msg LIKE 'Only an SHO, SDPO, SP, or an IO assigned%' THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Officer not assigned to the case rejected', @msg, CASE WHEN @msg LIKE 'Only an in-scope SHO%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_change_case_status 1, 'Closed', 1, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('Closing without outcome rejected', @msg, CASE WHEN @msg LIKE 'Closing needs an outcome%' THEN 'PASS' ELSE 'FAIL' END);
@@ -58,15 +58,16 @@ INSERT @r VALUES ('Case 4 On Hold -> Under Investigation',
   CAST((SELECT status_id FROM cases WHERE case_id = 4) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = 4) = 3 THEN 'PASS' ELSE 'FAIL' END);
 
-EXEC dbo.sp_change_case_status 3, 'Reopened', 1, 'New witness came forward';
-INSERT @r VALUES ('SP reopens closed case 3: closed_at and outcome cleared',
+EXEC dbo.sp_change_case_status 3, 'Reopened', 21, 'New witness came forward';
+INSERT @r VALUES ('SHO Model Town reopens closed case 3: closed_at and outcome cleared',
   CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 6
         AND (SELECT closed_at FROM cases WHERE case_id = 3) IS NULL
         AND (SELECT closure_outcome FROM cases WHERE case_id = 3) IS NULL THEN 'PASS' ELSE 'FAIL' END);
 
-DECLARE @p6fr INT; EXEC dbo.sp_prepare_final_report 3, 'Untraced', 5, 'Offender could not be traced.', @p6fr OUTPUT; EXEC dbo.sp_check_final_report @p6fr, 1;
-EXEC dbo.sp_change_case_status 3, 'Closed', 1, 'Nothing further found', 'Unsolved';
+EXEC dbo.sp_assign_officer 3, 6, 'Primary', NULL, NULL, 21;
+DECLARE @p6fr INT; EXEC dbo.sp_prepare_final_report 3, 'Untraced', 6, 'Offender could not be traced.', @p6fr OUTPUT; EXEC dbo.sp_check_final_report @p6fr, 14;
+EXEC dbo.sp_change_case_status 3, 'Closed', 21, 'Nothing further found', 'Unsolved';
 INSERT @r VALUES ('SP closes case 3 again with an outcome',
   CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 5

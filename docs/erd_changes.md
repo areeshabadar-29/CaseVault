@@ -14,10 +14,13 @@
 | persons | is_placeholder | BIT NOT NULL DEFAULT 0 | Placeholder person record (cannot have national_id) |
 | suspect_details | role_in_case | VARCHAR(20) NOT NULL DEFAULT 'Suspect' | Guard column ensuring Suspect role |
 | evidence | collected_at | DATETIME2 NOT NULL | When evidence was collected |
-| incidents | complaint_summary, is_cognizable, referred_to_magistrate, referred_court_id, daily_register_no | VARCHAR / BIT / INT | Complaint text, legal-section cognizable flag, s.155 Magistrate referral |
+| incidents | complaint_summary, is_cognizable, referred_to_magistrate, referred_court_id, daily_register_no, is_urgent, urgent_marked_by, urgent_note, urgent_marked_at | VARCHAR / BIT / INT / DATETIME2 | Complaint summary, section-derived cognizable flag, s.155 Magistrate referral, Duty Officer urgent escalation to SHO |
+| firs | register_recorded_by, register_recorded_at, register_book_no | INT / DATETIME2 / VARCHAR(30) | Station Clerk / Moharrir FIR Register Book entry after SHO authorization |
 | cases | priority, sho_officer_id | VARCHAR(20) / INT | Priority (Normal/High/Critical) and responsible SHO |
 | statements | section_ref, summary | VARCHAR(20) / VARCHAR(500) | CrPC s.161 reference and summary |
-| final_reports | forwarded_by, forwarded_at, court_id | INT / DATETIME2 / INT | SHO forwarding before SDPO review and Magistrate court link |
+| custody_records | produced_before_magistrate_at, produced_by, production_court_id, production_note | DATETIME2 / INT / VARCHAR(300) | Custody Duty Officer recording of 24-hour Magistrate production (CrPC s.61) |
+| final_reports | forwarded_by, forwarded_at, approved_by, approved_at, court_id | INT / DATETIME2 / INT | SHO forwarding, SP final approval, and Magistrate court link |
+| officer_designations | area_id | INT NULL | Optional beat area assignment for Beat Officers (supports multiple simultaneous current positions per officer) |
 
 ## Phased Schema Additions
 
@@ -32,11 +35,5 @@
 | 7a | Relative leave dates | seed only |
 | 8 | Courts & hearings | `courts`, `court_hearings`; `court_id` added to `final_reports` and `custody_remands` |
 | 9 | Web app login & API | `sp_app_login`, `grants_app_b.sql` |
-| **10** | **Pakistani (Punjab) District Police System (Lahore)** | **`districts`, `sub_divisions`, `designations`, `officer_designations`, `incident_sections`, `bail_records`, `case_links`, `case_teams`**; extensions to `ranks`, `police_stations`, `officers`, `crime_categories`, `incidents`, `cases`, `statements`, `final_reports`; views `v_district_hierarchy`, `v_officer_directory`, `v_case_overview`, `v_bail_register`, `v_statements_s161`, `v_case_teams`, `v_system_flags`, `v_lahore_hotspots` |
-
-Key Phase 10 relationships:
-- `districts` 1 -> N `sub_divisions` 1 -> N `police_stations` 1 -> N `officers` (each officer marked `Investigation` or `Operations`).
-- `officer_designations` tracks posting/designation history per officer with `is_current` (never deleted).
-- `bail_records` links `(case_id, participant_id, court_id)` separately from case status; only court outcomes are recorded.
-- `case_links` links `(case_id_1, case_id_2)` with `case_id_1 < case_id_2` for IO coordination without merging FIRs.
-- `case_teams` links `(case_id, officer_id)` for High/Critical JITs with both `sho_approved_by` and `sp_approved_by`.
+| 10 | Pakistani (Punjab) District Police System (Lahore) | `districts`, `sub_divisions`, `designations`, `officer_designations`, `incident_sections`, `bail_records`, `case_links`, `case_teams`; extensions to `ranks`, `police_stations`, `officers`, `crime_categories`, `incidents`, `cases`, `statements`, `final_reports`; views `v_district_hierarchy`, `v_officer_directory`, `v_case_overview`, `v_bail_register`, `v_statements_s161`, `v_case_teams`, `v_system_flags`, `v_lahore_hotspots` |
+| **11** | **Punjab Police Rules 1934 (ch. 22) Data-Driven RBAC & Position Workspaces** | **`permissions`, `designation_permissions`, `beat_reports`, `case_property_records`, `duty_handover_notes`**; `ux_officer_designations_one_current_per_post` (multi-position officers); `officer_designations.area_id`; extensions to `incidents`, `firs`, `custody_records`, `final_reports`; functions `fn_case_station_id`, `fn_officer_can`, `fn_officer_in_scope`, `fn_officer_can_in_station`; procedures `sp_report_incident`, `sp_forward_urgent_incident`, `sp_record_fir_in_register`, `sp_record_daily_register_entry`, `sp_record_property`, `sp_record_duty_handover`, `sp_record_beat_report`, `sp_add_case_diary_update`, `sp_identify_suspect`, `sp_record_custody_production`, `sp_approve_final_report`, `sp_end_officer_designation`, `sp_officer_permissions` |

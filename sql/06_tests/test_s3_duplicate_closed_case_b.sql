@@ -18,7 +18,7 @@ INSERT INTO incidents (category_id, location_id, station_id, incident_status_id,
 SELECT category_id, location_id, station_id, 1, reported_by, complainant_id, occurred_at, DATEADD(DAY, 1, reported_at) FROM incidents WHERE incident_id = 3;
 SET @D = SCOPE_IDENTITY();
 
-EXEC dbo.sp_mark_duplicate @D, 3, 1, 'Complainant came back with the same report';
+EXEC dbo.sp_mark_duplicate @D, 3, 21, 'Complainant came back with the same report';
 
 INSERT @r VALUES ('Report is attached to the closed case 3',
   CAST((SELECT COUNT(*) FROM case_incidents WHERE case_id = 3 AND incident_id = @D) AS VARCHAR(20)),
@@ -30,8 +30,8 @@ INSERT @r VALUES ('The case is still Closed (nothing was reopened automatically)
   CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 5 THEN 'PASS' ELSE 'FAIL' END);
 
--- the SP decides to reopen
-EXEC dbo.sp_change_case_status 3, 'Reopened', 1, 'Duplicate report shows the complainant has new information';
+-- the SHO Model Town (Station 2, officer 21) decides to reopen
+EXEC dbo.sp_change_case_status 3, 'Reopened', 21, 'Duplicate report shows the complainant has new information';
 INSERT @r VALUES ('SP reopens the case (status 6)',
   CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 6 THEN 'PASS' ELSE 'FAIL' END);

@@ -31,14 +31,16 @@ BEGIN
   SET @is_cognizable = NULL;
 
   BEGIN TRY
-    IF dbo.fn_is_reporting_officer(@reported_by) = 0
-      THROW 50352, 'Only an Active Reporting Officer / Muharrir, Duty Officer, or SHO can record a complaint.', 1;
+    IF dbo.fn_officer_can(@reported_by, 'incident.report') = 0
+      THROW 50352, 'Permission denied: only an Active Front Desk Officer or Duty Officer with incident.report permission can record a complaint.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.crime_categories WHERE category_id = @category_id)
       THROW 50352, 'The crime category does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.locations WHERE location_id = @location_id)
       THROW 50352, 'The location does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.police_stations WHERE station_id = @station_id)
       THROW 50352, 'The police station does not exist.', 1;
+    IF dbo.fn_officer_can_in_station(@reported_by, 'incident.report', @station_id) = 0
+      THROW 50361, 'Scope denied: cannot record a complaint for another police station.', 1;
     IF @occurred_at IS NULL OR @occurred_at > CAST(SYSDATETIME() AS DATETIME2(0))
       THROW 50352, 'The occurrence time is required and cannot be in the future.', 1;
 
@@ -110,8 +112,10 @@ BEGIN
       THROW 50311, 'This final report has already been reviewed by the SDPO.', 1;
     IF @forwarded_by = @prep_by
       THROW 50358, 'An officer cannot forward their own final report.', 1;
-    IF dbo.fn_is_sho_or_above(@forwarded_by) = 0
-      THROW 50358, 'Only an Active SHO or senior command officer can forward a final report to the SDPO.', 1;
+    IF dbo.fn_officer_can(@forwarded_by, 'finalreport.forward') = 0
+      THROW 50358, 'Only an Active SHO with finalreport.forward permission can forward a final report to the SDPO.', 1;
+    IF dbo.fn_officer_can_in_station(@forwarded_by, 'finalreport.forward', dbo.fn_case_station_id(@case_id)) = 0
+      THROW 50361, 'Scope denied: SHO can only forward final reports for cases at their own station.', 1;
 
     DECLARE @now DATETIME2(0) = SYSDATETIME();
     UPDATE dbo.final_reports
@@ -159,8 +163,11 @@ BEGIN
       THROW 50330, 'The court does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.case_participants WHERE participant_id = @participant_id AND case_id = @case_id AND role_in_case = 'Suspect')
       THROW 50371, 'The accused must be a Suspect participant of this case.', 1;
-    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50372, 'Only an SHO, SDPO, SP, or an IO assigned to the case can record a bail application.', 1;
+    DECLARE @case_st INT = dbo.fn_case_station_id(@case_id);
+    IF NOT (dbo.fn_officer_can(@recorded_by, 'bail.record') = 1 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 1)
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'bail.record', @case_st) = 0
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'finalreport.review', @case_st) = 0
+      THROW 50372, 'Only an in-scope SHO, SDPO, SP, or an IO assigned to the case with bail.record permission can record a bail application.', 1;
 
     SET @application_date = ISNULL(@application_date, CAST(SYSDATETIME() AS DATE));
 
@@ -209,8 +216,11 @@ BEGIN
       THROW 50371, 'Bail record does not exist.', 1;
     IF @current <> 'Pending'
       THROW 50370, 'This bail record already has a recorded court decision and cannot be changed.', 1;
-    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50372, 'Only an SHO, SDPO, SP, or an IO assigned to the case can record a court bail decision.', 1;
+    DECLARE @case_st INT = dbo.fn_case_station_id(@case_id);
+    IF NOT (dbo.fn_officer_can(@recorded_by, 'bail.record') = 1 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 1)
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'bail.record', @case_st) = 0
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'finalreport.review', @case_st) = 0
+      THROW 50372, 'Only an in-scope SHO, SDPO, SP, or an IO assigned to the case with bail.record permission can record a court bail decision.', 1;
 
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
     IF @decided_on < @app_date
@@ -263,10 +273,14 @@ BEGIN
       THROW 50381, 'Status must be Active, Confirmed, or Disproved.', 1;
     IF @coordination_note IS NULL OR LEN(LTRIM(RTRIM(@coordination_note))) = 0
       THROW 50381, 'A coordination note is required.', 1;
-    IF NOT EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @linked_by AND duty_status = 'Active')
-      THROW 50382, 'Only an Active officer can link related cases.', 1;
-    IF @status IN ('Confirmed', 'Disproved') AND (@approved_by IS NULL OR dbo.fn_is_sho_or_above(@approved_by) = 0)
-      THROW 50383, 'Confirming or disproving a case link requires SHO, SDPO, or SP approval.', 1;
+    IF dbo.fn_officer_can(@linked_by, 'case.link') = 0
+       AND dbo.fn_officer_can(@linked_by, 'case.status') = 0
+       AND dbo.fn_officer_can(@linked_by, 'case.reassign') = 0
+      THROW 50382, 'Only an Active IO, SHO, SDPO, or SP with case.link permission can link related cases.', 1;
+    IF @status IN ('Confirmed', 'Disproved')
+       AND (@approved_by IS NULL
+            OR (dbo.fn_officer_can(@approved_by, 'case.status') = 0 AND dbo.fn_officer_can(@approved_by, 'case.reassign') = 0))
+      THROW 50383, 'Confirming or disproving a case link requires Active SHO, SDPO, or SP approval.', 1;
 
     DECLARE @lo INT = CASE WHEN @case_id_1 < @case_id_2 THEN @case_id_1 ELSE @case_id_2 END;
     DECLARE @hi INT = CASE WHEN @case_id_1 < @case_id_2 THEN @case_id_2 ELSE @case_id_1 END;
@@ -330,10 +344,12 @@ BEGIN
       THROW 50375, 'Team role is required.', 1;
     IF @sho_approved_by = @sp_approved_by
       THROW 50378, 'A Specialized Team or JIT requires separate SHO and SP-level approvals.', 1;
-    IF dbo.fn_is_sho_or_above(@sho_approved_by) = 0
-      THROW 50376, 'SHO approval must come from an Active SHO or command officer.', 1;
-    IF dbo.fn_is_sp_or_above(@sp_approved_by) = 0
-      THROW 50377, 'SP-level approval (rank SP or above) is required to constitute a Specialized Team or JIT.', 1;
+    DECLARE @team_st INT = dbo.fn_case_station_id(@case_id);
+    IF dbo.fn_officer_can_in_station(@sho_approved_by, 'case.assign', @team_st) = 0
+       AND dbo.fn_officer_can_in_station(@sho_approved_by, 'case.reassign', @team_st) = 0
+      THROW 50376, 'SHO approval must come from an Active in-scope SHO with case.assign permission.', 1;
+    IF dbo.fn_officer_can_in_station(@sp_approved_by, 'team.create', @team_st) = 0
+      THROW 50377, 'SP-level approval (team.create permission, rank SP or above) is required to constitute a Specialized Team or JIT.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @officer_id AND duty_status = 'Active')
       THROW 50379, 'Only an Active officer can be added to a case team or JIT.', 1;
 
@@ -364,7 +380,8 @@ BEGIN
 END;
 GO
 
--- 7. sp_assign_officer_designation: assigns a new designation while preserving full history (is_current = 0)
+-- 7. sp_assign_officer_designation: assigns a new designation while preserving full history (is_current = 0).
+-- Supports @keep_existing = 1 so one officer can hold multiple simultaneous positions (e.g., Front Desk + Moharrir).
 CREATE OR ALTER PROCEDURE dbo.sp_assign_officer_designation
   @officer_id             INT,
   @designation_id         INT,
@@ -373,7 +390,9 @@ CREATE OR ALTER PROCEDURE dbo.sp_assign_officer_designation
   @district_id            INT = 1,
   @assigned_by            INT,
   @note                   VARCHAR(300) = NULL,
-  @officer_designation_id INT = NULL OUTPUT
+  @officer_designation_id INT = NULL OUTPUT,
+  @keep_existing          BIT = 0,
+  @area_id                INT = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -381,6 +400,8 @@ BEGIN
   SET @officer_designation_id = NULL;
 
   BEGIN TRY
+    IF dbo.fn_officer_can(@assigned_by, 'admin.designations') = 0
+      THROW 50360, 'Permission denied: only an Active Administrator with admin.designations permission can assign designations.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @officer_id)
       THROW 50386, 'Officer does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.designations WHERE designation_id = @designation_id)
@@ -396,11 +417,18 @@ BEGIN
     DECLARE @today DATE = CAST(SYSDATETIME() AS DATE);
 
     BEGIN TRANSACTION;
-    -- End previous current designation for this officer (history kept, nothing deleted)
-    UPDATE dbo.officer_designations
-    SET is_current = 0,
-        to_date = CASE WHEN from_date > @today THEN from_date ELSE @today END
-    WHERE officer_id = @officer_id AND is_current = 1;
+    -- End previous current designation(s) unless adding a second simultaneous position (@keep_existing = 1)
+    IF ISNULL(@keep_existing, 0) = 0
+      UPDATE dbo.officer_designations
+      SET is_current = 0,
+          to_date = CASE WHEN from_date > @today THEN from_date ELSE @today END
+      WHERE officer_id = @officer_id AND is_current = 1;
+    ELSE
+      -- Never duplicate the exact same active designation for the same officer
+      UPDATE dbo.officer_designations
+      SET is_current = 0,
+          to_date = CASE WHEN from_date > @today THEN from_date ELSE @today END
+      WHERE officer_id = @officer_id AND designation_id = @designation_id AND is_current = 1;
 
     -- If assigning SHO for a station, close the outgoing SHO's current SHO designation
     IF @desig_name = 'SHO' AND @station_id IS NOT NULL
@@ -422,8 +450,8 @@ BEGIN
       UPDATE dbo.sub_divisions SET sdpo_officer_id = @officer_id WHERE sub_division_id = @sub_division_id;
     END
 
-    INSERT INTO dbo.officer_designations (officer_id, designation_id, station_id, sub_division_id, district_id, from_date, is_current, assigned_by, note)
-    VALUES (@officer_id, @designation_id, @station_id, @sub_division_id, @district_id, @today, 1, @assigned_by, @note);
+    INSERT INTO dbo.officer_designations (officer_id, designation_id, station_id, sub_division_id, district_id, area_id, from_date, is_current, assigned_by, note)
+    VALUES (@officer_id, @designation_id, @station_id, @sub_division_id, @district_id, @area_id, @today, 1, @assigned_by, @note);
     SET @officer_designation_id = SCOPE_IDENTITY();
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @assigned_by);

@@ -30,10 +30,10 @@ INSERT @r (test, result, detail) VALUES ('Every station has exactly one current 
 BEGIN TRANSACTION;
 BEGIN TRY
   UPDATE officers SET reports_to_officer_id = 4 WHERE officer_id = 3;   -- both are Sub-Inspectors
-  INSERT @r (test, result, detail) VALUES ('Supervisor of equal rank is rejected', 'FAIL', 'no error was raised');
+  INSERT @r (test, result, detail) VALUES ('Reporting officer of equal rank is rejected', 'FAIL', 'no error was raised');
 END TRY
 BEGIN CATCH
-  INSERT @r (test, result, detail) VALUES ('Supervisor of equal rank is rejected', CASE WHEN ERROR_NUMBER() = 50202 THEN 'PASS' ELSE 'FAIL' END, ERROR_MESSAGE());
+  INSERT @r (test, result, detail) VALUES ('Reporting officer of equal rank is rejected', CASE WHEN ERROR_NUMBER() = 50202 THEN 'PASS' ELSE 'FAIL' END, ERROR_MESSAGE());
 END CATCH;
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 

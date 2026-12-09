@@ -1,7 +1,7 @@
--- Expected: fn_is_supervisor(1)=1, (5)=1, (2)=0, (4)=0 (no account), (999)=0
-SELECT dbo.fn_is_supervisor(1) AS officer1, dbo.fn_is_supervisor(5) AS officer5,
-       dbo.fn_is_supervisor(2) AS officer2, dbo.fn_is_supervisor(4) AS officer4,
-       dbo.fn_is_supervisor(999) AS unknown_officer;
+-- Expected: fn_is_sho_or_above(1)=1, (5)=1, (2)=0, (4)=0 (no account), (999)=0
+SELECT dbo.fn_is_sho_or_above(1) AS officer1, dbo.fn_is_sho_or_above(5) AS officer5,
+       dbo.fn_is_sho_or_above(2) AS officer2, dbo.fn_is_sho_or_above(4) AS officer4,
+       dbo.fn_is_sho_or_above(999) AS unknown_officer;
 
 -- Expected: one new audit row (count goes up by 1)
 SELECT COUNT(*) AS before_count FROM audit_logs;

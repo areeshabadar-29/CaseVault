@@ -12,7 +12,7 @@ CREATE TABLE case_relationships (
   -- U20: smaller case id always first, so 101-102 and 102-101 cannot both exist
   CONSTRAINT chk_case_relationships_order CHECK (case_id_1 < case_id_2),
   CONSTRAINT chk_case_relationships_status CHECK (relationship_status IN ('Suspected','Confirmed','Disproved')),
-  -- a Confirmed link must have an approving supervisor
+  -- a Confirmed link must have an approving SHO, SDPO, or SP
   CONSTRAINT chk_case_relationships_confirmed CHECK (relationship_status <> 'Confirmed' OR approved_by IS NOT NULL),
   CONSTRAINT uq_case_relationships_pair UNIQUE (case_id_1, case_id_2, relationship_type),
   CONSTRAINT fk_case_relationships_case1 FOREIGN KEY (case_id_1)

@@ -5,7 +5,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_start_leave_cover
   @from_date        DATE,
   @to_date          DATE,
   @cover_officer_id INT,
-  @approved_by      INT,                 -- must be a supervisor
+  @approved_by      INT,                 -- must be an SHO, SDPO, or senior command officer
   @reason           VARCHAR(255) = 'Leave',
   @covered_count    INT OUTPUT           -- OUT parameter: how many cases got cover
 AS
@@ -15,8 +15,8 @@ BEGIN
   SET @covered_count = 0;
 
   BEGIN TRY
-    IF dbo.fn_is_supervisor(@approved_by) = 0
-      THROW 50010, 'Only a supervisor can register leave.', 1;
+    IF dbo.fn_is_sho_or_above(@approved_by) = 0
+      THROW 50010, 'Only an SHO, SDPO, or senior command officer can register leave.', 1;
     IF @from_date > @to_date
       THROW 50011, 'Leave start date is after the end date.', 1;
     IF @officer_id = @cover_officer_id
@@ -80,8 +80,8 @@ BEGIN
   SET XACT_ABORT ON;
 
   BEGIN TRY
-    IF dbo.fn_is_supervisor(@approved_by) = 0
-      THROW 50020, 'Only a supervisor can end leave.', 1;
+    IF dbo.fn_is_sho_or_above(@approved_by) = 0
+      THROW 50020, 'Only an SHO, SDPO, or senior command officer can end leave.', 1;
 
     DECLARE @today DATE = CAST(SYSDATETIME() AS DATE);
     DECLARE @leave_id INT = (

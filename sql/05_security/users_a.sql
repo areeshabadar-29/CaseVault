@@ -33,7 +33,7 @@ GRANT SELECT, INSERT, UPDATE ON areas            TO r_admin;
 GRANT SELECT, INSERT, UPDATE ON locations        TO r_admin;
 GRANT SELECT, INSERT, UPDATE ON crime_categories TO r_admin;
 
--- Station Commander (supervisor): reads workload and cover lists; changes data only through procedures.
+-- SHO / Command officer: reads workload and cover lists; changes data only through procedures.
 -- Procedures and views owned by dbo run with their owner's rights (ownership chaining),
 -- so EXECUTE or SELECT on them is enough and no table permissions are needed.
 GRANT SELECT  ON dbo.v_cases_needing_cover TO r_commander;
@@ -45,8 +45,8 @@ GRANT EXECUTE ON dbo.sp_mark_duplicate     TO r_commander;   -- B
 GRANT EXECUTE ON dbo.sp_assign_officer     TO r_commander;   -- B
 GRANT EXECUTE ON dbo.sp_change_case_status TO r_commander;   -- B
 GRANT EXECUTE ON dbo.sp_link_related_cases TO r_commander;   -- B
--- Station Commander: add C's transfer procedure (a supervisor authorizes a transfer when the holder is on leave)
--- Station Commander (supervisor): reads lists and reports, changes data only through procedures
+-- SHO / Command officer: add C's transfer procedure (an SHO authorizes a transfer when the holder is on leave)
+-- SHO / Command officer: reads lists and reports, changes data only through procedures
 GRANT SELECT ON dbo.v_cases_needing_cover          TO r_commander;
 GRANT SELECT ON dbo.v_officer_workload             TO r_commander;
 GRANT SELECT ON dbo.v_open_cases_by_station        TO r_commander;
@@ -88,7 +88,7 @@ GRANT SELECT  ON dbo.v_evidence_custody_chain      TO r_custodian;
 GRANT EXECUTE ON dbo.sp_transfer_evidence          TO r_custodian;
 GRANT EXECUTE ON dbo.sp_set_evidence_disposition   TO r_custodian;
 
--- Station Commander (the SHO): the full case workflow
+-- SHO / Command officer: the full case workflow
 GRANT EXECUTE ON dbo.sp_add_fir_section             TO r_commander;
 GRANT EXECUTE ON dbo.sp_issue_summons               TO r_commander;
 GRANT EXECUTE ON dbo.sp_record_summons_outcome      TO r_commander;

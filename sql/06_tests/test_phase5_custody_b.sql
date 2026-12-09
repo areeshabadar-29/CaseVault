@@ -149,7 +149,7 @@ INSERT @r (test, result, detail) VALUES ('22 Changing an ended custody directly 
 -- who may record a custody
 DECLARE @case3 INT = (SELECT case_id FROM case_participants WHERE participant_id = 3);
 DECLARE @x INT = (SELECT TOP 1 officer_id FROM officers
-                  WHERE dbo.fn_is_supervisor(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case3) = 0
+                  WHERE dbo.fn_is_sho_or_above(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case3) = 0
                   ORDER BY officer_id);
 IF @x IS NULL
   INSERT @r (test, result, detail) VALUES ('23 An outsider cannot record a custody', 'SKIP', 'no such officer in the seed');
@@ -159,13 +159,13 @@ BEGIN
   BEGIN TRANSACTION;
   BEGIN TRY EXEC dbo.sp_start_custody 3, @x, 'x', 1, NULL, @c OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('23 An officer who is not a supervisor and not assigned cannot record a custody', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('23 An officer who is not SHO/SP and not assigned cannot record a custody', CASE WHEN @msg LIKE '%or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
   SET @msg = 'no error';
   BEGIN TRANSACTION;
   BEGIN TRY INSERT INTO custody_records (participant_id, arrested_by, station_id, grounds) VALUES (3, @x, 1, 'x'); END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('24 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('24 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 END
 
 SELECT n, test, result, detail FROM @r ORDER BY n;

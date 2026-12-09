@@ -24,8 +24,8 @@ BEGIN
   SET @case_id = NULL;
 
   BEGIN TRY
-    IF dbo.fn_is_supervisor(@reviewed_by) = 0
-      THROW 50140, 'Only a supervisor can review an incident.', 1;
+    IF dbo.fn_is_sho_or_above(@reviewed_by) = 0
+      THROW 50140, 'Only an SHO or senior command officer can review an incident.', 1;
     IF @outcome IS NULL OR @outcome NOT IN ('Case Opened', 'Duplicate', 'No Investigation Required', 'Invalid')
       THROW 50141, 'Outcome must be Case Opened, Duplicate, No Investigation Required or Invalid.', 1;
     IF @outcome <> 'Case Opened' AND (@reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0)
@@ -62,7 +62,7 @@ BEGIN
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @reviewed_by);
 
-    -- U11: the supervisor may correct the station during review (the case takes its station from this incident)
+    -- U11: the SHO / SP may correct the station during review (the case takes its station from this incident)
     IF @station_id IS NOT NULL
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM police_stations WHERE station_id = @station_id)
@@ -191,8 +191,8 @@ BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
   BEGIN TRY
-    IF dbo.fn_is_supervisor(@officer_id) = 0
-      THROW 50226, 'Only a supervisor can add a section to an FIR.', 1;
+    IF dbo.fn_is_sho_or_above(@officer_id) = 0
+      THROW 50226, 'Only an SHO or senior command officer can add a section to an FIR.', 1;
     IF NOT EXISTS (SELECT 1 FROM firs WHERE fir_id = @fir_id)
       THROW 50227, 'The FIR does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM legal_sections WHERE section_id = @section_id)
@@ -226,7 +226,7 @@ if grep -q "v_daily_register" sql/03_logic/views_fir_b.sql; then
 else
 cat >> sql/03_logic/views_fir_b.sql <<'EOF'
 
--- Phase 3: the daily register (Roznamcha). A complaint the supervisor decided not to investigate
+-- Phase 3: the daily register (Roznamcha). A complaint the SHO / SP decided not to investigate
 -- is written here with the reason. No FIR and no case. entry_no runs 1, 2, 3 per station and year.
 CREATE OR ALTER VIEW dbo.v_daily_register
 AS

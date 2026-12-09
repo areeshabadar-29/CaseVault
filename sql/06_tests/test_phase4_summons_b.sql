@@ -92,7 +92,7 @@ INSERT @r (test, result, detail) VALUES ('13 Changing a finished summons directl
 -- who may issue
 DECLARE @case6 INT = (SELECT case_id FROM case_participants WHERE participant_id = 6);
 DECLARE @x INT = (SELECT TOP 1 officer_id FROM officers
-                  WHERE dbo.fn_is_supervisor(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case6) = 0
+                  WHERE dbo.fn_is_sho_or_above(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case6) = 0
                   ORDER BY officer_id);
 IF @x IS NULL
   INSERT @r (test, result, detail) VALUES ('14 An outsider cannot issue a summons', 'SKIP', 'no such officer in the seed');
@@ -102,24 +102,24 @@ BEGIN
   BEGIN TRANSACTION;
   BEGIN TRY EXEC dbo.sp_issue_summons 6, @x, @soon, 'x', NULL, @s OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('14 An officer who is not a supervisor and not assigned cannot issue', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('14 An officer who is not SHO/SP and not assigned cannot issue', CASE WHEN @msg LIKE '%or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
   SET @msg = 'no error';
   BEGIN TRANSACTION;
   BEGIN TRY INSERT INTO summons (participant_id, issued_by, appear_by, reason) VALUES (6, @x, @soon, 'x'); END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('15 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('15 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 END
 
 DECLARE @ao INT, @ac INT, @ap INT;
 SELECT TOP 1 @ao = a.officer_id, @ac = a.case_id
 FROM case_assignments a
-WHERE a.end_date IS NULL AND dbo.fn_is_supervisor(a.officer_id) = 0
+WHERE a.end_date IS NULL AND dbo.fn_is_sho_or_above(a.officer_id) = 0
   AND EXISTS (SELECT 1 FROM case_participants p WHERE p.case_id = a.case_id)
 ORDER BY a.assignment_id;
 SELECT TOP 1 @ap = participant_id FROM case_participants WHERE case_id = @ac ORDER BY participant_id;
 IF @ao IS NULL
-  INSERT @r (test, result, detail) VALUES ('16 An assigned officer can issue a summons', 'SKIP', 'no assigned non-supervisor officer in the seed');
+  INSERT @r (test, result, detail) VALUES ('16 An assigned officer can issue a summons', 'SKIP', 'no assigned IO in the seed');
 ELSE
 BEGIN
   SET @s = NULL;

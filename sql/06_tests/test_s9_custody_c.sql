@@ -5,7 +5,7 @@
 --
 -- Needs: a database built from build_all.sql (all seeds and all logic files).
 -- Seed facts used: evidence 7 (case 4) is In Custody and held by officer 6; evidence 5 (case 3) is Sent to Court;
---   officer 8 is Retired; officer 4 is On Leave; officer 2 is Primary on case 1; officer 5 is a supervisor
+--   officer 8 is Retired; officer 4 is On Leave; officer 2 is Primary on case 1; officer 5 is SP Operations
 --   who is not on case 1; participant 1 is the complainant of case 1.
 --
 -- EXPECTED: every row of the result grid shows PASS and the last grid says "0 FAIL".
@@ -99,20 +99,20 @@ BEGIN CATCH
 END CATCH;
 
 BEGIN TRY
-  EXEC dbo.sp_transfer_evidence 7, 6, 7, 2, 'S9: authorized by a non-supervisor', @tid OUTPUT;
-  INSERT #r (test_name, expected, actual) VALUES ('B7 procedure: authorized_by is not a supervisor', 'error 50317', 'accepted');
+  EXEC dbo.sp_transfer_evidence 7, 6, 7, 2, 'S9: authorized by an IO without SHO/SP authority', @tid OUTPUT;
+  INSERT #r (test_name, expected, actual) VALUES ('B7 procedure: authorized_by is not SHO/SP', 'error 50317', 'accepted');
 END TRY
 BEGIN CATCH
-  INSERT #r (test_name, expected, actual) VALUES ('B7 procedure: authorized_by is not a supervisor', 'error 50317', CONCAT('error ', ERROR_NUMBER()));
+  INSERT #r (test_name, expected, actual) VALUES ('B7 procedure: authorized_by is not SHO/SP', 'error 50317', CONCAT('error ', ERROR_NUMBER()));
 END CATCH;
 
 BEGIN TRY
   INSERT INTO evidence_transfers (evidence_id, from_officer_id, to_officer_id, authorized_by, reason)
-  VALUES (7, 6, 7, 2, 'S9: direct insert authorized by a non-supervisor');
-  INSERT #r (test_name, expected, actual) VALUES ('B8 trigger: direct INSERT authorized by a non-supervisor', 'error 50343', 'accepted');
+  VALUES (7, 6, 7, 2, 'S9: direct insert authorized by an IO without SHO/SP authority');
+  INSERT #r (test_name, expected, actual) VALUES ('B8 trigger: direct INSERT authorized by non-command officer', 'error 50343', 'accepted');
 END TRY
 BEGIN CATCH
-  INSERT #r (test_name, expected, actual) VALUES ('B8 trigger: direct INSERT authorized by a non-supervisor', 'error 50343', CONCAT('error ', ERROR_NUMBER()));
+  INSERT #r (test_name, expected, actual) VALUES ('B8 trigger: direct INSERT authorized by non-command officer', 'error 50343', CONCAT('error ', ERROR_NUMBER()));
 END CATCH;
 
 BEGIN TRY

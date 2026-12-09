@@ -21,8 +21,10 @@ BEGIN
       THROW 50335, 'The case does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM courts WHERE court_id = @court_id)
       THROW 50330, 'The court does not exist.', 1;
-    IF dbo.fn_is_supervisor(@scheduled_by) = 0 AND dbo.fn_has_active_assignment(@scheduled_by, @case_id) = 0
-      THROW 50336, 'Only a supervisor or an officer assigned to the case can schedule a hearing.', 1;
+    DECLARE @case_st INT = dbo.fn_case_station_id(@case_id);
+    IF NOT (dbo.fn_officer_can(@scheduled_by, 'hearing.record') = 1 AND dbo.fn_has_active_assignment(@scheduled_by, @case_id) = 1)
+       AND dbo.fn_officer_can_in_station(@scheduled_by, 'case.status', @case_st) = 0
+      THROW 50336, 'Only an assigned IO (hearing.record) or in-scope SHO (case.status) can schedule a hearing.', 1;
 
     BEGIN TRANSACTION;
     INSERT INTO court_hearings (case_id, court_id, hearing_date, purpose, scheduled_by)
@@ -70,8 +72,10 @@ BEGIN
 
     IF @status IS NULL THROW 50341, 'The hearing does not exist.', 1;
     IF @status <> 'Scheduled' THROW 50342, 'This hearing already has an outcome.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50343, 'Only a supervisor or an officer assigned to the case can record a hearing outcome.', 1;
+    DECLARE @case_st INT = dbo.fn_case_station_id(@case_id);
+    IF NOT (dbo.fn_officer_can(@recorded_by, 'hearing.record') = 1 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 1)
+       AND dbo.fn_officer_can_in_station(@recorded_by, 'case.status', @case_st) = 0
+      THROW 50343, 'Only an assigned IO (hearing.record) or in-scope SHO (case.status) can record a hearing outcome.', 1;
     IF @outcome IN ('Held', 'Adjourned') AND @date > CAST(SYSDATETIME() AS DATE)
       THROW 50344, 'A hearing in the future cannot be held or adjourned yet.', 1;
     IF @outcome = 'Adjourned' AND @next_date <= @date

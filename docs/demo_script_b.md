@@ -12,7 +12,7 @@ One theft goes from the first report to closure and reopening, touching all six 
 6. Backup if a step fails live: run the matching test file from `sql/06_tests` (S1, S2, S3, S5, S6) and show its PASS grid.
 
 Two things to say before you start:
-- An incident is a report; a case is an investigation. The supervisor decides.
+- An incident is a report; a case is an investigation. The SHO / SP decides.
 - Nothing is deleted, and every change is audited.
 
 ## Part 1: the story
@@ -47,7 +47,7 @@ WHERE incident_1 IN (SELECT v FROM #d) AND incident_2 IN (SELECT v FROM #d);
 Expect: one row flagging the pair.
 Say: "The view only flags look-alikes: same category, same area or complainant, within 3 days. It never marks a duplicate by itself."
 
-### Step 3: the supervisor marks the second report a duplicate (S1)
+### Step 3: the SHO / SP marks the second report a duplicate (S1)
 ```sql
 DECLARE @x INT = (SELECT v FROM #d WHERE k='X'), @y INT = (SELECT v FROM #d WHERE k='Y');
 EXEC dbo.sp_mark_duplicate @y, @x, 1, 'Same complainant reported the same theft the next day';
@@ -57,7 +57,7 @@ SELECT COUNT(*) AS case_links_for_duplicate FROM case_incidents WHERE incident_i
 Expect: Y is status 4 (Duplicate) and points at X; X is status 2 (Under Review); no case link for Y.
 Say: "Original has no case yet: mark only, no new case. This is scenario S1."
 
-### Step 4: the supervisor opens a case for the original (tables: cases, case_incidents, investigation_updates)
+### Step 4: the SHO / SP opens a case for the original (tables: cases, case_incidents, investigation_updates)
 ```sql
 DECLARE @x INT = (SELECT v FROM #d WHERE k='X'), @c INT;
 EXEC dbo.sp_review_incident @x, 'Case Opened', 1, NULL, NULL, @c OUTPUT;
@@ -92,7 +92,7 @@ SELECT assignment_type, officer_id, start_date, end_date FROM case_assignments W
 SELECT status_id FROM cases WHERE case_id = @c;
 ```
 Expect: Primary officer 2 and Support officer 3, both active; the case is now status 2 (Open Assigned).
-Say: "Only a supervisor assigns, only an Active officer can be assigned, and the first Primary moves the case to Open Assigned."
+Say: "Only an SHO or senior command officer assigns, only an Active officer can be assigned, and the first Primary moves the case to Open Assigned."
 
 ### Step 7: start the investigation (table: investigation_updates)
 ```sql
@@ -112,7 +112,7 @@ SELECT case_id_1, case_id_2, relationship_type, relationship_status FROM case_re
 Expect: one row with case 8 first and the new case second, although I gave the new case first.
 Say: "The smaller id is always stored first. The two cases stay separate: a link is only a recorded connection."
 
-### Step 9: close the case (supervisor only)
+### Step 9: close the case (SHO / SP only)
 ```sql
 DECLARE @c INT = (SELECT v FROM #d WHERE k='C');
 EXEC dbo.sp_change_case_status @c, 'Closed', 1, 'No further leads', 'Unsolved';
@@ -120,9 +120,9 @@ SELECT status_id, closed_at, closure_outcome FROM cases WHERE case_id = @c;
 SELECT assignment_type, end_date FROM case_assignments WHERE case_id = @c;
 ```
 Expect: status 5, a closing time and the outcome Unsolved; the assignments now have an end date.
-Say: "Closing needs a supervisor, an outcome, at least one update and no open evidence. Active assignments end, nothing is deleted."
+Say: "Closing needs an SHO or senior command officer, an outcome, at least one update and no open evidence. Active assignments end, nothing is deleted."
 
-### Step 10: a duplicate arrives after closure (S3), and the supervisor reopens
+### Step 10: a duplicate arrives after closure (S3), and the SHO / SP reopens
 ```sql
 INSERT INTO incidents (category_id, location_id, station_id, incident_status_id, reported_by, complainant_id, occurred_at, reported_at)
 SELECT category_id, location_id, station_id, 1, reported_by, complainant_id, occurred_at, DATEADD(DAY, 3, reported_at) FROM incidents WHERE incident_id = 8;
@@ -137,7 +137,7 @@ EXEC dbo.sp_change_case_status @c, 'Reopened', 1, 'Duplicate report shows new in
 SELECT status_id FROM cases WHERE case_id = @c;
 ```
 Expect: the note contains "consider reopening" and the case is still status 5; after the reopen it is status 6.
-Say: "Closed case: attach and flag, never reopen automatically. The supervisor decides, with a reason. Scenario S3."
+Say: "Closed case: attach and flag, never reopen automatically. The SHO / SP decides, with a reason. Scenario S3."
 
 ### Step 11: the whole picture, then roll everything back
 ```sql
@@ -186,6 +186,6 @@ After a failing statement, run `IF @@TRANCOUNT > 0 ROLLBACK;` if SSMS shows a tr
 
 ## If they ask "what if..."
 - **...the same link is entered twice?** The unique constraint rejects it, and the procedure says "This relationship already has that status." (S6)
-- **...two supervisors assign at the same time?** The case row is locked (`UPDLOCK, HOLDLOCK`) and a unique index allows only one active Primary, so the second one waits and then sees the new state.
+- **...two SHOs / SDPOs assign at the same time?** The case row is locked (`UPDLOCK, HOLDLOCK`) and a unique index allows only one active Primary, so the second one waits and then sees the new state.
 - **...someone skips the procedure and updates the table directly?** The triggers and CHECK constraints still reject the illegal change.
 - **...an incident needs no case?** `sp_review_incident` with No Investigation Required keeps it with the reason, reviewer and time; it can be reviewed again later (S5).

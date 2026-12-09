@@ -48,11 +48,11 @@ GO
 -- sp_transfer_evidence: one handover in one transaction (custody rules 3 and 4).
 --   * the sender must be the current holder, so the chain is never broken
 --   * the receiver must be Active
---   * if the holder is not Active (for example on leave) a supervisor must authorize it
+--   * if the holder is not Active (for example on leave) an SHO or senior command officer must authorize it
 -- The evidence_transfers triggers re-check the rules and update current_holder_id.
 -- A's trigger trg_evidence_transfers_audit writes the audit row for the transfer itself;
 -- this procedure sets SESSION_CONTEXT so that row carries the right user, and it adds a
--- TRANSFER_AUTHORIZED audit row when a supervisor authorized the handover.
+-- TRANSFER_AUTHORIZED audit row when an SHO or senior command officer authorized the handover.
 CREATE OR ALTER PROCEDURE dbo.sp_transfer_evidence
   @evidence_id     INT,
   @from_officer_id INT,
@@ -90,11 +90,11 @@ BEGIN
       THROW 50315, 'The sender is not the current holder of this evidence.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @to_officer_id AND duty_status = 'Active')
       THROW 50316, 'The receiving officer must exist and be Active.', 1;
-    IF @authorized_by IS NOT NULL AND dbo.fn_is_supervisor(@authorized_by) = 0
-      THROW 50317, 'authorized_by must be an Active supervisor.', 1;
+    IF @authorized_by IS NOT NULL AND dbo.fn_is_sho_or_above(@authorized_by) = 0
+      THROW 50317, 'authorized_by must be an Active SHO, SDPO, or senior command officer.', 1;
     IF @authorized_by IS NULL
        AND EXISTS (SELECT 1 FROM officers WHERE officer_id = @holder AND duty_status <> 'Active')
-      THROW 50318, 'The holder is not Active (for example on leave): a supervisor must authorize this transfer.', 1;
+      THROW 50318, 'The holder is not Active (for example on leave): an SHO or senior command officer must authorize this transfer.', 1;
 
     DECLARE @acting_user INT = COALESCE(
       (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @authorized_by   AND is_active = 1),
@@ -168,7 +168,7 @@ GO
 
 -- sp_set_evidence_disposition: moves an item through its life (In Custody, In Lab, then a
 -- final Sent to Court, Returned or Destroyed). Needed so a case can be closed (U27, S10).
--- The current holder or a supervisor may change it; Destroyed needs a supervisor.
+-- The current holder or an SHO/command officer may change it; Destroyed needs an SHO/command officer.
 CREATE OR ALTER PROCEDURE dbo.sp_set_evidence_disposition
   @evidence_id INT,
   @new_status  VARCHAR(20),
@@ -197,10 +197,10 @@ BEGIN
       THROW 50334, 'A final disposition cannot be changed.', 1;
     IF @new_status = @old_status
       THROW 50335, 'The evidence already has this status.', 1;
-    IF @officer_id <> @holder AND dbo.fn_is_supervisor(@officer_id) = 0
-      THROW 50336, 'Only the current holder or a supervisor may change the disposition.', 1;
-    IF @new_status = 'Destroyed' AND dbo.fn_is_supervisor(@officer_id) = 0
-      THROW 50337, 'Only a supervisor may mark evidence as Destroyed.', 1;
+    IF @officer_id <> @holder AND dbo.fn_is_sho_or_above(@officer_id) = 0
+      THROW 50336, 'Only the current holder or an SHO/command officer may change the disposition.', 1;
+    IF @new_status = 'Destroyed' AND dbo.fn_is_sho_or_above(@officer_id) = 0
+      THROW 50337, 'Only an SHO or senior command officer may mark evidence as Destroyed.', 1;
 
     UPDATE evidence SET disposition_status = @new_status WHERE evidence_id = @evidence_id;
 
@@ -217,14 +217,14 @@ END;
 GO
 
 -- sp_move_held_evidence: moves every open evidence item (In Custody or In Lab) held by one officer
--- to another officer, with a supervisor's authorization. Used when an investigator goes on leave (S7).
+-- to another officer, with an SHO or senior command officer's authorization. Used when an investigator goes on leave (S7).
 -- It loops over the items with a cursor and calls sp_transfer_evidence for each, so every handover is
 -- validated, written to the chain and audited exactly like a single transfer. All or nothing.
 -- Error numbers 50361-50363 belong to Member C.
 CREATE OR ALTER PROCEDURE dbo.sp_move_held_evidence
   @from_officer_id INT,
   @to_officer_id   INT,
-  @authorized_by   INT,                    -- must be an Active supervisor
+  @authorized_by   INT,                    -- must be an Active SHO or senior command officer
   @reason          VARCHAR(255),
   @moved_count     INT OUTPUT              -- how many items were moved
 AS
@@ -236,8 +236,8 @@ BEGIN
   BEGIN TRY
     IF @from_officer_id = @to_officer_id
       THROW 50361, 'The two officers must be different.', 1;
-    IF @authorized_by IS NULL OR dbo.fn_is_supervisor(@authorized_by) = 0
-      THROW 50362, 'Only an Active supervisor can authorize moving held evidence.', 1;
+    IF @authorized_by IS NULL OR dbo.fn_is_sho_or_above(@authorized_by) = 0
+      THROW 50362, 'Only an Active SHO or senior command officer can authorize moving held evidence.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @to_officer_id AND duty_status = 'Active')
       THROW 50363, 'The receiving officer must exist and be Active.', 1;
 

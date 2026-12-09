@@ -1,48 +1,691 @@
-import { Card, Table, Pill, useData, Loading, fmtDate } from '../ui';
+import { useState } from 'react';
+import { api } from '../api';
+import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT } from '../ui';
+import { ReportIncidentModal } from './Incidents';
 
 const Bars = ({ items, label, value }) => {
-  const max = Math.max(1, ...items.map(i => i[value]));
+  const max = Math.max(1, ...items.map(i => i[value] || 0));
   return items.length ? items.map(i => (
-    <div className="bar-row" key={i[label]}><span>{i[label]}</span><span className="bar"><i style={{ width: (i[value] / max * 100) + '%' }} /></span><span>{i[value]}</span></div>
+    <div className="bar-row" key={i[label]}>
+      <span>{i[label]}</span>
+      <span className="bar"><i style={{ width: (i[value] / max * 100) + '%' }} /></span>
+      <span>{i[value]}</span>
+    </div>
   )) : <div className="empty">No data yet.</div>;
 };
 
-export default function Dashboard() {
+const opts = (list, v, l) => (list || []).map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
+
+export default function Dashboard({ user, perms, activePosition, positions }) {
   const s = useData('/dashboard');
-  if (!s.data) return <Loading state={s} />;
-  const d = s.data, k = d.kpis;
-  const tiles = [['FIRs registered', k.firs], ['Open cases', k.open_cases], ['Summons pending', k.summons_pending], ['In custody now', k.in_custody], ['Unassigned cases', k.unassigned]];
+  const lk = useData('/lookups');
+  const [modal, setModal] = useState(null);
+  const [msg, setMsg] = useState('');
+
+  if (!s.data || !lk.data) return <Loading state={s.error ? s : lk} />;
+  const d = s.data, k = d.kpis, L = lk.data;
+  const code = activePosition?.short_code || user.designation_code || '';
+  const has = c => Boolean(perms && perms.has(c));
+
+  const done = (ok, text) => {
+    setModal(null);
+    if (ok) { setMsg(text || 'Saved.'); s.reload(); }
+  };
+
+  const stationAreas = (L.areas || []).filter(a => a.station_id === user.station_id);
+  const stationSuspects = (L.suspects || []).filter(x => x.station_id === user.station_id);
+
+  const HeaderCard = ({ subtitle, actions }) => (
+    <Card>
+      <div className="case-head">
+        <div>
+          <b>{activePosition?.designation_name || user.designation_name || user.role_name}</b> · {user.rank_name} ({user.rank_code}) · {user.branch} Branch
+          <div className="muted small">{subtitle}</div>
+          {positions?.length > 1 && (
+            <div className="small" style={{ marginTop: 4, color: '#8A5A00' }}>
+              Dual posting active ({positions.map(x => x.designation_name).join(' + ')}). Use the Position switcher in the top bar to toggle workspaces.
+            </div>
+          )}
+        </div>
+        {actions && <div className="row-actions">{actions}</div>}
+      </div>
+    </Card>
+  );
+
+  // ---- 1. FRONT DESK OFFICER (Constable / HC) ----
+  if (code === 'FDO') {
+    const mine = d.myReportedIncidents || [];
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={`Front Desk (${user.station_name}): receive citizen complaints and track their review status. No case files or custody access.`}
+          actions={has('incident.report') && <button className="btn gold" style={{ padding: '12px 22px', fontSize: 16 }} onClick={() => setModal({ k: 'report' })}>+ Report Incident</button>}
+        />
+        <div className="grid g2">
+          <Card title={`My Reported Complaints (${mine.length})`} action={<a className="link small" href="#/incidents">Open Complaints list</a>}>
+            <Table rows={mine} empty="No complaints reported yet. Click '+ Report Incident' to log one." cols={[
+              { h: '#', f: r => <b>#{r.incident_id}</b> },
+              { h: 'Offence', k: 'category_name' },
+              { h: 'Area & Address', f: r => <span>{r.address}<div className="muted small">{r.area_name}</div></span> },
+              { h: 'Complainant', f: r => r.complainant || <span className="muted">Anonymous</span> },
+              { h: 'Reported', f: r => fmtDT(r.reported_at) },
+              { h: 'Live Status', f: r => <span><Pill>{r.status_name}</Pill>{r.fir_label && r.fir_label !== '/' ? <div className="small">FIR {r.fir_label}</div> : ''}</span> }
+            ]} />
+          </Card>
+          <Card title="Complainant Intake Checklist (Punjab Police Front Desk)">
+            <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
+              <li><b>Identity & CNIC:</b> Record complainant name and 13-digit CNIC (existing CNIC automatically links prior record). Anonymous complaints are permitted.</li>
+              <li><b>Exact Time & Place:</b> Confirm occurrence date/time (cannot be in the future) and nearest landmark within {user.station_name} jurisdiction.</li>
+              <li><b>Crime Type:</b> Select accurate offence category; never promise FIR registration — SHO authorizes FIRs under CrPC s.154.</li>
+              <li><b>Urgent Life / Safety Risk:</b> Immediately alert the shift Duty Officer or SHO if suspects are fleeing or injury requires MLC.</li>
+              <li><b>Receipt:</b> Give the citizen the incident number so they can track status.</li>
+            </ul>
+          </Card>
+        </div>
+        {modal?.k === 'report' && <ReportIncidentModal user={user} lookups={L} onClose={(ok, id) => done(ok, `Incident #${id} reported to ${user.station_name} front desk.`)} />}
+      </>
+    );
+  }
+
+  // ---- 2. STATION CLERK / MOHARRIR (Head Constable+) ----
+  if (code === 'MOHARRIR') {
+    const firs = d.firsAwaitingRegister || [];
+    const pendingFirs = firs.filter(x => !x.register_recorded_at);
+    const props = d.propertyRecords || [];
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={`Station Clerk / Moharrir (${user.station_name}): maintain the Daily Diary (Roznamcha s.155), FIR Register Book (post-SHO approval), and Register No. XIX Property Store.`}
+          actions={<>
+            {has('register.daily') && <button className="btn sm" onClick={() => setModal({ k: 'daily' })}>+ Daily Register (s.155)</button>}
+            {has('property.record') && <button className="btn sm gold" onClick={() => setModal({ k: 'property' })}>+ Record Property</button>}
+            {has('incident.report') && <button className="btn sm ghost" onClick={() => setModal({ k: 'report' })}>+ Report Incident</button>}
+          </>}
+        />
+        <div className="grid g3" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>FIRs awaiting register book</small><b>{pendingFirs.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Total station FIRs</small><b>{firs.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Property items recorded</small><b>{props.length}</b></div>
+        </div>
+        <Card title="FIR Register Book Queue (Approved by SHO — Awaiting Moharrir Entry)" action={<a className="link small" href="#/fir">Full FIR Register</a>}>
+          <Table rows={firs} empty="No station FIRs yet." cols={[
+            { h: 'FIR', f: r => <b>{r.fir_label}</b> },
+            { h: 'Offence', k: 'category_name' },
+            { h: 'Registered', f: r => fmtDT(r.registered_at) },
+            { h: 'Register Book No', f: r => r.register_book_no ? <Pill kind="green">{r.register_book_no}</Pill> : <Pill kind="amber">Pending Entry</Pill> },
+            { h: '', f: r => (!r.register_recorded_at && has('fir.record_register')) ? <button className="btn sm" onClick={() => setModal({ k: 'firBook', row: r })}>Enter in Book</button> : '' }
+          ]} />
+        </Card>
+        <Card title="Police & Case Property Register (Register No. XIX)">
+          <Table rows={props} empty="No property items recorded." cols={[
+            { h: 'Malkhana No', f: r => <b>{r.malkhana_no}</b> },
+            { h: 'Type', f: r => <Pill>{r.property_type}</Pill> },
+            { h: 'Description', k: 'item_description' },
+            { h: 'Qty', k: 'quantity' },
+            { h: 'Case', f: r => r.case_id ? `Case ${r.case_id}` : '-' },
+            { h: 'Status', f: r => <Pill kind="green">{r.status}</Pill> },
+            { h: 'Recorded', f: r => fmtDT(r.recorded_at) }
+          ]} />
+        </Card>
+        {modal?.k === 'firBook' && (
+          <FormModal title={`Enter FIR ${modal.row.fir_label} in Register Book`} sub="Records physical register book entry after SHO authorization." submit="Save Register Entry"
+            initial={{ register_book_no: `FIR-REG-${new Date().getFullYear()}-${String(modal.row.fir_id).padStart(3, '0')}` }}
+            fields={[{ name: 'register_book_no', label: 'FIR Register Book Entry No *', required: true }]}
+            onSubmit={v => api('/fir/' + modal.row.fir_id + '/register-entry', { method: 'POST', body: v })}
+            onClose={ok => done(ok, `FIR ${modal.row.fir_label} entered in Register Book.`)} />
+        )}
+        {modal?.k === 'daily' && (
+          <FormModal title="Record Daily Register / s.155 Entry (Roznamcha)" sub={`Non-cognizable report or daily station diary entry for ${user.station_name}.`} submit="Save Entry"
+            initial={{ occurred_at: new Date(Date.now() - 1800000).toISOString().slice(0, 16) }}
+            fields={[
+              { name: 'category_id', label: 'Category', type: 'select', required: true, options: opts(L.categories, 'category_id', 'category_name') },
+              { name: 'area_id', label: 'Area', type: 'select', required: true, options: opts(stationAreas.length ? stationAreas : L.areas, 'area_id', 'area_name') },
+              { name: 'address', label: 'Address / Location', required: true },
+              { name: 'occurred_at', label: 'Time Occurred', type: 'datetime', required: true },
+              { name: 'reason', label: 'Diary Summary / s.155 Magistrate Referral Note *', type: 'textarea', required: true }
+            ]}
+            onSubmit={v => api('/register', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Daily register (s.155) entry saved.')} />
+        )}
+        {modal?.k === 'property' && (
+          <FormModal title="Record Police / Case Property (Register No. XIX)" sub={`Station: ${user.station_name}`} submit="Record Property"
+            initial={{ quantity: 1, property_type: 'Case Property' }}
+            fields={[
+              { name: 'malkhana_no', label: 'Malkhana Register No *', required: true, placeholder: 'e.g. MK-GB-2026-010' },
+              { name: 'property_type', label: 'Property Type', type: 'select', required: true, options: ['Case Property', 'Police Store', 'Unclaimed', 'Stolen Recovered'].map(x => ({ value: x, label: x })) },
+              { name: 'item_description', label: 'Item Description *', type: 'textarea', required: true },
+              { name: 'quantity', label: 'Quantity', type: 'number', required: true },
+              { name: 'case_id', label: 'Linked Case ID (optional)', type: 'number' }
+            ]}
+            onSubmit={v => api('/property', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Property record added to Register No. XIX.')} />
+        )}
+        {modal?.k === 'report' && <ReportIncidentModal user={user} lookups={L} onClose={(ok, id) => done(ok, `Incident #${id} reported.`)} />}
+      </>
+    );
+  }
+
+  // ---- 3. DUTY OFFICER (Constable+ per shift; CANNOT register FIR) ----
+  if (code === 'DO') {
+    const todayInc = d.todayIncidents || [];
+    const hourCounts = Object.values(todayInc.reduce((acc, x) => {
+      const h = `${String(x.report_hour).padStart(2, '0')}:00`;
+      acc[h] = acc[h] || { hour: h, count: 0 };
+      acc[h].count += 1;
+      return acc;
+    }, {})).sort((a, b) => a.hour.localeCompare(b.hour));
+    const urgentList = todayInc.filter(x => x.is_urgent);
+
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={`Shift Duty Officer (${user.station_name}): monitor today's incidents by hour, flag urgent matters to the SHO, and maintain shift handover notes. Cannot register FIRs.`}
+          actions={<>
+            {has('incident.report') && <button className="btn gold sm" onClick={() => setModal({ k: 'report' })}>+ Report Incident</button>}
+            {has('shift.handover') && <button className="btn sm" onClick={() => setModal({ k: 'handover' })}>+ Shift Handover Note</button>}
+          </>}
+        />
+        <div className="grid g3" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Today's incidents</small><b>{todayInc.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Urgent flagged to SHO</small><b>{urgentList.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Recent handover notes</small><b>{(d.handoverNotes || []).length}</b></div>
+        </div>
+        <div className="grid g2">
+          <Card title="Today's Station Incidents">
+            <Table rows={todayInc} empty="No incidents reported today yet." cols={[
+              { h: '#', f: r => <span><b>#{r.incident_id}</b> {r.is_urgent ? <Pill kind="red">URGENT</Pill> : ''}</span> },
+              { h: 'Time', f: r => fmtDT(r.reported_at) },
+              { h: 'Offence', k: 'category_name' },
+              { h: 'Location', k: 'address' },
+              { h: 'Status', f: r => <Pill>{r.status_name}</Pill> },
+              { h: '', f: r => (!r.is_urgent && has('incident.forward_urgent')) ? <button className="btn sm gold" onClick={() => setModal({ k: 'urgent', row: r })}>Forward to SHO</button> : (r.urgent_note || '') }
+            ]} />
+          </Card>
+          <Card title="Today's Incidents by Hour">
+            <Bars items={hourCounts} label="hour" value="count" />
+          </Card>
+        </div>
+        <Card title="Shift Handover Notes">
+          <Table rows={d.handoverNotes || []} empty="No shift handover notes yet." cols={[
+            { h: 'Shift', f: r => <Pill>{r.shift_name}</Pill> },
+            { h: 'Date', f: r => fmtDate(r.handover_date) },
+            { h: 'Officer', k: 'officer_name' },
+            { h: 'Note', k: 'note' }
+          ]} />
+        </Card>
+        {modal?.k === 'report' && <ReportIncidentModal user={user} lookups={L} onClose={(ok, id) => done(ok, `Incident #${id} reported on shift.`)} />}
+        {modal?.k === 'urgent' && (
+          <FormModal title={`Forward Urgent to SHO — Incident #${modal.row.incident_id}`} sub={`${modal.row.category_name} at ${modal.row.address}`} submit="Flag Urgent"
+            fields={[{ name: 'note', label: 'Urgency Note for SHO *', type: 'textarea', required: true }]}
+            onSubmit={v => api('/incidents/' + modal.row.incident_id + '/urgent', { method: 'POST', body: v })}
+            onClose={ok => done(ok, `Incident #${modal.row.incident_id} flagged urgent to SHO.`)} />
+        )}
+        {modal?.k === 'handover' && (
+          <FormModal title="Record Shift Handover Note" sub={`Station: ${user.station_name}`} submit="Save Handover"
+            initial={{ shift_name: 'Morning' }}
+            fields={[
+              { name: 'shift_name', label: 'Shift', type: 'select', required: true, options: ['Morning', 'Evening', 'Night'].map(x => ({ value: x, label: x })) },
+              { name: 'note', label: 'Handover Brief (pending lock-up, urgent incidents, equipment) *', type: 'textarea', required: true }
+            ]}
+            onSubmit={v => api('/handovers', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Shift handover note recorded.')} />
+        )}
+      </>
+    );
+  }
+
+  // ---- 4. CUSTODY DUTY OFFICER (Head Constable+ — Lock-Up Board ONLY) ----
+  if (code === 'CDO') {
+    const board = d.custodyAlerts || [];
+    const expiring = board.filter(c => c.hours_left !== null && c.hours_left <= 6);
+    const over15 = board.filter(c => c.remand_days >= 12);
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={`Custody (Lock-Up) Duty Officer (${user.station_name}): manage lock-up entry, 24-hour Magistrate production (CrPC s.61), 15-day remand clocks (s.167), and release/judicial transfer. No case or FIR actions.`}
+          actions={has('custody.record_entry') && <button className="btn gold sm" onClick={() => setModal({ k: 'entry' })}>+ Record Lock-Up Entry</button>}
+        />
+        <div className="grid g3" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Suspects in lock-up</small><b>{board.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Deadlines &lt;= 6h / Overdue</small><b>{expiring.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Remands nearing 15d limit</small><b>{over15.length}</b></div>
+        </div>
+        <Card title="Station Lock-Up Board (24-Hour & 15-Day Clocks)">
+          <Table rows={board} empty="No suspects currently in station lock-up." cols={[
+            { h: 'Suspect', f: r => <b>{r.full_name}</b> },
+            { h: 'Case', f: r => `Case ${r.case_id}` },
+            { h: 'Arrested', f: r => fmtDT(r.arrested_at) },
+            { h: 'Hours Left (24h / Remand)', f: r => <Pill kind={r.hours_left < 0 ? 'red' : r.hours_left <= 6 ? 'amber' : 'green'}>{r.hours_left < 0 ? `OVERDUE ${Math.abs(r.hours_left)}h` : `${r.hours_left}h left`}</Pill> },
+            { h: 'Remand Used', f: r => `${r.remand_days} / 15 days` },
+            { h: 'Magistrate Production', f: r => r.produced_before_magistrate_at ? <span>{fmtDT(r.produced_before_magistrate_at)}<div className="muted small">{r.production_court}</div></span> : <Pill kind="amber">Not produced</Pill> },
+            { h: '', f: r => (
+              <div className="row-actions">
+                {has('custody.record_production') && <button className="btn sm gold" onClick={() => setModal({ k: 'prod', row: r })}>Record Production</button>}
+                {has('custody.record_exit') && <button className="btn sm ghost" onClick={() => setModal({ k: 'exit', row: r })}>Record Exit</button>}
+              </div>
+            ) }
+          ]} />
+        </Card>
+        {modal?.k === 'entry' && (
+          <FormModal title="Record Lock-Up Entry" sub={`Station: ${user.station_name}. Starts the 24-hour CrPC s.61 clock.`} submit="Record Entry"
+            fields={[
+              { name: 'participant_id', label: 'Suspect (Station Open Case)', type: 'select', required: true, options: opts(stationSuspects.length ? stationSuspects : L.suspects, 'participant_id', s2 => `${s2.full_name} (Case ${s2.case_id})`) },
+              { name: 'grounds', label: 'Grounds / Lock-Up Register Note *', type: 'textarea', required: true },
+              { name: 'arrested_at', label: 'Entry Time (leave blank for now)', type: 'datetime' }
+            ]}
+            onSubmit={v => api('/custody', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Lock-up entry recorded.')} />
+        )}
+        {modal?.k === 'prod' && (
+          <FormModal title={`Record Magistrate Production — ${modal.row.full_name}`} sub="Logs production before Area Magistrate under CrPC s.61." submit="Save Production"
+            fields={[
+              { name: 'court_id', label: 'Magistrate Court', type: 'select', required: true, options: opts(L.courts, 'court_id', 'court_name') },
+              { name: 'production_note', label: 'Escort / Production Note', type: 'textarea' }
+            ]}
+            onSubmit={v => api('/custody/' + modal.row.custody_id + '/production', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Magistrate production logged.')} />
+        )}
+        {modal?.k === 'exit' && (
+          <FormModal title={`Record Lock-Up Exit — ${modal.row.full_name}`} sub="Release on bail/bond or transfer to judicial custody." submit="Record Exit"
+            fields={[
+              { name: 'outcome', label: 'Exit Outcome', type: 'select', required: true, options: [{ value: 'Released', label: 'Released' }, { value: 'Sent to Judicial Custody', label: 'Sent to Judicial Custody (Jail)' }] },
+              { name: 'note', label: 'Exit Note / Order Reference', type: 'textarea' }
+            ]}
+            onSubmit={v => api('/custody/' + modal.row.custody_id + '/end', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Custody exit recorded.')} />
+        )}
+      </>
+    );
+  }
+
+  // ---- 5. BEAT OFFICER (Constable+ — Own Beat Area ONLY, cannot touch cases) ----
+  if (code === 'BEAT') {
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={`Beat Officer (${user.beat_area_name || 'Assigned Beat'}, ${user.station_name}): patrol your beat area, submit field notes, and monitor local crime hotspots. Cannot access or edit cases.`}
+          actions={<>
+            {has('beat.report') && <button className="btn gold sm" onClick={() => setModal({ k: 'beat' })}>+ Submit Field Note</button>}
+            <a className="btn sm" href="#/analytics">My Beat Hotspot Map</a>
+          </>}
+        />
+        <div className="grid g2">
+          <Card title={`Recent Incidents in ${user.beat_area_name || 'My Beat Area'}`}>
+            <Table rows={d.beatAreaIncidents || []} empty="No recent incidents in your beat area." cols={[
+              { h: '#', f: r => <b>#{r.incident_id}</b> },
+              { h: 'When', f: r => fmtDT(r.occurred_at) },
+              { h: 'Offence', k: 'category_name' },
+              { h: 'Address', k: 'address' },
+              { h: 'Status', f: r => <Pill>{r.status_name}</Pill> }
+            ]} />
+          </Card>
+          <Card title="My Beat Field Notes">
+            <Table rows={d.beatReports || []} empty="No field notes submitted yet." cols={[
+              { h: 'Date', f: r => fmtDate(r.report_date) },
+              { h: 'Risk', f: r => <Pill kind={r.risk_level === 'High' ? 'red' : r.risk_level === 'Medium' ? 'amber' : 'green'}>{r.risk_level}</Pill> },
+              { h: 'Patrol Summary', k: 'patrol_summary', cls: 'small' }
+            ]} />
+          </Card>
+        </div>
+        {modal?.k === 'beat' && (
+          <FormModal title="Submit Beat Patrol Field Note" sub={`Beat Area: ${user.beat_area_name || 'Assigned Area'} (${user.station_name})`} submit="Submit Field Note"
+            initial={{ risk_level: 'Medium', area_id: user.beat_area_id || stationAreas[0]?.area_id }}
+            fields={[
+              { name: 'risk_level', label: 'Observed Area Risk', type: 'select', required: true, options: ['Low', 'Medium', 'High'].map(x => ({ value: x, label: x })) },
+              { name: 'patrol_summary', label: 'Patrol Observations & Community Notes *', type: 'textarea', required: true }
+            ]}
+            onSubmit={v => api('/beat-reports', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Beat patrol field note submitted.')} />
+        )}
+      </>
+    );
+  }
+
+  // ---- 6. EVIDENCE CUSTODIAN (Member C's existing procedures only) ----
+  if (code === 'EC') {
+    const items = d.evidenceQueue || [];
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={`Evidence Custodian (${user.station_name}): manage Malkhana exhibits, chain-of-custody transfers, and final dispositions.`}
+          actions={<a className="btn sm" href="#/evidence">Open Full Evidence Register</a>}
+        />
+        <Card title={`Station Evidence Items (${items.length})`}>
+          <Table rows={items} empty="No evidence items at this station." cols={[
+            { h: '#', k: 'evidence_id' },
+            { h: 'Case', f: r => `Case ${r.case_id}` },
+            { h: 'Description', k: 'description' },
+            { h: 'Holder', k: 'holder' },
+            { h: 'Disposition', f: r => <Pill>{r.disposition_status}</Pill> },
+            { h: '', f: r => (['In Custody', 'In Lab'].includes(r.disposition_status)) ? <button className="btn sm" onClick={() => setModal({ k: 'disp', row: r })}>Update Disposition</button> : '' }
+          ]} />
+        </Card>
+        {modal?.k === 'disp' && (
+          <FormModal title={`Update Evidence #${modal.row.evidence_id} Disposition`} sub={modal.row.description} submit="Save Disposition"
+            fields={[{ name: 'new_status', label: 'New Disposition Status', type: 'select', required: true, options: ['In Lab', 'Sent to Court', 'Returned', 'Destroyed'].map(x => ({ value: x, label: x })) }]}
+            onSubmit={v => api('/evidence/' + modal.row.evidence_id + '/disposition', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Evidence disposition updated.')} />
+        )}
+      </>
+    );
+  }
+
+  // ---- 7. SHO (Station House Officer — Inspector / min SI) ----
+  if (code === 'SHO') {
+    const pendingRev = d.pendingReviewIncidents || [];
+    const unassigned = d.unassignedCaseList || [];
+    const toForward = (d.reportsQueue || []).filter(r => !r.forwarded_at && !r.checked_at);
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={`SHO Command (${user.station_name}): review incoming complaints, authorize s.154 FIRs, assign IOs, forward s.173 reports to SDPO, and monitor lock-up clocks.`}
+          actions={<>
+            <a className="btn gold sm" href="#/incidents">Review Complaints ({pendingRev.length})</a>
+            <a className="btn sm" href="#/analytics">Station Analytics & Hotspots</a>
+          </>}
+        />
+        <div className="grid g5" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Pending Review</small><b>{pendingRev.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Unassigned Cases</small><b>{k.unassigned}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Reports to Forward</small><b>{toForward.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody Now</small><b>{k.in_custody}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Station Flags</small><b>{k.active_flags}</b></div>
+        </div>
+        <div className="grid g2">
+          <Card title="Complaints Waiting for SHO Review (Oldest & Urgent First)" action={<a className="link small" href="#/incidents">Open all</a>}>
+            <Table rows={pendingRev.slice(0, 8)} empty="All complaints reviewed." cols={[
+              { h: '#', f: r => <span><b>#{r.incident_id}</b> {r.is_urgent ? <Pill kind="red">URGENT</Pill> : ''}</span> },
+              { h: 'Offence', k: 'category_name' },
+              { h: 'Address', k: 'address' },
+              { h: 'Reported', f: r => fmtDT(r.reported_at) },
+              { h: 'Note', f: r => r.urgent_note || r.complaint_summary || '-' }
+            ]} />
+          </Card>
+          <Card title="IO Caseload Bars">
+            <Bars items={d.workload || []} label="full_name" value="open_cases" />
+          </Card>
+        </div>
+        <div className="grid g2">
+          <Card title="Final Reports Waiting to be Forwarded to SDPO">
+            <Table rows={toForward} empty="No reports awaiting SHO forwarding." cols={[
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+              { h: 'Type', k: 'report_type' },
+              { h: 'Prepared By IO', k: 'prepared_by_name' },
+              { h: 'Prepared', f: r => fmtDate(r.prepared_at) },
+              { h: '', f: r => <button className="btn sm" onClick={() => setModal({ k: 'fwd', row: r })}>Forward to SDPO</button> }
+            ]} />
+          </Card>
+          <Card title="Unassigned Station Cases">
+            <Table rows={unassigned} empty="Every open case has an assigned IO." cols={[
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+              { h: 'FIR', k: 'fir_label' },
+              { h: 'Offence', k: 'category_name' },
+              { h: 'Priority', f: r => <Pill kind={r.priority === 'Critical' ? 'red' : r.priority === 'High' ? 'amber' : 'green'}>{r.priority}</Pill> }
+            ]} />
+          </Card>
+        </div>
+        <div className="grid g2">
+          <Card title="Custody Clocks (24h s.61 & 15d s.167)">
+            <Table rows={d.custodyAlerts || []} empty="No suspects currently in custody." cols={[
+              { h: 'Suspect', f: r => <b>{r.full_name}</b> },
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}>Case {r.case_id}</a> },
+              { h: 'Hours Left', f: r => <Pill kind={r.hours_left < 0 ? 'red' : r.hours_left <= 6 ? 'amber' : 'green'}>{r.hours_left}h</Pill> },
+              { h: 'Remand', f: r => `${r.remand_days}/15d` }
+            ]} />
+          </Card>
+          <Card title="Overdue & Upcoming Summons">
+            <Table rows={d.summonsDue || []} empty="No pending summons." cols={[
+              { h: 'Person', k: 'full_name' },
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}>Case {r.case_id}</a> },
+              { h: 'Appear By', f: r => <Pill kind={r.days_left < 0 ? 'red' : 'amber'}>{r.days_left < 0 ? 'Overdue' : fmtDate(r.appear_by)}</Pill> }
+            ]} />
+          </Card>
+        </div>
+        {modal?.k === 'fwd' && (
+          <Confirm title={`Forward Report #${modal.row.report_id} to SDPO`}
+            text={`Forward Case ${modal.row.case_id} (${modal.row.report_type}) prepared by ${modal.row.prepared_by_name} to the circle SDPO for review?`}
+            onYes={() => api('/final-reports/' + modal.row.report_id + '/forward', { method: 'POST', body: {} })}
+            onClose={ok => done(ok, 'Final report forwarded to SDPO.')} />
+        )}
+      </>
+    );
+  }
+
+  // ---- 8. INVESTIGATION OFFICER (ASI+ / SI+ serious / Inspector+ Murder — Assigned Cases ONLY) ----
+  if (code === 'IO') {
+    const myCases = d.myCases || [];
+    const needReport = myCases.filter(c => !c.final_report_state);
+    const needStmt = myCases.filter(c => c.statement_count === 0);
+    return (
+      <>
+        <HeaderCard
+          subtitle={`Investigation Officer (${user.station_name}): work exclusively on your assigned cases — diary updates, s.161 statements, evidence, summons, arrests, remands, and s.173 final reports.`}
+          actions={<a className="btn sm" href="#/cases">Open My Cases ({myCases.length})</a>}
+        />
+        <div className="grid g5" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>My Open Cases</small><b>{myCases.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>My Summons Due</small><b>{(d.summonsDue || []).length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Custody / Remands</small><b>{(d.custodyAlerts || []).length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Need s.161 Statement</small><b>{needStmt.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Reports to Prepare</small><b>{needReport.length}</b></div>
+        </div>
+        <Card title="My Assigned Cases (Priority & Next Deadline)">
+          <Table rows={myCases} empty="You have no active case assignments." cols={[
+            { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+            { h: 'FIR', k: 'fir_label' },
+            { h: 'Offence', k: 'category_name' },
+            { h: 'Priority', f: r => <Pill kind={r.priority === 'Critical' ? 'red' : r.priority === 'High' ? 'amber' : 'green'}>{r.priority}</Pill> },
+            { h: 'Status', f: r => <Pill>{r.status_name}</Pill> },
+            { h: 'To-Do (Stmt / Evid)', f: r => `${r.statement_count} stmt · ${r.evidence_count} evid` },
+            { h: 'Next Hearing', f: r => r.next_hearing_date ? fmtDate(r.next_hearing_date) : '-' },
+            { h: 'Final Report', f: r => r.final_report_state ? <Pill kind="green">{r.final_report_state}</Pill> : <Pill kind="amber">To Prepare</Pill> }
+          ]} />
+        </Card>
+        <div className="grid g2">
+          <Card title="My Summons Due">
+            <Table rows={d.summonsDue || []} empty="No summons waiting." cols={[
+              { h: 'Person', f: r => <span><b>{r.full_name}</b> ({r.role_in_case})</span> },
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}>Case {r.case_id}</a> },
+              { h: 'Appear By', f: r => <Pill kind={r.days_left < 0 ? 'red' : 'amber'}>{r.days_left < 0 ? 'Overdue' : fmtDate(r.appear_by)}</Pill> }
+            ]} />
+          </Card>
+          <Card title="Custody & Upcoming Hearings">
+            {(d.custodyAlerts || []).map(c => (
+              <p key={c.custody_id} style={{ margin: '0 0 8px' }}><b>{c.full_name}</b> <a className="link small" href={'#/case/' + c.case_id}>Case {c.case_id}</a> <Pill kind={c.hours_left < 0 ? 'red' : 'amber'}>{c.deadline_state}</Pill></p>
+            ))}
+            {(d.hearings || []).map(h => (
+              <p key={h.hearing_id} style={{ margin: '0 0 8px' }}><b>{fmtDate(h.hearing_date)}</b> {h.purpose} <a className="link small" href={'#/case/' + h.case_id}>Case {h.case_id}</a> ({h.court_name})</p>
+            ))}
+            {!(d.custodyAlerts || []).length && !(d.hearings || []).length && <div className="empty">No active custody or scheduled hearings.</div>}
+          </Card>
+        </div>
+      </>
+    );
+  }
+
+  // ---- 9. SDPO (DSP) & SP (SP Investigation / SP Operations) ----
+  if (['SDPO', 'SP_INV', 'SP_OPS'].includes(code)) {
+    const isSP = code === 'SP_INV' || code === 'SP_OPS';
+    const awaitingSDPO = (d.reportsQueue || []).filter(r => !r.checked_at);
+    const awaitingSP   = (d.reportsQueue || []).filter(r => r.checked_at && !r.approved_at);
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle={isSP
+            ? `SP Command (${user.district_name} District): district-wide oversight across all 10 stations, SP final report approvals, cross-station IO reassignment, and High/Critical JIT constitution.`
+            : `SDPO Circle Command (${user.sub_division_name}): oversee every station in your sub-division, perform second-level DSP review of forwarded s.173 reports, and rebalance IOs across stations.`}
+          actions={<>
+            <a className="btn gold sm" href="#/analytics">Analytics & Hotspot Map</a>
+            <a className="btn sm" href="#/cases">Browse Cases</a>
+          </>}
+        />
+        <div className="grid g5" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>FIRs Registered</small><b>{k.firs}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Open Cases</small><b>{k.open_cases}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>{isSP ? 'Awaiting SP Approval' : 'Awaiting SDPO Review'}</small><b>{isSP ? awaitingSP.length : awaitingSDPO.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>High / Critical Open</small><b>{(d.highPriorityCases || []).length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Flags</small><b>{k.active_flags}</b></div>
+        </div>
+        <Card title={isSP ? 'Final Reports Awaiting SP Approval / SDPO Review' : 'Final Reports Waiting for SDPO (DSP) Review'}>
+          <Table rows={isSP ? [...awaitingSP, ...awaitingSDPO] : awaitingSDPO} empty="No final reports pending action." cols={[
+            { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+            { h: 'Station', k: 'station_name' },
+            { h: 'Type', k: 'report_type' },
+            { h: 'Prepared (IO)', k: 'prepared_by_name' },
+            { h: 'Forwarded (SHO)', f: r => r.forwarded_by_name || <Pill kind="grey">Direct</Pill> },
+            { h: 'State', f: r => <Pill kind="amber">{r.report_state}</Pill> },
+            { h: '', f: r => (
+              <div className="row-actions">
+                {!r.checked_at && has('finalreport.review') && <button className="btn sm" onClick={() => setModal({ k: 'chk', row: r })}>Review (SDPO)</button>}
+                {r.checked_at && !r.approved_at && has('finalreport.approve') && <button className="btn sm gold" onClick={() => setModal({ k: 'app', row: r })}>Approve (SP)</button>}
+              </div>
+            ) }
+          ]} />
+        </Card>
+        <div className="grid g2">
+          <Card title="Station Comparison">
+            <Table rows={d.stationComparison || []} cols={[
+              { h: 'Station', f: r => <b>{r.station_name}</b> },
+              { h: 'SHO', k: 'sho_name' },
+              { h: 'Incidents', k: 'incidents' },
+              { h: 'Open', k: 'open_cases' },
+              { h: 'Closed', k: 'closed_cases' }
+            ]} />
+          </Card>
+          <Card title="Officer Workload Across Stations">
+            <Bars items={d.workload || []} label="full_name" value="open_cases" />
+          </Card>
+        </div>
+        <Card title="High & Critical Priority Cases">
+          <Table rows={d.highPriorityCases || []} empty="No open High/Critical cases." cols={[
+            { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+            { h: 'FIR', k: 'fir_label' },
+            { h: 'Station', k: 'station_name' },
+            { h: 'Offence', k: 'category_name' },
+            { h: 'Priority', f: r => <Pill kind={r.priority === 'Critical' ? 'red' : 'amber'}>{r.priority}</Pill> },
+            { h: 'Primary IO', f: r => r.primary_officer || <Pill kind="red">Unassigned</Pill> },
+            { h: 'Status', f: r => <Pill>{r.status_name}</Pill> }
+          ]} />
+        </Card>
+        {modal?.k === 'chk' && (
+          <Confirm title={`SDPO Review — Report #${modal.row.report_id}`}
+            text={`Confirm DSP-level review of Case ${modal.row.case_id} (${modal.row.report_type})?`}
+            onYes={() => api('/final-reports/' + modal.row.report_id + '/check', { method: 'POST', body: {} })}
+            onClose={ok => done(ok, 'Final report reviewed at SDPO level.')} />
+        )}
+        {modal?.k === 'app' && (
+          <Confirm title={`SP Final Approval — Report #${modal.row.report_id}`}
+            text={`Confirm SP district approval of Case ${modal.row.case_id} (${modal.row.report_type})?`}
+            onYes={() => api('/final-reports/' + modal.row.report_id + '/approve', { method: 'POST', body: {} })}
+            onClose={ok => done(ok, 'Final report approved at SP level.')} />
+        )}
+      </>
+    );
+  }
+
+  // ---- 10. DPO / CPO (Read-Only District Oversight) ----
+  if (code === 'CPO') {
+    const clearance = k.total_cases > 0 ? Math.round((k.closed_cases / k.total_cases) * 100) : 0;
+    return (
+      <>
+        <HeaderCard
+          subtitle={`DPO / CCPO (${user.district_name} District): read-only district-wide analytics, hotspot rankings, clearance rate, caseload oversight, and audit highlights.`}
+          actions={<>
+            <a className="btn gold sm" href="#/analytics">District Analytics & Hotspots</a>
+            <a className="btn sm ghost" href="#/audit">Audit Log</a>
+          </>}
+        />
+        <div className="grid g5" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>District FIRs</small><b>{k.firs}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Open Cases</small><b>{k.open_cases}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Clearance Rate</small><b>{clearance}%</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody</small><b>{k.in_custody}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>District Flags</small><b>{k.active_flags}</b></div>
+        </div>
+        <div className="grid g2">
+          <Card title="Station Performance & Clearance">
+            <Table rows={d.stationComparison || []} cols={[
+              { h: 'Station', f: r => <b>{r.station_name}</b> },
+              { h: 'Circle', k: 'sub_division_name' },
+              { h: 'SHO', k: 'sho_name' },
+              { h: 'Incidents', k: 'incidents' },
+              { h: 'Open', k: 'open_cases' },
+              { h: 'Closed', k: 'closed_cases' }
+            ]} />
+          </Card>
+          <Card title="Crime Categories Across District"><Bars items={d.byCategory || []} label="category_name" value="incident_count" /></Card>
+        </div>
+        <Card title="Audit Log Highlights (Read-Only)" action={<a className="link small" href="#/audit">View full audit log</a>}>
+          <Table rows={(d.auditRecent || []).slice(0, 10)} cols={[
+            { h: '#', k: 'log_id' }, { h: 'User', k: 'username' }, { h: 'Action', k: 'action' },
+            { h: 'Table', k: 'table_name' }, { h: 'Record', k: 'record_id' }, { h: 'When', f: r => fmtDT(r.logged_at) }
+          ]} />
+        </Card>
+      </>
+    );
+  }
+
+  // ---- 11. ADMINISTRATOR (System Administration ONLY — No Case Actions) ----
+  if (code === 'ADMIN') {
+    const a = d.adminSummary || {};
+    return (
+      <>
+        <HeaderCard
+          subtitle="System Administrator: manage user accounts, officers, ranks, stations, sub-divisions, and position postings (with full history). No operational case actions."
+          actions={<>
+            <a className="btn gold sm" href="#/admin">Open Admin Management</a>
+            <a className="btn sm" href="#/officers">Officer Directory</a>
+            <a className="btn sm ghost" href="#/audit">Audit Log</a>
+          </>}
+        />
+        <div className="grid g5" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Total Officers</small><b>{a.total_officers || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Officers</small><b>{a.active_officers || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Police Stations</small><b>{a.total_stations || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Sub-Divisions</small><b>{a.total_sub_divisions || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Postings</small><b>{a.active_postings || 0}</b></div>
+        </div>
+        <Card title="Recent System Audit Activity" action={<a className="link small" href="#/audit">Open Audit Log</a>}>
+          <Table rows={(d.auditRecent || []).slice(0, 15)} cols={[
+            { h: '#', k: 'log_id' }, { h: 'User', k: 'username' }, { h: 'Action', k: 'action' },
+            { h: 'Table', k: 'table_name' }, { h: 'Record', k: 'record_id' }, { h: 'When', f: r => fmtDT(r.logged_at) }
+          ]} />
+        </Card>
+      </>
+    );
+  }
+
+  // ---- 12. AUDITOR (Read-Only Everywhere + Audit Log) ----
   return (
     <>
+      <HeaderCard
+        subtitle={`Auditor (${user.district_name} District): read-only access across all stations, cases, FIRs, flags, and the immutable audit log.`}
+        actions={<>
+          <a className="btn sm" href="#/audit">Full Audit Log</a>
+          <a className="btn sm ghost" href="#/analytics">District Analytics</a>
+        </>}
+      />
       <div className="grid g5" style={{ marginBottom: 18 }}>
-        {tiles.map(([t, n]) => <div className="card kpi" key={t} style={{ marginBottom: 0 }}><small>{t}</small><b>{n}</b></div>)}
+        <div className="card kpi" style={{ marginBottom: 0 }}><small>FIRs Registered</small><b>{k.firs}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small>Open Cases</small><b>{k.open_cases}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small>Closed Cases</small><b>{k.closed_cases}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody</small><b>{k.in_custody}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small>System Flags</small><b>{k.active_flags}</b></div>
       </div>
-      <div className="grid g2">
-        <Card title="Recent FIRs">
-          <Table rows={d.recentFirs} cols={[
-            { h: 'FIR no', f: r => <b>{r.fir_label}</b> }, { h: 'Offence', k: 'category_name' }, { h: 'Sections', k: 'sections' },
-            { h: 'Registered', f: r => fmtDate(r.registered_at) },
-            { h: 'Case', f: r => r.case_id ? <a className="link" href={'#/case/' + r.case_id}>Case {r.case_id}</a> : '' },
-            { h: 'Status', f: r => <Pill>{r.case_status}</Pill> }]} />
-        </Card>
-        <Card title="Incidents by crime category"><Bars items={d.byCategory} label="category_name" value="incident_count" /></Card>
-      </div>
-      <div className="grid g3">
-        <Card title="Summons due">
-          <Table rows={d.summonsDue} empty="No summons waiting." cols={[
-            { h: 'Person', f: r => <span>{r.full_name} <span className="muted small">({r.role_in_case})</span></span> },
-            { h: 'Appear by', f: r => <Pill kind={r.days_left < 0 ? 'red' : 'amber'}>{r.days_left < 0 ? 'Overdue' : fmtDate(r.appear_by)}</Pill> },
-            { h: 'Called', f: r => r.times_called + '×' }]} />
-        </Card>
-        <Card title="Officer workload"><Bars items={d.workload} label="full_name" value="open_cases" /></Card>
-        <Card title="Custody and court">
-          {d.custodyAlerts.map(c => (
-            <p key={c.custody_id} style={{ margin: '0 0 8px' }}><b>{c.full_name}</b> <span className="muted small">case {c.case_id}</span> <Pill>{c.deadline_state}</Pill></p>))}
-          {d.hearings.map(h => (
-            <p key={h.hearing_id} style={{ margin: '0 0 8px' }}><b>{fmtDate(h.hearing_date)}</b> {h.purpose} <span className="muted small">case {h.case_id}, {h.court_name}</span></p>))}
-          {!d.custodyAlerts.length && !d.hearings.length && <div className="empty">Nothing due.</div>}
-        </Card>
-      </div>
+      <Card title="Immutable Audit Log (Latest 25)" action={<a className="link small" href="#/audit">View latest 300</a>}>
+        <Table rows={d.auditRecent || []} cols={[
+          { h: '#', k: 'log_id' }, { h: 'User', f: r => r.username || 'system' }, { h: 'Action', k: 'action' },
+          { h: 'Table', k: 'table_name' }, { h: 'Record', k: 'record_id' }, { h: 'When', f: r => fmtDT(r.logged_at) }
+        ]} />
+      </Card>
     </>
   );
 }

@@ -87,8 +87,8 @@ WHERE cs.status_name <> 'Closed'
       AND (ca.end_date IS NULL OR ca.end_date >= CAST(SYSDATETIME() AS DATE)));
 GO
 
--- v_similar_incident_candidates (U10): pairs of incidents a supervisor may want to compare.
--- It only SUGGESTS (flagged, never merged). Nothing is marked or changed (the supervisor decides).
+-- v_similar_incident_candidates (U10): pairs of incidents an SHO may want to compare.
+-- It only SUGGESTS (flagged, never merged). Nothing is marked or changed (the SHO decides).
 -- A pair shows up when both are the same crime category, happened within 3 days of each other, and either
 -- they are in the same AREA, or the same complainant reported both (U11: stations may differ).
 -- Pairs already decided (one is marked a duplicate of the other), pairs in the same case, and

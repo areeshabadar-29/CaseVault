@@ -17,14 +17,14 @@ INSERT INTO incidents (category_id, location_id, station_id, incident_status_id,
 SELECT category_id, location_id, station_id, 1, reported_by, complainant_id, occurred_at, reported_at FROM incidents WHERE incident_id = 9;
 SET @N = SCOPE_IDENTITY();
 
-EXEC dbo.sp_review_incident @N, 'No Investigation Required', 1, 'Minor matter, no evidence to follow up';
+EXEC dbo.sp_review_incident @N, 'No Investigation Required', 21, 'Minor matter, no evidence to follow up';
 
 INSERT @r VALUES ('Incident is No Investigation Required (status 5)',
   CAST((SELECT incident_status_id FROM incidents WHERE incident_id = @N) AS VARCHAR(20)),
   CASE WHEN (SELECT incident_status_id FROM incidents WHERE incident_id = @N) = 5 THEN 'PASS' ELSE 'FAIL' END);
 INSERT @r VALUES ('Reason, reviewer and time are kept',
   CAST((SELECT reviewed_by FROM incidents WHERE incident_id = @N) AS VARCHAR(20)),
-  CASE WHEN (SELECT reviewed_by FROM incidents WHERE incident_id = @N) = 1
+  CASE WHEN (SELECT reviewed_by FROM incidents WHERE incident_id = @N) = 21
         AND (SELECT reviewed_at FROM incidents WHERE incident_id = @N) IS NOT NULL
         AND (SELECT review_reason FROM incidents WHERE incident_id = @N) = 'Minor matter, no evidence to follow up' THEN 'PASS' ELSE 'FAIL' END);
 INSERT @r VALUES ('No case was created',
@@ -36,7 +36,7 @@ INSERT @r VALUES ('The incident is kept, not deleted',
   CASE WHEN EXISTS (SELECT 1 FROM incidents WHERE incident_id = @N) THEN 'PASS' ELSE 'FAIL' END);
 
 -- reviewed again later: a case can now be created
-EXEC dbo.sp_review_incident @N, 'Case Opened', 1, 'New information arrived', NULL, @c OUTPUT;
+EXEC dbo.sp_review_incident @N, 'Case Opened', 21, 'New information arrived', NULL, @c OUTPUT;
 INSERT @r VALUES ('Reviewed again: a case is created (Open Unassigned, status 1)',
   CAST((SELECT status_id FROM cases WHERE case_id = @c) AS VARCHAR(20)),
   CASE WHEN @c IS NOT NULL AND (SELECT status_id FROM cases WHERE case_id = @c) = 1 THEN 'PASS' ELSE 'FAIL' END);

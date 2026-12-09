@@ -1,0 +1,262 @@
+// check_roles.js - Phase 11 live API RBAC verification (Member B).
+// Logs in as EVERY Punjab Police demo account through the real Express API,
+// checks /api/me/permissions, verifies allowed calls return HTTP 200 and forbidden
+// calls return HTTP 403, then prints a PASS/FAIL summary table.
+// Usage: node check_roles.js  (start server first: node server.js)
+const BASE = process.env.API_BASE || 'http://localhost:3000/api';
+const PASS = 'Pass@1234';
+
+async function req(method, path, token, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const r = await fetch(BASE + path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  let data = null;
+  try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+}
+
+async function login(username) {
+  const r = await req('POST', '/login', null, { username, password: PASS });
+  if (r.status !== 200 || !r.data?.token) {
+    throw new Error(`Login failed for ${username}: HTTP ${r.status} ${JSON.stringify(r.data)}`);
+  }
+  return r.data;
+}
+
+const results = [];
+function record(account, roleLabel, check, expected, actual, ok, detail = '') {
+  results.push({ account, roleLabel, check, expected, actual, result: ok ? 'PASS' : 'FAIL', detail });
+}
+
+async function testAccount({ username, label, expectedPerms, allowGets = [], forbidGets = [], forbidPosts = [], expectPositions = 1 }) {
+  try {
+    const auth = await login(username);
+    const tok = auth.token;
+
+    // 1. /me/permissions check
+    const mp = await req('GET', '/me/permissions', tok);
+    const perms = new Set(mp.data?.permissions || []);
+    const posCount = (mp.data?.positions || []).length;
+    const missing = expectedPerms.filter(p => !perms.has(p));
+    record(
+      username, label, 'GET /me/permissions',
+      `200 + ${expectedPerms.length} perms, >=${expectPositions} pos`,
+      `${mp.status} (${perms.size} perms, ${posCount} pos)`,
+      mp.status === 200 && missing.length === 0 && posCount >= expectPositions,
+      missing.length ? `missing: ${missing.join(', ')}` : ''
+    );
+
+    // 2. Allowed GET endpoints -> 200
+    for (const path of allowGets) {
+      const r = await req('GET', path, tok);
+      record(username, label, `ALLOW GET ${path}`, '200', String(r.status), r.status === 200, r.status !== 200 ? (r.data?.error || '') : '');
+    }
+
+    // 3. Forbidden GET endpoints -> 403
+    for (const path of forbidGets) {
+      const r = await req('GET', path, tok);
+      record(username, label, `DENY  GET ${path}`, '403', String(r.status), r.status === 403, r.status !== 403 ? (r.data?.error || '') : '');
+    }
+
+    // 4. Forbidden POST endpoints -> 403
+    for (const [path, body] of forbidPosts) {
+      const r = await req('POST', path, tok, body || {});
+      record(username, label, `DENY  POST ${path}`, '403', String(r.status), r.status === 403, r.status !== 403 ? (r.data?.error || '') : '');
+    }
+  } catch (e) {
+    record(username, label, 'LOGIN / RUN', '200', 'ERR', false, e.message);
+  }
+}
+
+(async () => {
+  const accounts = [
+    {
+      username: 'fdo.gulberg', label: 'Front Desk (Constable)',
+      expectedPerms: ['incident.report', 'incident.view_own'],
+      allowGets: ['/dashboard', '/incidents'],
+      forbidGets: ['/cases', '/custody', '/fir', '/analytics', '/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }]
+      ]
+    },
+    {
+      username: 'clerk.gulberg', label: 'Dual: Front Desk + Moharrir (HC)',
+      expectPositions: 2,
+      expectedPerms: ['incident.report', 'incident.view_own', 'register.daily', 'fir.record_register', 'property.record', 'fir.view'],
+      allowGets: ['/dashboard', '/incidents', '/fir', '/register', '/property'],
+      forbidGets: ['/cases', '/custody', '/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }]
+      ]
+    },
+    {
+      username: 'do.gulberg', label: 'Duty Officer (HC)',
+      expectedPerms: ['incident.report', 'incident.forward_urgent', 'incident.view_today', 'shift.handover'],
+      allowGets: ['/dashboard', '/incidents', '/handovers'],
+      forbidGets: ['/cases', '/custody', '/fir', '/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Case Opened' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }]
+      ]
+    },
+    {
+      username: 'tariq.mahmood', label: 'SHO Gulberg (Inspector)',
+      expectedPerms: ['incident.review', 'fir.register', 'case.assign', 'case.close', 'finalreport.forward', 'custody.supervise', 'station.read'],
+      allowGets: ['/dashboard', '/incidents', '/cases', '/fir', '/custody', '/analytics', '/hotspots', '/officers'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/cases/1/diary', { update_note: 'SHO not IO' }],
+        ['/cases/1/final-reports', { report_type: 'Untraced', summary: 'x' }],
+        ['/final-reports/1/check', {}],
+        ['/final-reports/1/approve', {}],
+        ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 5 }]
+      ]
+    },
+    {
+      username: 'ayesha.khan', label: 'IO Gulberg (SI)',
+      expectedPerms: ['case.update_diary', 'statement.record', 'evidence.collect', 'summons.issue', 'suspect.identify', 'arrest.record', 'remand.apply', 'finalreport.prepare', 'hearing.record'],
+      allowGets: ['/dashboard', '/cases', '/cases/1', '/summons', '/custody', '/court'],
+      forbidGets: ['/incidents', '/analytics', '/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/final-reports/1/forward', {}],
+        ['/final-reports/1/check', {}]
+      ]
+    },
+    {
+      username: 'sana.malik', label: 'IO Model Town (Inspector)',
+      expectedPerms: ['case.update_diary', 'finalreport.prepare', 'statement.record'],
+      allowGets: ['/dashboard', '/cases', '/cases/4'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/9/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/4/assign', { officer_id: 7, assignment_type: 'Primary' }]
+      ]
+    },
+    {
+      username: 'custody.gulberg', label: 'Custody Duty Officer (HC)',
+      expectedPerms: ['custody.record_entry', 'custody.record_exit', 'custody.record_production', 'custody.view_board'],
+      allowGets: ['/dashboard', '/custody'],
+      forbidGets: ['/cases', '/incidents', '/fir', '/analytics', '/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/custody/2/remand', { days: 2 }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }]
+      ]
+    },
+    {
+      username: 'beat.gulberg', label: 'Beat Officer (Constable)',
+      expectedPerms: ['beat.report', 'hotspots.area', 'analytics.area'],
+      allowGets: ['/dashboard', '/beat-reports', '/hotspots', '/analytics'],
+      forbidGets: ['/cases', '/incidents', '/custody', '/fir', '/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
+        ['/cases/1/status', { new_status: 'On Hold', note: 'x' }]
+      ]
+    },
+    {
+      username: 'bilal.ahmed', label: 'Evidence Custodian (SI)',
+      expectedPerms: ['evidence.custody'],
+      allowGets: ['/dashboard', '/evidence'],
+      forbidGets: ['/cases', '/incidents', '/custody', '/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }]
+      ]
+    },
+    {
+      username: 'sdpo.cantt', label: 'SDPO Cantt Circle (DSP)',
+      expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'analytics.subdivision', 'hotspots.subdivision'],
+      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/final-reports/1/approve', {}],
+        ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 15 }]
+      ]
+    },
+    {
+      username: 'imran.sheikh', label: 'SP Investigation (SP)',
+      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'team.create', 'case.reassign', 'analytics.district', 'hotspots.district'],
+      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/final-reports', { report_type: 'Untraced', summary: 'x' }]
+      ]
+    },
+    {
+      username: 'sp.operations', label: 'SP Operations (SP)',
+      expectedPerms: ['district.read', 'finalreport.approve', 'team.create', 'analytics.district', 'hotspots.district'],
+      allowGets: ['/dashboard', '/cases', '/analytics', '/hotspots'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }]
+      ]
+    },
+    {
+      username: 'ccpo.lahore', label: 'DPO / CPO (DIG, Read-Only)',
+      expectedPerms: ['district.read', 'analytics.district', 'hotspots.district', 'workload.view', 'audit.view'],
+      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/audit'],
+      forbidGets: ['/admin/users'],
+      forbidPosts: [
+        ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }],
+        ['/final-reports/1/approve', {}]
+      ]
+    },
+    {
+      username: 'nadia.hussain', label: 'Administrator',
+      expectedPerms: ['admin.officers', 'admin.ranks', 'admin.designations', 'admin.stations', 'admin.subdivisions', 'admin.users', 'audit.view'],
+      allowGets: ['/dashboard', '/admin/users', '/officer-designations', '/officers', '/audit'],
+      forbidGets: ['/cases', '/incidents', '/custody'],
+      forbidPosts: [
+        ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }]
+      ]
+    },
+    {
+      username: 'zainab.iqbal', label: 'Auditor (Read-Only)',
+      expectedPerms: ['district.read', 'audit.view', 'fir.view', 'analytics.district', 'hotspots.district'],
+      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/audit'],
+      forbidGets: ['/admin/users'],
+      forbidPosts: [
+        ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }]
+      ]
+    }
+  ];
+
+  for (const acc of accounts) {
+    await testAccount(acc);
+  }
+
+  // Print clean PASS/FAIL table
+  const pad = (s, n) => String(s).slice(0, n).padEnd(n, ' ');
+  console.log('\n' + pad('ACCOUNT', 16) + pad('POSITION', 32) + pad('CHECK', 38) + pad('EXP', 8) + pad('ACT', 8) + 'RESULT');
+  console.log('-'.repeat(110));
+  for (const r of results) {
+    const expShort = r.expected.length > 7 ? 'OK' : r.expected;
+    const actShort = r.actual.length > 7 ? (r.result === 'PASS' ? 'OK' : r.actual.slice(0, 7)) : r.actual;
+    console.log(pad(r.account, 16) + pad(r.roleLabel, 32) + pad(r.check, 38) + pad(expShort, 8) + pad(actShort, 8) + r.result + (r.detail ? '  (' + r.detail + ')' : ''));
+  }
+
+  const passed = results.filter(r => r.result === 'PASS').length;
+  const failed = results.filter(r => r.result === 'FAIL').length;
+  console.log('-'.repeat(110));
+  console.log(`SUMMARY: ${passed} PASS, ${failed} FAIL of ${results.length} total role checks across ${accounts.length} demo accounts.\n`);
+  process.exit(failed > 0 ? 1 : 0);
+})();

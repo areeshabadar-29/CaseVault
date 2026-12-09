@@ -3,7 +3,7 @@
 -- EXPECTED RESULT: every row shows PASS.
 -- Run in the casevault database.
 -- Seed facts: relationships (1,7) Same Suspect Confirmed; (1,2) Similar Method Suspected.
--- Supervisors = officers 1 and 5; officer 4 is On Leave.
+-- SPs = officers 1 and 5; officer 4 is On Leave.
 -- =====================================================================
 USE casevault;
 GO
@@ -22,7 +22,7 @@ BEGIN TRY EXEC dbo.sp_link_related_cases 3, 4, 'Same Suspect', 'Confirmed', 2, N
 INSERT @r VALUES ('Confirmed without approver rejected', @msg, CASE WHEN @msg LIKE 'Confirming or disproving%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_link_related_cases 3, 4, 'Same Suspect', 'Confirmed', 2, 3, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
-INSERT @r VALUES ('Confirmed by non-supervisor rejected', @msg, CASE WHEN @msg LIKE 'Confirming or disproving%' THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Confirmed by IO without SHO/SP authority rejected', @msg, CASE WHEN @msg LIKE 'Confirming or disproving%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_link_related_cases 3, 999, 'Same Suspect', 'Suspected', 2, NULL, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('Missing case rejected', @msg, CASE WHEN @msg LIKE 'One of the cases does not exist%' THEN 'PASS' ELSE 'FAIL' END);

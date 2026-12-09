@@ -32,8 +32,8 @@ The rules are in `docs/custody_rules.md`. In order:
 1. **Collect.** `sp_add_evidence` accepts evidence only from an Active officer with an active assignment on the case. The collector becomes the first holder (`evidence.current_holder_id`) and the item starts In Custody. The action is audited as EVIDENCE_ADDED.
 2. **Hand over.** `sp_transfer_evidence` works in one transaction. It locks the evidence row (`UPDLOCK, HOLDLOCK`) so two handovers of the same item cannot interleave. It then checks that the sender is the current holder, the receiver is Active, the reason is not blank and the item is not already finished. The insert fires the triggers described below, and the receiver becomes the new holder.
 3. **Unbroken chain.** Every transfer starts with the officer who received the previous one. `v_evidence_custody_chain` shows one row per handover with a step number. The recursive query Q3 walks a chain and stops early at a broken link, so `steps_found` smaller than `total_transfers` shows a break.
-4. **Holder on leave (S7).** A holder who is on leave cannot hand over, so a supervisor must authorize the transfer. The supervisor is stored in `evidence_transfers.authorized_by`. Without it the transfer is refused (error 50318). `sp_move_held_evidence` moves every item an officer holds to a cover officer in one transaction. It loops over the items with a cursor and calls `sp_transfer_evidence` for each one. If one item fails, none moves.
-5. **Dispositions.** In Custody and In Lab are open. Sent to Court, Returned and Destroyed are final. `sp_set_evidence_disposition` changes the status: the current holder or a supervisor may do it, only a supervisor may mark an item Destroyed, and a final disposition can never change. A finished item can no longer be transferred.
+4. **Holder on leave (S7).** A holder who is on leave cannot hand over, so an SHO or senior command officer must authorize the transfer. The SHO / SP is stored in `evidence_transfers.authorized_by`. Without it the transfer is refused (error 50318). `sp_move_held_evidence` moves every item an officer holds to a cover officer in one transaction. It loops over the items with a cursor and calls `sp_transfer_evidence` for each one. If one item fails, none moves.
+5. **Dispositions.** In Custody and In Lab are open. Sent to Court, Returned and Destroyed are final. `sp_set_evidence_disposition` changes the status: the current holder or an SHO or senior command officer may do it, only an SHO or senior command officer may mark an item Destroyed, and a final disposition can never change. A finished item can no longer be transferred.
 6. **Closing a case (S10).** `fn_case_has_open_evidence` is true while any item is open. B's `sp_change_case_status` refuses to close the case (error 50192) until every item has a final disposition. After that the close succeeds (U27).
 7. **Nothing is deleted or rewritten.** Evidence, transfers and statements cannot be deleted. Transfers and statements cannot be updated. `current_holder_id` can change only through a recorded transfer.
 
@@ -43,14 +43,14 @@ Every rule is checked twice. The procedure checks first and gives a clear messag
 | --- | --- | --- |
 | Sender is the current holder | 50315 | `trg_evidence_transfers_validate` 50341 |
 | Receiver is Active | 50316 | 50342 |
-| authorized_by is a supervisor | 50317 | 50343 |
-| Holder who is not Active needs a supervisor | 50318 | 50344 |
+| authorized_by is an SHO or senior command officer | 50317 | 50343 |
+| Holder who is not Active needs an SHO or senior command officer | 50318 | 50344 |
 | Finished evidence cannot move | 50314 | 50345 |
 | Holder changes only through a transfer | none | `trg_evidence_transfers_set_holder`, `trg_evidence_holder_guard` 50351 |
 | No delete | none | `trg_evidence_block_delete` 50346, transfers 50347, statements 50348 |
 | No update of transfers or statements | none | 50349 and 50350 |
 
-**Audit.** A's trigger writes EVIDENCE_TRANSFER for every transfer. The procedures add EVIDENCE_ADDED, STATEMENT_RECORDED, EVIDENCE_DISPOSITION and, when a supervisor signs, TRANSFER_AUTHORIZED.
+**Audit.** A's trigger writes EVIDENCE_TRANSFER for every transfer. The procedures add EVIDENCE_ADDED, STATEMENT_RECORDED, EVIDENCE_DISPOSITION and, when an SHO or senior command officer signs, TRANSFER_AUTHORIZED.
 
 **Report 3, evidence log and chain of custody.** `report_app/reports/evidence.js` reads `v_evidence_custody_chain`. Its filters are collected from and to (date range), case, collecting officer and disposition. Every filter value goes in as a SQL parameter, and Export CSV downloads the same rows (cells that start with = + - or @ are neutralised). On a fresh build it shows 19 rows: 18 transfers plus one item that was never transferred. Test: `test_report_c`.
 
@@ -72,7 +72,7 @@ Every rule is checked twice. The procedure checks first and gives a clear messag
 | U47 | A statement needs correcting | Never edited or deleted; a new statement is added | `trg_statements_block_delete`, `trg_statements_block_update`, `sp_record_statement` | test_s9_custody_c (C3, C5, E4) |
 | U48 | Suspect details for someone who is not a suspect | Rejected; at most one row per participation | primary key and foreign key `participant_id`, guard column and composite foreign key | test_people_c (U48, U48b, U48c) |
 | S9 | Transfer by someone who is not the holder; evidence deleted | Both rejected | `sp_transfer_evidence`, `trg_evidence_transfers_validate`, the delete-block triggers | test_s9_custody_c |
-| S7 (evidence part, with A's U32 and U36) | Holder goes on leave | Held items move with supervisor authorization; cover ends when the leave ends | `sp_move_held_evidence`, `sp_transfer_evidence`, `authorized_by` | test_s7_leave_evidence_c |
+| S7 (evidence part, with A's U32 and U36) | Holder goes on leave | Held items move with SHO / SP authorization; cover ends when the leave ends | `sp_move_held_evidence`, `sp_transfer_evidence`, `authorized_by` | test_s7_leave_evidence_c |
 | none | Holder changed by hand | Rejected | `trg_evidence_holder_guard` | test_holder_guard_c |
 
 ## 5. Design decisions to explain

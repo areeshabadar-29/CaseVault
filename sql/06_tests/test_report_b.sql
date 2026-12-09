@@ -21,13 +21,16 @@ BEGIN TRY EXEC dbo.sp_report_cases_by_status_period 'Decade'; SET @msg='no error
 INSERT @r VALUES ('Unknown period rejected', @msg, CASE WHEN @msg LIKE 'Period must be%' THEN 'PASS' ELSE 'FAIL' END);
 
 -- full range
+DECLARE @expected_statuses INT = (SELECT COUNT(*) FROM case_statuses);
+DECLARE @expected_cases    INT = (SELECT COUNT(*) FROM cases WHERE opened_at >= '2026-01-01' AND opened_at < '2027-01-01');
+DECLARE @expected_closed   INT = (SELECT COUNT(*) FROM cases WHERE status_id = 5 AND opened_at >= '2026-01-01' AND opened_at < '2027-01-01');
 INSERT @t EXEC dbo.sp_report_cases_by_status '2026-01-01', '2026-12-31';
-INSERT @r VALUES ('Full range: 6 status rows (zero counts included)', CAST((SELECT COUNT(*) FROM @t) AS VARCHAR(20)),
-  CASE WHEN (SELECT COUNT(*) FROM @t) = 6 THEN 'PASS' ELSE 'FAIL' END);
-INSERT @r VALUES ('Full range: counts add up to 8 cases', CAST((SELECT SUM(case_count) FROM @t) AS VARCHAR(20)),
-  CASE WHEN (SELECT SUM(case_count) FROM @t) = 8 THEN 'PASS' ELSE 'FAIL' END);
-INSERT @r VALUES ('Full range: exactly 1 Closed case', CAST((SELECT case_count FROM @t WHERE status_name = 'Closed') AS VARCHAR(20)),
-  CASE WHEN (SELECT case_count FROM @t WHERE status_name = 'Closed') = 1 THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Full range: all status rows returned (zero counts included)', CAST((SELECT COUNT(*) FROM @t) AS VARCHAR(20)),
+  CASE WHEN (SELECT COUNT(*) FROM @t) = @expected_statuses THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Full range: counts add up to total 2026 cases', CAST((SELECT SUM(case_count) FROM @t) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(case_count) FROM @t) = @expected_cases THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Full range: Closed count matches cases table', CAST((SELECT case_count FROM @t WHERE status_name = 'Closed') AS VARCHAR(20)),
+  CASE WHEN (SELECT case_count FROM @t WHERE status_name = 'Closed') = @expected_closed THEN 'PASS' ELSE 'FAIL' END);
 INSERT @r VALUES ('Full range: percentages add up to about 100', CAST((SELECT SUM(percent_of_total) FROM @t) AS VARCHAR(20)),
   CASE WHEN (SELECT SUM(percent_of_total) FROM @t) BETWEEN 99.5 AND 100.5 THEN 'PASS' ELSE 'FAIL' END);
 
@@ -49,8 +52,8 @@ BEGIN
   FETCH NEXT FROM st INTO @s;
 END
 CLOSE st; DEALLOCATE st;
-INSERT @r VALUES ('Station filter: all stations together = 8', CAST(@sum_stations AS VARCHAR(20)),
-  CASE WHEN @sum_stations = 8 THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Station filter: all stations together match total 2026 cases', CAST(@sum_stations AS VARCHAR(20)),
+  CASE WHEN @sum_stations = @expected_cases THEN 'PASS' ELSE 'FAIL' END);
 
 -- empty range
 DELETE FROM @t;
@@ -61,11 +64,11 @@ INSERT @r VALUES ('Empty range: all counts 0, no error', CAST((SELECT SUM(case_c
 -- wrappers
 DELETE FROM @t;
 INSERT @t EXEC dbo.sp_report_cases_by_status_period 'Annual', '2026-06-15';
-INSERT @r VALUES ('Annual 2026 = 8 cases', CAST((SELECT SUM(case_count) FROM @t) AS VARCHAR(20)),
-  CASE WHEN (SELECT SUM(case_count) FROM @t) = 8 THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Annual 2026 matches total 2026 cases', CAST((SELECT SUM(case_count) FROM @t) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(case_count) FROM @t) = @expected_cases THEN 'PASS' ELSE 'FAIL' END);
 
 DELETE FROM @t;
-INSERT @t EXEC dbo.sp_report_cases_by_status_period 'Day', '2026-01-01';
+INSERT @t EXEC dbo.sp_report_cases_by_status_period 'Day', '2020-01-01';
 INSERT @r VALUES ('Day with no cases = 0', CAST((SELECT SUM(case_count) FROM @t) AS VARCHAR(20)),
   CASE WHEN (SELECT SUM(case_count) FROM @t) = 0 THEN 'PASS' ELSE 'FAIL' END);
 

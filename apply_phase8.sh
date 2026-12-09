@@ -117,8 +117,8 @@ BEGIN
       THROW 50335, 'The case does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM courts WHERE court_id = @court_id)
       THROW 50330, 'The court does not exist.', 1;
-    IF dbo.fn_is_supervisor(@scheduled_by) = 0 AND dbo.fn_has_active_assignment(@scheduled_by, @case_id) = 0
-      THROW 50336, 'Only a supervisor or an officer assigned to the case can schedule a hearing.', 1;
+    IF dbo.fn_is_sho_or_above(@scheduled_by) = 0 AND dbo.fn_has_active_assignment(@scheduled_by, @case_id) = 0
+      THROW 50336, 'Only an SHO or senior command officer or an officer assigned to the case can schedule a hearing.', 1;
 
     BEGIN TRANSACTION;
     INSERT INTO court_hearings (case_id, court_id, hearing_date, purpose, scheduled_by)
@@ -166,8 +166,8 @@ BEGIN
 
     IF @status IS NULL THROW 50341, 'The hearing does not exist.', 1;
     IF @status <> 'Scheduled' THROW 50342, 'This hearing already has an outcome.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50343, 'Only a supervisor or an officer assigned to the case can record a hearing outcome.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
+      THROW 50343, 'Only an SHO or senior command officer or an officer assigned to the case can record a hearing outcome.', 1;
     IF @outcome IN ('Held', 'Adjourned') AND @date > CAST(SYSDATETIME() AS DATE)
       THROW 50344, 'A hearing in the future cannot be held or adjourned yet.', 1;
     IF @outcome = 'Adjourned' AND @next_date <= @date
@@ -237,8 +237,8 @@ BEGIN
 
     IF @status IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50265, 'This custody has already ended. Remand cannot be added.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50263, 'Only a supervisor or an officer assigned to the case can record a remand.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
+      THROW 50263, 'Only an SHO or senior command officer or an officer assigned to the case can record a remand.', 1;
 
     DECLARE @total INT, @last_until DATETIME2(0);
     SELECT @total = ISNULL(SUM(days_granted), 0), @last_until = MAX(remand_until)
@@ -281,8 +281,8 @@ BEGIN
       THROW 50314, 'The decision must be Accepted or Rejected.', 1;
     IF @court_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM courts WHERE court_id = @court_id)
       THROW 50330, 'The court does not exist.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0
-      THROW 50317, 'Only a supervisor can record the magistrate''s decision.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0
+      THROW 50317, 'Only an SHO or senior command officer can record the magistrate''s decision.', 1;
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
 
     BEGIN TRANSACTION;
@@ -453,7 +453,7 @@ INSERT @r (test, result, detail) VALUES ('17 A magistrate decision stores the co
 
 -- who may schedule
 DECLARE @x INT = (SELECT TOP 1 officer_id FROM officers
-                  WHERE dbo.fn_is_supervisor(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, 6) = 0
+                  WHERE dbo.fn_is_sho_or_above(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, 6) = 0
                   ORDER BY officer_id);
 IF @x IS NULL
   INSERT @r (test, result, detail) VALUES ('18 An outsider cannot schedule a hearing', 'SKIP', 'no such officer in the seed');
@@ -463,7 +463,7 @@ BEGIN
   BEGIN TRANSACTION;
   BEGIN TRY EXEC dbo.sp_schedule_hearing 6, 1, @soon, 'Trial', @x, @h OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('18 An officer who is not a supervisor and not assigned cannot schedule', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('18 An officer who is not an SHO or senior command officer and not assigned cannot schedule', CASE WHEN @msg LIKE '%SHO / SP or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 END
 
 SELECT n, test, result, detail FROM @r ORDER BY n;

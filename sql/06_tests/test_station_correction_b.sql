@@ -1,5 +1,5 @@
 -- =====================================================================
--- U11  The supervisor corrects the station during review          (owner: B)
+-- U11  The SHO / SP corrects the station during review          (owner: B)
 -- EXPECTED RESULT: sp_review_incident with the optional @station_id changes incidents.station_id,
 --   the new case takes that station (cases have no station column, the Original incident gives it),
 --   the change is audited as CORRECT_STATION, a station that does not exist is rejected (50148),
@@ -27,7 +27,7 @@ SET @new_station = (SELECT TOP 1 station_id FROM police_stations WHERE station_i
 SET @audits_before = (SELECT COUNT(*) FROM audit_logs WHERE action = 'CORRECT_STATION');
 
 -- 1. correct the station while opening the case
-EXEC dbo.sp_review_incident @A, 'Case Opened', 1, NULL, NULL, @c OUTPUT, @new_station;
+EXEC dbo.sp_review_incident @A, 'Case Opened', 21, NULL, NULL, @c OUTPUT, @new_station;
 INSERT @r VALUES ('Incident station is corrected', CAST((SELECT station_id FROM incidents WHERE incident_id = @A) AS VARCHAR(20)),
   CASE WHEN (SELECT station_id FROM incidents WHERE incident_id = @A) = @new_station THEN 'PASS' ELSE 'FAIL' END);
 INSERT @r VALUES ('The case takes the corrected station (via its Original incident)',
@@ -38,7 +38,7 @@ INSERT @r VALUES ('The correction is audited (CORRECT_STATION)',
   CASE WHEN (SELECT COUNT(*) FROM audit_logs WHERE action = 'CORRECT_STATION') = @audits_before + 1 THEN 'PASS' ELSE 'FAIL' END);
 
 -- 2. leaving @station_id out changes nothing
-EXEC dbo.sp_review_incident @B, 'Case Opened', 1, NULL, NULL, @c2 OUTPUT;
+EXEC dbo.sp_review_incident @B, 'Case Opened', 21, NULL, NULL, @c2 OUTPUT;
 INSERT @r VALUES ('Without @station_id the station is unchanged', CAST((SELECT station_id FROM incidents WHERE incident_id = @B) AS VARCHAR(20)),
   CASE WHEN (SELECT station_id FROM incidents WHERE incident_id = @B) = @old_station THEN 'PASS' ELSE 'FAIL' END);
 
@@ -48,7 +48,7 @@ INSERT INTO incidents (category_id, location_id, station_id, incident_status_id,
 SELECT category_id, location_id, station_id, 1, reported_by, complainant_id, occurred_at, reported_at FROM incidents WHERE incident_id = 9;
 SET @C3 = SCOPE_IDENTITY();
 BEGIN TRY
-  EXEC dbo.sp_review_incident @C3, 'No Investigation Required', 1, 'x', NULL, NULL, 9999;
+  EXEC dbo.sp_review_incident @C3, 'No Investigation Required', 21, 'x', NULL, NULL, 9999;
   SET @msg = 'no error';
 END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('A station that does not exist is rejected', @msg,

@@ -27,8 +27,8 @@ INSERT @r VALUES ('The system flags the pair as similar (only a suggestion)',
   CAST((SELECT COUNT(*) FROM v_similar_incident_candidates WHERE incident_1 = @O AND incident_2 = @D) AS VARCHAR(20)),
   CASE WHEN EXISTS (SELECT 1 FROM v_similar_incident_candidates WHERE incident_1 = @O AND incident_2 = @D) THEN 'PASS' ELSE 'FAIL' END);
 
--- the supervisor decides
-EXEC dbo.sp_mark_duplicate @D, @O, 1, 'Same complainant reported the same incident the next day';
+-- the SHO Model Town (Station 2, officer 21) decides
+EXEC dbo.sp_mark_duplicate @D, @O, 21, 'Same complainant reported the same incident the next day';
 
 INSERT @r VALUES ('Second incident is Duplicate (status 4)',
   CAST((SELECT incident_status_id FROM incidents WHERE incident_id = @D) AS VARCHAR(20)),
@@ -44,7 +44,7 @@ INSERT @r VALUES ('The duplicate has no case link',
   CASE WHEN NOT EXISTS (SELECT 1 FROM case_incidents WHERE incident_id = @D) THEN 'PASS' ELSE 'FAIL' END);
 INSERT @r VALUES ('Reviewer and reason recorded',
   CAST((SELECT reviewed_by FROM incidents WHERE incident_id = @D) AS VARCHAR(20)),
-  CASE WHEN (SELECT reviewed_by FROM incidents WHERE incident_id = @D) = 1
+  CASE WHEN (SELECT reviewed_by FROM incidents WHERE incident_id = @D) = 21
         AND (SELECT review_reason FROM incidents WHERE incident_id = @D) IS NOT NULL THEN 'PASS' ELSE 'FAIL' END);
 INSERT @r VALUES ('Original still needs a decision (Under Review, status 2)',
   CAST((SELECT incident_status_id FROM incidents WHERE incident_id = @O) AS VARCHAR(20)),

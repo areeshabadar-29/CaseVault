@@ -2,22 +2,44 @@ import { useEffect, useState } from 'react';
 import { api, getToken, setToken, setExpiredHandler } from './api';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import Analytics from './pages/Analytics';
+import Admin from './pages/Admin';
 import Firs from './pages/Firs';
 import Incidents from './pages/Incidents';
 import Cases from './pages/Cases';
 import CaseDetail from './pages/CaseDetail';
-import { Register, Summons, Custody, Court, Evidence, Officers, Audit } from './pages/Lists';
+import { Register, Summons, Custody, Court, Evidence, Officers, Audit, Bail, Flags } from './pages/Lists';
 import Reports from './pages/Reports';
 
 const Shield = () => (
-  <svg viewBox="0 0 34 38" aria-hidden="true"><path d="M17 1 32 6v11c0 10-6.5 17-15 20C8.5 34 2 27 2 17V6z" fill="#C8963E"/><path d="M17 8l8 3v6c0 5.5-3.4 9.4-8 11-4.6-1.6-8-5.500-8-11v-6z" fill="#112B4F"/></svg>
+  <svg viewBox="0 0 34 38" aria-hidden="true"><path d="M17 1 32 6v11c0 10-6.5 17-15 20C8.5 34 2 27 2 17V6z" fill="#C8963E"/><path d="M17 8l8 3v6c0 5.5-3.4 9.4-8 11-4.6-1.6-8-5.5-8-11v-6z" fill="#112B4F"/></svg>
 );
 
-const NAV = [
-  ['WORK', [['dashboard', 'Dashboard'], ['fir', 'FIR Register'], ['incidents', 'Incidents'], ['cases', 'Cases'], ['summons', 'Summons'], ['custody', 'Custody'], ['court', 'Court Calendar'], ['evidence', 'Evidence'], ['register', 'Daily Register']]],
-  ['ADMIN', [['officers', 'Officers & Ranks'], ['reports', 'Reports'], ['audit', 'Audit Log']]]
-];
-const TITLES = { dashboard: 'Station Dashboard', fir: 'FIR Register', incidents: 'Incidents', cases: 'Cases', summons: 'Summons', custody: 'Custody', court: 'Court Calendar', evidence: 'Evidence', register: 'Daily Register', officers: 'Officers & Ranks', reports: 'Reports', audit: 'Audit Log' };
+const TITLES = {
+  dashboard: 'Dashboard', analytics: 'Analytics & Lahore Hotspots', flags: 'System Flags',
+  fir: 'FIR Register (s.154)', incidents: 'Complaints & Incidents', cases: 'Cases',
+  summons: 'Summons', custody: 'Custody & Remand', bail: 'Bail Records',
+  court: 'Court Calendar', evidence: 'Evidence', register: 'Daily Register (s.155)',
+  officers: 'Officers, Ranks & Designations', reports: 'Reports', audit: 'Audit Log',
+  admin: 'Administration'
+};
+
+const POS_DASH_TITLES = {
+  FDO: 'Front Desk Officer Dashboard',
+  MOHARRIR: 'Station Clerk / Moharrir Workspace',
+  DO: 'Duty Officer Shift Dashboard',
+  SHO: 'SHO Station Dashboard',
+  IO: 'Investigation Officer Dashboard',
+  CDO: 'Custody Duty Officer Lock-Up Board',
+  BEAT: 'Beat Officer Area Dashboard',
+  EC: 'Evidence Custodian Dashboard',
+  SDPO: 'SDPO Sub-Division Dashboard',
+  SP_INV: 'SP Investigation District Dashboard',
+  SP_OPS: 'SP Operations District Dashboard',
+  CPO: 'DPO / CPO District Oversight',
+  ADMIN: 'Administrator Console',
+  AUDIT: 'Auditor Read-Only Dashboard'
+};
 
 const route = () => {
   const [page = 'dashboard', id] = (window.location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
@@ -26,65 +48,169 @@ const route = () => {
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [permInfo, setPermInfo] = useState({ permissions: [], positions: [] });
+  const [activePosId, setActivePosId] = useState(null);
   const [ready, setReady] = useState(false);
   const [r, setR] = useState(route());
 
+  const loadSession = async () => {
+    const [u, pi] = await Promise.all([api('/me'), api('/me/permissions')]);
+    setUser(u);
+    setPermInfo(pi || { permissions: [], positions: [] });
+    if (pi?.positions?.length) setActivePosId(pi.positions[0].officer_designation_id);
+  };
+
   useEffect(() => {
-    setExpiredHandler(() => setUser(null));
+    setExpiredHandler(() => { setUser(null); setPermInfo({ permissions: [], positions: [] }); setActivePosId(null); });
     const on = () => setR(route());
     window.addEventListener('hashchange', on);
-    if (getToken()) api('/me').then(setUser).catch(() => setToken(null)).finally(() => setReady(true));
+    if (getToken()) loadSession().catch(() => setToken(null)).finally(() => setReady(true));
     else setReady(true);
     return () => window.removeEventListener('hashchange', on);
   }, []);
 
   if (!ready) return null;
-  if (!user) return <Login onLogin={u => { setUser(u); window.location.hash = '#/dashboard'; }} />;
+  if (!user) {
+    return <Login onLogin={async u => {
+      setUser(u);
+      try {
+        const pi = await api('/me/permissions');
+        setPermInfo(pi || { permissions: [], positions: [] });
+        if (pi?.positions?.length) setActivePosId(pi.positions[0].officer_designation_id);
+      } catch {}
+      window.location.hash = '#/dashboard';
+    }} />;
+  }
 
-  const logout = () => { setToken(null); setUser(null); };
-  const writer = [2, 3].includes(user.role_id);
+  const logout = () => {
+    setToken(null); setUser(null);
+    setPermInfo({ permissions: [], positions: [] });
+    setActivePosId(null);
+  };
+
+  const perms = new Set(permInfo.permissions || []);
+  const has = c => perms.has(c);
+  const hasAny = (...cs) => cs.some(c => perms.has(c));
+  const positions = permInfo.positions || [];
+  const activePosition = positions.find(x => x.officer_designation_id === Number(activePosId)) || positions[0] || null;
+  const activeCode = activePosition?.short_code || user.designation_code || '';
+
+  // Permission-driven merged sidebar (shows ONLY pages the signed-in officer is authorized to use)
+  const opsItems = [
+    ['dashboard', 'Dashboard'],
+    ...(hasAny('analytics.area', 'analytics.station', 'analytics.subdivision', 'analytics.district', 'hotspots.area', 'hotspots.station', 'hotspots.subdivision', 'hotspots.district')
+      ? [['analytics', 'Analytics & Hotspots']] : []),
+    ...(hasAny('station.read', 'subdivision.read', 'district.read', 'custody.view_board')
+      ? [['flags', 'System Flags']] : []),
+    ...(hasAny('incident.report', 'incident.view_own', 'incident.view_today', 'incident.review', 'station.read', 'subdivision.read', 'district.read')
+      ? [['incidents', 'Complaints & Incidents']] : []),
+    ...(has('fir.view') ? [['fir', 'FIR Register (s.154)']] : []),
+    ...(hasAny('register.daily', 'fir.view', 'station.read', 'subdivision.read', 'district.read')
+      ? [['register', 'Daily Register (s.155)']] : []),
+    ...(hasAny('case.update_diary', 'station.read', 'subdivision.read', 'district.read')
+      ? [['cases', 'Cases']] : []),
+    ...(hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
+      ? [['summons', 'Summons']] : []),
+    ...(hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
+      ? [['custody', 'Custody & Remand']] : []),
+    ...(hasAny('bail.record', 'station.read', 'subdivision.read', 'district.read')
+      ? [['bail', 'Bail Records']] : []),
+    ...(hasAny('hearing.record', 'station.read', 'subdivision.read', 'district.read')
+      ? [['court', 'Court Calendar']] : []),
+    ...(hasAny('evidence.custody', 'evidence.collect', 'station.read', 'subdivision.read', 'district.read')
+      ? [['evidence', 'Evidence']] : [])
+  ];
+
+  const adminItems = [
+    ...(hasAny('workload.view', 'admin.officers', 'station.read', 'subdivision.read', 'district.read')
+      ? [['officers', 'Officers & Designations']] : []),
+    ...(hasAny('station.read', 'subdivision.read', 'district.read')
+      ? [['reports', 'Reports']] : []),
+    ...(has('audit.view') ? [['audit', 'Audit Log']] : []),
+    ...(hasAny('admin.users', 'admin.designations', 'admin.stations')
+      ? [['admin', 'Admin Management']] : [])
+  ];
+
+  const navGroups = [
+    ['OPERATIONS', opsItems],
+    ...(adminItems.length ? [['HIERARCHY & ADMIN', adminItems]] : [])
+  ];
+
+  const allowedPages = new Set([...opsItems, ...adminItems].map(x => x[0]));
   const initials = user.full_name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const p = r.page === 'case' ? 'cases' : r.page;
-  const title = r.page === 'case' ? 'Case ' + r.id : TITLES[p] || 'CaseVault';
+  const dashTitle = POS_DASH_TITLES[activeCode] || 'Dashboard';
+  const title = r.page === 'case' ? 'Case ' + r.id : (p === 'dashboard' ? dashTitle : TITLES[p] || 'CaseVault');
+  const isReadOnly = activeCode === 'AUDIT' || activeCode === 'CPO';
 
   let body;
-  if (r.page === 'case') body = <CaseDetail id={r.id} user={user} writer={writer} />;
-  else if (p === 'dashboard') body = <Dashboard user={user} />;
-  else if (p === 'fir') body = <Firs />;
-  else if (p === 'incidents') body = <Incidents writer={writer} />;
-  else if (p === 'cases') body = <Cases />;
-  else if (p === 'summons') body = <Summons />;
-  else if (p === 'custody') body = <Custody />;
-  else if (p === 'court') body = <Court />;
-  else if (p === 'evidence') body = <Evidence />;
-  else if (p === 'register') body = <Register />;
-  else if (p === 'officers') body = <Officers />;
-  else if (p === 'reports') body = <Reports />;
-  else if (p === 'audit') body = <Audit />;
-  else body = <div className="card">Page not found.</div>;
+  if (r.page === 'case' && allowedPages.has('cases')) body = <CaseDetail id={r.id} user={user} perms={perms} />;
+  else if (p === 'dashboard') body = <Dashboard user={user} perms={perms} activePosition={activePosition} positions={positions} />;
+  else if (p === 'analytics' && allowedPages.has('analytics')) body = <Analytics user={user} perms={perms} />;
+  else if (p === 'flags' && allowedPages.has('flags')) body = <Flags />;
+  else if (p === 'fir' && allowedPages.has('fir')) body = <Firs perms={perms} />;
+  else if (p === 'incidents' && allowedPages.has('incidents')) body = <Incidents user={user} perms={perms} />;
+  else if (p === 'cases' && allowedPages.has('cases')) body = <Cases user={user} perms={perms} />;
+  else if (p === 'summons' && allowedPages.has('summons')) body = <Summons />;
+  else if (p === 'custody' && allowedPages.has('custody')) body = <Custody />;
+  else if (p === 'bail' && allowedPages.has('bail')) body = <Bail />;
+  else if (p === 'court' && allowedPages.has('court')) body = <Court />;
+  else if (p === 'evidence' && allowedPages.has('evidence')) body = <Evidence />;
+  else if (p === 'register' && allowedPages.has('register')) body = <Register />;
+  else if (p === 'officers' && allowedPages.has('officers')) body = <Officers />;
+  else if (p === 'reports' && allowedPages.has('reports')) body = <Reports />;
+  else if (p === 'audit' && allowedPages.has('audit')) body = <Audit />;
+  else if (p === 'admin' && allowedPages.has('admin')) body = <Admin user={user} perms={perms} />;
+  else body = (
+    <div className="card">
+      <h3>Access Restricted</h3>
+      <p className="muted">Your current position ({activePosition?.designation_name || user.designation_name || user.role_name}) does not include permission for this section.</p>
+      <a className="btn sm" href="#/dashboard">Return to Dashboard</a>
+    </div>
+  );
 
   return (
     <div className="shell">
       <aside className="side">
         <div className="brand"><Shield />CaseVault</div>
         <nav className="nav">
-          {NAV.map(([label, items]) => (
+          {navGroups.map(([label, items]) => (
             <div key={label}>
               <div className="nav-label">{label}</div>
               {items.map(([k, t]) => <a key={k} href={'#/' + k} className={p === k ? 'on' : ''}>{t}</a>)}
             </div>))}
         </nav>
         <div className="side-foot">
-          {user.role_name}{writer ? '' : ' (read only)'}<br />
-          <button className="link" style={{ color: '#C9D5E8' }} onClick={logout}>Sign out</button>
+          <b>{positions.length > 1 ? positions.map(x => x.designation_name).join(' + ') : (activePosition?.designation_name || user.designation_name || user.role_name)}</b><br />
+          <span className="small" style={{ opacity: 0.85 }}>{user.visibility_scope} Scope{isReadOnly ? ' (Read-Only)' : ''}</span><br />
+          <button className="link" style={{ color: '#C9D5E8', marginTop: 6 }} onClick={logout}>Sign out</button>
         </div>
       </aside>
       <div className="main">
         <header className="top">
           <h1>{title}</h1>
-          <div className="who"><span className="pill p-amber">{user.role_name}</span>
-            <span>{user.rank_name} {user.full_name} · {user.station_name}</span>
-            <div className="avatar">{initials}</div></div>
+          <div className="who">
+            {positions.length > 1 ? (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                <span className="muted">Position:</span>
+                <select
+                  aria-label="Active position"
+                  style={{ width: 'auto', padding: '5px 10px', fontSize: 13, fontWeight: 600, borderColor: '#C8963E', background: '#FFFDF7' }}
+                  value={activePosition?.officer_designation_id || ''}
+                  onChange={e => setActivePosId(Number(e.target.value))}>
+                  {positions.map(pos => (
+                    <option key={pos.officer_designation_id} value={pos.officer_designation_id}>
+                      {pos.designation_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span className="pill p-amber">{activePosition?.designation_name || user.designation_name || user.role_name}</span>
+            )}
+            <span>{user.rank_code || user.rank_name} {user.full_name} · {user.station_name}{user.sub_division_name ? ' · ' + user.sub_division_name : ''}{user.district_name ? ' (' + user.district_name + ')' : ''}</span>
+            <div className="avatar">{initials}</div>
+          </div>
         </header>
         <div className="content">{body}</div>
       </div>

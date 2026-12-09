@@ -14,11 +14,11 @@ INSERT INTO incidents (incident_id, category_id, location_id, station_id, incide
  (2, 2, 2, 1, 3, 3,  3,  1, NULL, '2026-11-04T20:30:00', '2026-11-05T08:30:00', 'Robbery with force; case opened', '2026-11-05T09:30:00'),
  (3, 4, 6, 2, 3, 6,  7,  5, NULL, '2026-10-10T18:00:00', '2026-10-12T10:00:00', 'House burglary; case opened', '2026-10-12T11:00:00'),
  (4, 3, 5, 2, 3, 7,  9,  5, NULL, '2026-11-09T10:30:00', '2026-11-09T11:30:00', 'Assault with injury; case opened', '2026-11-09T11:45:00'),
- (5, 5, 10,3, 3, 9,  11, 1, NULL, '2026-10-09T15:00:00', '2026-10-10T14:00:00', 'Phone fraud with money lost; case opened (Anarkali has no supervisor, reviewed by Gulberg)', '2026-10-10T14:30:00'),
+ (5, 5, 10,3, 3, 9,  11, 1, NULL, '2026-10-09T15:00:00', '2026-10-10T14:00:00', 'Phone fraud with money lost; case opened (reviewed by SP Investigation)', '2026-10-10T14:30:00'),
  (6, 6, 9, 3, 3, 10, 14, 1, NULL, '2026-11-11T19:00:00', '2026-11-12T08:30:00', 'Motorcycle theft; case opened', '2026-11-12T09:00:00'),
  (7, 4, 4, 1, 3, 2,  16, 1, NULL, '2026-11-13T22:00:00', '2026-11-14T08:00:00', 'Shop burglary; case opened', '2026-11-14T09:00:00'),
  (8, 1, 7, 2, 3, 7,  17, 5, NULL, '2026-11-25T18:00:00', '2026-11-25T20:00:00', 'Genuine theft; case opened, waiting for an investigator', '2026-11-26T09:00:00'),
- -- original with no case yet: a supervisor is still reviewing it (the original of duplicate 10)
+ -- original with no case yet: the SHO is still reviewing it (the original of duplicate 10)
  (9, 1, 8, 2, 2, 6,  13, NULL, NULL, '2026-11-26T17:00:00', '2026-11-27T10:00:00', NULL, NULL);
 GO
 -- Duplicates are inserted after their originals exist.

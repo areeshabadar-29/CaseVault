@@ -4,15 +4,16 @@ AFTER INSERT, UPDATE
 AS
 BEGIN
   SET NOCOUNT ON;
-  -- 50250: a new custody record is made by a supervisor or an officer assigned to the case
+  -- 50250: a new custody record is made by an assigned IO (arrest.record), Custody Duty Officer (custody.record_entry), or SHO (custody.supervise)
   IF EXISTS (SELECT 1 FROM inserted i
              JOIN dbo.case_participants cp ON cp.participant_id = i.participant_id
              WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.custody_id = i.custody_id)
-               AND dbo.fn_is_supervisor(i.arrested_by) = 0
-               AND dbo.fn_has_active_assignment(i.arrested_by, cp.case_id) = 0)
+               AND NOT (dbo.fn_officer_can(i.arrested_by, 'arrest.record') = 1 AND dbo.fn_has_active_assignment(i.arrested_by, cp.case_id) = 1)
+               AND dbo.fn_officer_can_in_station(i.arrested_by, 'custody.record_entry', i.station_id) = 0
+               AND dbo.fn_officer_can_in_station(i.arrested_by, 'custody.supervise', i.station_id) = 0)
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 50250, 'Only a supervisor or an officer assigned to the case can record a custody.', 1;
+    THROW 50250, 'Only a station SHO, Custody Duty Officer, or an officer assigned to the case (arrest.record) can record a custody.', 1;
   END
   -- 50251: once custody has ended the record is final
   IF EXISTS (SELECT 1 FROM deleted d WHERE d.status <> 'In Custody')

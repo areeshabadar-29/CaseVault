@@ -76,16 +76,16 @@ BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
     THROW 50320, 'A final report cannot be changed once recorded. Only the check, the magistrate decision and superseding are allowed.', 1;
   END
-  -- 50321: a report is checked by an Active supervisor of rank Inspector or above
+  -- 50321: a report is checked by an Active SHO / SP of rank Inspector or above
   IF EXISTS (SELECT 1 FROM inserted i
              WHERE i.checked_by IS NOT NULL
-               AND (dbo.fn_is_supervisor(i.checked_by) = 0
+               AND (dbo.fn_is_sho_or_above(i.checked_by) = 0
                     OR NOT EXISTS (SELECT 1 FROM dbo.officers o JOIN dbo.ranks r ON r.rank_id = o.rank_id
                                    WHERE o.officer_id = i.checked_by
                                      AND r.rank_level >= (SELECT rank_level FROM dbo.ranks WHERE rank_id = 5))))
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 50321, 'A final report must be checked by a supervisor of rank Inspector or above.', 1;
+    THROW 50321, 'A final report must be checked by an SHO or senior command officer of rank Inspector or above.', 1;
   END
 END;
 GO
@@ -118,8 +118,8 @@ BEGIN
       THROW 50305, 'The case does not exist.', 1;
     IF @status NOT IN (3, 4, 6)
       THROW 50306, 'A final report can only be prepared while the case is Under Investigation, On Hold or Reopened.', 1;
-    IF dbo.fn_is_supervisor(@prepared_by) = 0 AND dbo.fn_has_active_assignment(@prepared_by, @case_id) = 0
-      THROW 50307, 'Only a supervisor or an officer assigned to the case can prepare a final report.', 1;
+    IF dbo.fn_is_sho_or_above(@prepared_by) = 0 AND dbo.fn_has_active_assignment(@prepared_by, @case_id) = 0
+      THROW 50307, 'Only an SHO or senior command officer or an officer assigned to the case can prepare a final report.', 1;
     IF EXISTS (SELECT 1 FROM final_reports
                WHERE case_id = @case_id AND is_current = 1 AND magistrate_decision <> 'Rejected')
       THROW 50308, 'This case already has a final report. Wait for its decision first.', 1;
@@ -163,11 +163,11 @@ BEGIN
     IF @checked_at IS NOT NULL THROW 50311, 'This final report has already been checked.', 1;
     IF @checked_by = @prep_by
       THROW 50313, 'The report must be checked by a different officer than the one who prepared it.', 1;
-    IF dbo.fn_is_supervisor(@checked_by) = 0
+    IF dbo.fn_is_sho_or_above(@checked_by) = 0
        OR NOT EXISTS (SELECT 1 FROM officers o JOIN ranks r ON r.rank_id = o.rank_id
                       WHERE o.officer_id = @checked_by AND o.duty_status = 'Active'
                         AND r.rank_level >= (SELECT rank_level FROM ranks WHERE rank_id = 5))
-      THROW 50312, 'A final report must be checked by an Active supervisor of rank Inspector or above.', 1;
+      THROW 50312, 'A final report must be checked by an Active SHO / SP of rank Inspector or above.', 1;
 
     DECLARE @now DATETIME2(0) = SYSDATETIME();
     UPDATE final_reports
@@ -203,8 +203,8 @@ BEGIN
   BEGIN TRY
     IF @decision IS NULL OR @decision NOT IN ('Accepted', 'Rejected')
       THROW 50314, 'The decision must be Accepted or Rejected.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0
-      THROW 50317, 'Only a supervisor can record the magistrate''s decision.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0
+      THROW 50317, 'Only an SHO or senior command officer can record the magistrate''s decision.', 1;
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
 
     BEGIN TRANSACTION;

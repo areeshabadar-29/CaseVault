@@ -9,7 +9,7 @@ GO
 -- ---------------------------------------------------------------------
 -- Q1 SELF-JOIN: pairs of incidents reported at the same location.
 -- Why: the same table (incidents) is joined to itself; i1.incident_id < i2.incident_id lists each pair once
---      and never pairs an incident with itself. Supervisors use this to spot repeat problem places.
+--      and never pairs an incident with itself. SHOs and SDPOs use this to spot repeat problem places.
 -- ---------------------------------------------------------------------
 SELECT i1.incident_id AS incident_1,
        i2.incident_id AS incident_2,

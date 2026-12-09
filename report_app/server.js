@@ -63,6 +63,7 @@ function csv(rows) {
 }
 
 const app = express();
+require('./api')(app, pool, connected);   // Phase 9: login and web API
 const path = require('path');
 // Serves the built React app (report_app/client/dist) when it exists
 app.use(express.static(path.join(__dirname, 'client', 'dist')));

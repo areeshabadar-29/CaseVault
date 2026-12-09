@@ -84,6 +84,7 @@
 :r sql/03_logic/views_custody_b.sql
 :r sql/03_logic/views_final_reports_b.sql
 :r sql/03_logic/views_courts_b.sql
+:r sql/03_logic/procedures_app_b.sql
 :r sql/03_logic/views_analytics_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql
 
@@ -91,3 +92,4 @@
 :r sql/04_queries/indexes_c.sql
 
 :r sql/05_security/users_a.sql
+:r sql/05_security/grants_app_b.sql

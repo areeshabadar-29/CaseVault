@@ -1,5 +1,5 @@
 -- =====================================================================
--- U11  The supervisor corrects the station during review          (owner: B)
+-- U11  The SHO / SP corrects the station during review          (owner: B)
 -- EXPECTED RESULT: sp_review_incident with the optional @station_id changes incidents.station_id,
 --   the new case takes that station (cases have no station column, the Original incident gives it),
 --   the change is audited as CORRECT_STATION, a station that does not exist is rejected (50148),

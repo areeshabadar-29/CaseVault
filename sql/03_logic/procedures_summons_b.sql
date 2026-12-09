@@ -23,8 +23,8 @@ BEGIN
       THROW 50236, 'The appear-by date cannot be before the issue date.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @issued_by)
       THROW 50237, 'The officer does not exist.', 1;
-    IF dbo.fn_is_supervisor(@issued_by) = 0 AND dbo.fn_has_active_assignment(@issued_by, @case_id) = 0
-      THROW 50230, 'Only a supervisor or an officer assigned to the case can issue a summons.', 1;
+    IF dbo.fn_is_sho_or_above(@issued_by) = 0 AND dbo.fn_has_active_assignment(@issued_by, @case_id) = 0
+      THROW 50230, 'Only an SHO, SDPO, SP, or an officer assigned to the case can issue a summons.', 1;
 
     BEGIN TRANSACTION;
     INSERT INTO summons (participant_id, issued_by, issued_on, appear_by, reason)
@@ -66,8 +66,8 @@ BEGIN
 
     IF @status IS NULL THROW 50239, 'The summons does not exist.', 1;
     IF @status <> 'Issued' THROW 50240, 'This summons already has an outcome.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50241, 'Only a supervisor or an officer assigned to the case can record the outcome.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
+      THROW 50241, 'Only an SHO, SDPO, SP, or an officer assigned to the case can record the outcome.', 1;
     IF @outcome = 'Appeared' AND @appeared_on IS NULL
       THROW 50242, 'A date of appearance is required when the person appeared.', 1;
 

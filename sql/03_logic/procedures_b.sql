@@ -1,26 +1,27 @@
 -- =====================================================================
--- procedures_b.sql  (Member B)
--- Needs from A: dbo.fn_is_supervisor, dbo.sp_write_audit
+-- procedures_b.sql  (Member B, extended in Phase 10 for Pakistani police authority)
+-- Needs from A: dbo.fn_is_sho_or_above, dbo.sp_write_audit
 -- =====================================================================
 
 -- sp_assign_officer: gives an officer a Primary, Support or Temporary Cover assignment on a case.
--- Argument order matches A's note: (case, officer, type, start, end, assigned_by) + optional leave_id.
 -- Rules handled:
---   U14  only a supervisor assigns (fn_is_supervisor)
+--   U14  only an SHO, SDPO, or senior command officer assigns (fn_is_sho_or_above)
 --   U24  only an Active officer can be assigned
+--   Phase 10 IO rank rules:
+--     * Constable (1) and Head Constable (2) cannot be Primary IO (must be ASI >= 3) [50355]
+--     * Serious categories (Murder, Kidnapping, Terrorism, Sexual Offence) require SI >= 4 [50356]
+--     * Murder (PPC 302) cannot have an SI as sole IO: needs Inspector >= 5 or approved JIT/team with Inspector+ [50357]
 --   U23  a new Primary replaces the old one: old assignment is ENDED (never deleted), all in one transaction
---   U29  two supervisors at once: the case row is locked, the second waits, then sees the first result
---   U35  cover from another station is allowed (no station check)
---   closed cases cannot get new assignments (reopen first with sp_change_case_status)
---   Open Unassigned -> Open Assigned automatically when a Primary is assigned (and an update row is written)
+--   U29  concurrent command actions: the case row is locked
+--   Open Unassigned (1) -> Open Assigned (2), and FIR Registered (9) -> Investigation Assigned (10)
 CREATE OR ALTER PROCEDURE dbo.sp_assign_officer
   @case_id         INT,
   @officer_id      INT,
   @assignment_type VARCHAR(20),
-  @start_date      DATE = NULL,          -- default: today
-  @end_date        DATE = NULL,          -- NULL = until further notice
-  @assigned_by     INT,                  -- must be a supervisor
-  @leave_id        INT  = NULL           -- Temporary Cover only; looked up automatically if left NULL
+  @start_date      DATE = NULL,
+  @end_date        DATE = NULL,
+  @assigned_by     INT,
+  @leave_id        INT  = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -30,27 +31,27 @@ BEGIN
     DECLARE @today DATE = CAST(SYSDATETIME() AS DATE);
     SET @start_date = ISNULL(@start_date, @today);
 
-    -- ---- checks that need no locking ----
     IF @assignment_type IS NULL OR @assignment_type NOT IN ('Primary', 'Support', 'Temporary Cover')
       THROW 50100, 'Assignment type must be Primary, Support or Temporary Cover.', 1;
     IF @end_date IS NOT NULL AND @end_date < @start_date
       THROW 50101, 'End date cannot be before the start date.', 1;
-    IF dbo.fn_is_supervisor(@assigned_by) = 0
-      THROW 50102, 'Only a supervisor can assign officers to a case.', 1;
+    IF dbo.fn_is_sho_or_above(@assigned_by) = 0
+      THROW 50102, 'Only an SHO, SDPO, or senior command officer can assign officers to a case.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @officer_id)
       THROW 50103, 'Officer does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @officer_id AND duty_status = 'Active')
       THROW 50104, 'Only an Active officer can be assigned (this officer is on leave, suspended or inactive).', 1;
-    -- Phase 6: a Primary investigator must be a Sub-Inspector or above (rank id 4)
-    IF @assignment_type = 'Primary' AND NOT EXISTS (
-         SELECT 1 FROM officers o JOIN ranks r ON r.rank_id = o.rank_id
-         WHERE o.officer_id = @officer_id
-           AND r.rank_level >= (SELECT rank_level FROM ranks WHERE rank_id = 4))
-      THROW 50300, 'A Primary investigator must be a Sub-Inspector or above.', 1;
+
+    DECLARE @off_rank TINYINT = (
+      SELECT r.rank_level FROM officers o JOIN ranks r ON r.rank_id = o.rank_id WHERE o.officer_id = @officer_id);
+
+    -- Primary IO must be ASI (level 3) or above for any case
+    IF @assignment_type = 'Primary' AND @off_rank < 3
+      THROW 50355, 'An Investigation Officer must be an ASI or above; Constables and Head Constables cannot be assigned as Primary IO.', 1;
 
     BEGIN TRANSACTION;
 
-    -- ---- lock the case row (U29) ----
+    -- lock the case row (U29)
     DECLARE @status_id INT;
     SELECT @status_id = status_id
     FROM cases WITH (UPDLOCK, HOLDLOCK)
@@ -61,12 +62,46 @@ BEGIN
     IF @status_id = 5
       THROW 50106, 'Case is Closed. Reopen it before assigning officers.', 1;
 
+    -- Category-based rank rules for Primary IO
+    IF @assignment_type = 'Primary'
+    BEGIN
+      DECLARE @cat_name VARCHAR(100), @is_serious BIT = 0, @has_murder_sec BIT = 0;
+      SELECT TOP 1 @cat_name = cc.category_name, @is_serious = cc.is_serious
+      FROM case_incidents ci
+      JOIN incidents i ON i.incident_id = ci.incident_id
+      JOIN crime_categories cc ON cc.category_id = i.category_id
+      WHERE ci.case_id = @case_id AND ci.link_type = 'Original';
+
+      IF EXISTS (
+        SELECT 1
+        FROM case_incidents ci
+        JOIN firs f ON f.incident_id = ci.incident_id
+        JOIN fir_sections fs ON fs.fir_id = f.fir_id
+        JOIN legal_sections ls ON ls.section_id = fs.section_id
+        WHERE ci.case_id = @case_id AND ls.law = 'PPC' AND ls.section_no = '302')
+        SET @has_murder_sec = 1;
+
+      -- Serious categories (Murder, Kidnapping, Terrorism, Sexual Offence) require SI (level 4) or above
+      IF (@is_serious = 1 OR @has_murder_sec = 1) AND @off_rank < 4
+        THROW 50356, 'Serious offences (Murder, Kidnapping, Terrorism, Sexual Offence) require a Primary IO of rank Sub-Inspector (SI) or above.', 1;
+
+      -- Murder cannot have an SI as sole IO: needs Inspector (level 5) or above, or an approved JIT/team with Inspector+
+      IF (@cat_name = 'Murder' OR @has_murder_sec = 1) AND @off_rank < 5
+         AND NOT EXISTS (
+           SELECT 1
+           FROM case_teams ct
+           JOIN officers tmo ON tmo.officer_id = ct.officer_id
+           JOIN ranks tmr ON tmr.rank_id = tmo.rank_id
+           WHERE ct.case_id = @case_id AND ct.is_current = 1 AND tmr.rank_level >= 5)
+        THROW 50357, 'A Sub-Inspector cannot be the sole Investigation Officer on a Murder case. Assign an Inspector or above, or constitute an approved JIT/Specialized Team.', 1;
+    END
+
     -- same officer twice on one case
     IF EXISTS (SELECT 1 FROM case_assignments
                WHERE case_id = @case_id AND officer_id = @officer_id AND end_date IS NULL)
       THROW 50107, 'This officer already has an active assignment on this case.', 1;
 
-    -- ---- leave link for Temporary Cover ----
+    -- leave link for Temporary Cover
     IF @assignment_type = 'Temporary Cover'
     BEGIN
       IF @leave_id IS NULL
@@ -87,7 +122,7 @@ BEGIN
     ELSE IF @leave_id IS NOT NULL
       THROW 50110, 'Only Temporary Cover can be linked to a leave.', 1;
 
-    -- ---- U23: a new Primary replaces the current one (end it, do not delete) ----
+    -- U23: a new Primary replaces the current one (end it, do not delete)
     IF @assignment_type = 'Primary'
     BEGIN
       UPDATE case_assignments
@@ -99,12 +134,13 @@ BEGIN
     VALUES (@case_id, @officer_id, @assigned_by, @leave_id, @assignment_type, @start_date, @end_date);
     DECLARE @assignment_id INT = SCOPE_IDENTITY();
 
-    -- ---- first Primary moves the case Open Unassigned (1) -> Open Assigned (2) ----
-    IF @assignment_type = 'Primary' AND @status_id = 1
+    -- first Primary moves Open Unassigned (1) -> Open Assigned (2), or FIR Registered (9) -> Investigation Assigned (10)
+    IF @assignment_type = 'Primary' AND @status_id IN (1, 9)
     BEGIN
-      UPDATE cases SET status_id = 2 WHERE case_id = @case_id;
+      DECLARE @target_status INT = CASE WHEN @status_id = 1 THEN 2 ELSE 10 END;
+      UPDATE cases SET status_id = @target_status WHERE case_id = @case_id;
       INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-      VALUES (@case_id, @assigned_by, 1, 2, 'Primary investigator assigned.');
+      VALUES (@case_id, @assigned_by, @status_id, @target_status, 'Primary Investigation Officer assigned by SHO.');
     END
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @assigned_by);
@@ -121,15 +157,6 @@ GO
 
 -- =====================================================================
 -- sp_mark_duplicate: marks an incident as a duplicate of an ORIGINAL incident.
--- Rules handled:
---   U4   original must not itself be a duplicate (no chains)
---   U15  an incident that already has its own case cannot become a duplicate
---   U14  only a supervisor decides
---   situation 1: original has no case yet  -> only the incident is marked, original moves to Under Review
---   situation 2: original has an open case -> duplicate is linked to that case ('Duplicate Report') + note
---   situation 3: original's case is Closed -> still linked, note tells the supervisor to consider reopening
---   U11  duplicates from another station are allowed
---   Nothing is deleted. Needs a reason.
 -- =====================================================================
 CREATE OR ALTER PROCEDURE dbo.sp_mark_duplicate
   @incident_id          INT,
@@ -142,8 +169,8 @@ BEGIN
   SET XACT_ABORT ON;
 
   BEGIN TRY
-    IF dbo.fn_is_supervisor(@reviewed_by) = 0
-      THROW 50120, 'Only a supervisor can mark an incident as a duplicate.', 1;
+    IF dbo.fn_is_sho_or_above(@reviewed_by) = 0
+      THROW 50120, 'Only an SHO, SDPO, or senior command officer can mark an incident as a duplicate.', 1;
     IF @reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0
       THROW 50121, 'A reason is required when marking a duplicate.', 1;
     IF @incident_id = @original_incident_id
@@ -171,7 +198,6 @@ BEGIN
     IF @orig_status = 6
       THROW 50129, 'The original report is Invalid, so nothing can be a duplicate of it.', 1;
 
-    -- the original's case (if any)
     DECLARE @case_id INT, @case_status INT;
     SELECT TOP 1 @case_id = ci.case_id
     FROM case_incidents ci WHERE ci.incident_id = @original_incident_id
@@ -187,7 +213,6 @@ BEGIN
 
     IF @case_id IS NULL
     BEGIN
-      -- situation 1: no case yet; make sure someone still decides on the original
       IF @orig_status = 1
         UPDATE incidents SET incident_status_id = 2 WHERE incident_id = @original_incident_id;
     END
@@ -201,7 +226,7 @@ BEGIN
       INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
       VALUES (@case_id, @reviewed_by, NULL, NULL,
         CASE WHEN @case_status = 5
-             THEN CONCAT('Duplicate report ', @incident_id, ' received after closure; supervisor should consider reopening. ', @reason)
+             THEN CONCAT('Duplicate report ', @incident_id, ' received after closure; SHO should consider reopening. ', @reason)
              ELSE CONCAT('Duplicate report ', @incident_id, ' linked to this case. ', @reason) END);
     END
 
@@ -218,17 +243,9 @@ END;
 GO
 
 -- =====================================================================
--- sp_review_incident: the supervisor's decision on an incident.
--- @outcome: 'Case Opened', 'Duplicate', 'No Investigation Required', 'Invalid'
--- Rules handled:
---   U14  supervisor only        U7   a "No Investigation Required" incident can be re-reviewed later
---   U5   a mistaken Duplicate can be reversed by reviewing it again (link removed, audited, note left on the case)
---   Invalid is final. An incident that already has a case cannot be reviewed again.
---   Reason is required for every outcome except Case Opened.
---   Case Opened: creates the case (Open Unassigned) at the incident's station and also links any
---                incidents already marked as duplicates of this one.
---   Duplicate:   needs @duplicate_of_incident_id and is handed to sp_mark_duplicate.
---   U11:         optional @station_id corrects the incident's station (audited CORRECT_STATION) before the decision is applied.
+-- sp_review_incident: the SHO's decision on an incident / complaint.
+-- @outcome: 'Case Opened', 'Duplicate', 'No Investigation Required', 'Non-Cognizable (s.155)', 'Invalid'
+-- Cognizable classification comes strictly from the legal sections, never from the complaint title.
 -- =====================================================================
 CREATE OR ALTER PROCEDURE dbo.sp_review_incident
   @incident_id              INT,
@@ -236,10 +253,10 @@ CREATE OR ALTER PROCEDURE dbo.sp_review_incident
   @reviewed_by              INT,
   @reason                   VARCHAR(500) = NULL,
   @duplicate_of_incident_id INT = NULL,
-  @case_id                  INT = NULL OUTPUT,     -- the new case when the outcome is Case Opened
-  @station_id               INT = NULL,            -- U11: optional, corrects the incident's station during review
-  @section_ids              VARCHAR(200) = NULL,   -- Phase 3: legal section ids for the FIR, e.g. '1,5' (Case Opened only)
-  @fir_narrative            VARCHAR(1000) = NULL   -- Phase 3: FIR text; a default sentence is used if empty
+  @case_id                  INT = NULL OUTPUT,
+  @station_id               INT = NULL,
+  @section_ids              VARCHAR(200) = NULL,
+  @fir_narrative            VARCHAR(1000) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -247,16 +264,16 @@ BEGIN
   SET @case_id = NULL;
 
   BEGIN TRY
-    IF dbo.fn_is_supervisor(@reviewed_by) = 0
-      THROW 50140, 'Only a supervisor can review an incident.', 1;
-    IF @outcome IS NULL OR @outcome NOT IN ('Case Opened', 'Duplicate', 'No Investigation Required', 'Invalid')
-      THROW 50141, 'Outcome must be Case Opened, Duplicate, No Investigation Required or Invalid.', 1;
+    IF dbo.fn_is_sho_or_above(@reviewed_by) = 0
+      THROW 50140, 'Only an SHO, SDPO, or senior command officer can review an incident and authorize FIR registration.', 1;
+    IF @outcome IS NULL OR @outcome NOT IN ('Case Opened', 'Duplicate', 'No Investigation Required', 'Non-Cognizable (s.155)', 'Invalid')
+      THROW 50141, 'Outcome must be Case Opened, Duplicate, No Investigation Required, Non-Cognizable (s.155) or Invalid.', 1;
     IF @outcome <> 'Case Opened' AND (@reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) = 0)
       THROW 50142, 'A reason is required for this outcome.', 1;
     IF @outcome = 'Duplicate' AND @duplicate_of_incident_id IS NULL
       THROW 50143, 'Say which incident this is a duplicate of.', 1;
 
-    -- Phase 3: check the FIR sections before anything is changed
+    -- Check legal sections before changing anything (classification from legal sections, never title)
     IF @section_ids IS NOT NULL
     BEGIN
       IF @outcome <> 'Case Opened'
@@ -269,7 +286,15 @@ BEGIN
       IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@section_ids, ',') s
                      JOIN legal_sections l ON l.section_id = TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)
                      WHERE l.is_cognizable = 1)
-        THROW 50222, 'Every section given is non-cognizable. Police cannot register an FIR for these without a magistrate''s order. Record it in the daily register instead.', 1;
+        THROW 50222, 'Every section given is non-cognizable. Police cannot register an FIR for these without a Magistrate''s order. Record it in the daily register (s.155) instead.', 1;
+    END
+    ELSE IF @outcome = 'Case Opened' AND EXISTS (SELECT 1 FROM dbo.incident_sections WHERE incident_id = @incident_id)
+    BEGIN
+      -- If sections were already attached by the Reporting Officer, verify at least one is cognizable
+      IF NOT EXISTS (SELECT 1 FROM dbo.incident_sections ins
+                     JOIN dbo.legal_sections l ON l.section_id = ins.section_id
+                     WHERE ins.incident_id = @incident_id AND l.is_cognizable = 1)
+        THROW 50222, 'Every section attached to this complaint is non-cognizable. Record it in the daily register under CrPC s.155 and refer to the Magistrate instead.', 1;
     END
 
     BEGIN TRANSACTION;
@@ -285,7 +310,7 @@ BEGIN
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @reviewed_by);
 
-    -- U11: the supervisor may correct the station during review (the case takes its station from this incident)
+    -- U11: SHO may correct the station during review
     IF @station_id IS NOT NULL
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM police_stations WHERE station_id = @station_id)
@@ -324,12 +349,17 @@ BEGIN
     END
     ELSE IF @outcome = 'Case Opened'
     BEGIN
-      INSERT INTO cases (status_id, created_by) VALUES (1, @reviewed_by);
+      DECLARE @inc_station INT, @inc_cat INT, @sho_id INT, @prio VARCHAR(20);
+      SELECT @inc_station = station_id, @inc_cat = category_id FROM incidents WHERE incident_id = @incident_id;
+      SELECT @sho_id = sho_officer_id FROM police_stations WHERE station_id = @inc_station;
+      SET @prio = CASE WHEN @inc_cat IN (7, 9) THEN 'Critical' WHEN @inc_cat IN (2, 8, 10) THEN 'High' ELSE 'Normal' END;
+
+      INSERT INTO cases (status_id, created_by, priority, sho_officer_id)
+      VALUES (1, @reviewed_by, @prio, COALESCE(@sho_id, @reviewed_by));
       SET @case_id = SCOPE_IDENTITY();
 
       INSERT INTO case_incidents (case_id, incident_id, link_type) VALUES (@case_id, @incident_id, 'Original');
 
-      -- incidents earlier marked as duplicates of this one now join the case
       INSERT INTO case_incidents (case_id, incident_id, link_type)
       SELECT @case_id, d.incident_id, 'Duplicate Report'
       FROM incidents d
@@ -337,21 +367,18 @@ BEGIN
         AND NOT EXISTS (SELECT 1 FROM case_incidents x WHERE x.incident_id = d.incident_id);
 
       INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-      VALUES (@case_id, @reviewed_by, NULL, 1, CONCAT('Case opened from incident ', @incident_id, '.'));
+      VALUES (@case_id, @reviewed_by, NULL, 1, CONCAT('Case opened and FIR registered under SHO authority from incident ', @incident_id, '.'));
 
       UPDATE incidents
       SET incident_status_id = 3, reviewed_by = @reviewed_by, reviewed_at = SYSDATETIME(),
-          review_reason = @reason
+          review_reason = @reason, is_cognizable = 1
       WHERE incident_id = @incident_id;
 
-      -- Phase 3: register the FIR (the incident must already be 'Case Opened', see trg_firs_rules)
       DECLARE @fir_station INT, @fir_by INT, @fir_reported DATETIME2(0), @fir_time DATETIME2(0),
               @fir_no INT, @fir_id INT;
       SELECT @fir_station = station_id, @fir_by = reported_by, @fir_reported = reported_at
       FROM incidents WHERE incident_id = @incident_id;
 
-      -- the FIR is registered by an officer of the incident's station:
-      -- the officer who took the report, else the reviewer, else the most senior officer of that station
       IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @fir_by AND station_id = @fir_station)
       BEGIN
         IF EXISTS (SELECT 1 FROM officers WHERE officer_id = @reviewed_by AND station_id = @fir_station)
@@ -365,7 +392,6 @@ BEGIN
 
       SET @fir_time = CASE WHEN SYSDATETIME() < @fir_reported THEN @fir_reported ELSE SYSDATETIME() END;
 
-      -- next FIR number of this station in this year (locked so two reviews cannot take the same number)
       SELECT @fir_no = ISNULL(MAX(fir_no), 0) + 1
       FROM firs WITH (UPDLOCK, HOLDLOCK)
       WHERE station_id = @fir_station AND fir_year = YEAR(@fir_time);
@@ -373,23 +399,31 @@ BEGIN
       INSERT INTO firs (station_id, incident_id, registered_by, fir_no, registered_at, narrative)
       VALUES (@fir_station, @incident_id, @fir_by, @fir_no, @fir_time,
               ISNULL(NULLIF(LTRIM(RTRIM(@fir_narrative)), ''),
-                     CONCAT('FIR registered on review of incident ', @incident_id, '.')));
+                     CONCAT('FIR registered under CrPC s.154 on review of incident ', @incident_id, '.')));
       SET @fir_id = SCOPE_IDENTITY();
 
       IF @section_ids IS NOT NULL
         INSERT INTO fir_sections (fir_id, section_id)
         SELECT DISTINCT @fir_id, TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)
         FROM STRING_SPLIT(@section_ids, ',') s;
+      ELSE IF EXISTS (SELECT 1 FROM dbo.incident_sections WHERE incident_id = @incident_id)
+        INSERT INTO fir_sections (fir_id, section_id)
+        SELECT DISTINCT @fir_id, section_id FROM dbo.incident_sections WHERE incident_id = @incident_id;
 
       EXEC dbo.sp_write_audit @user_id, 'OPEN_CASE', 'cases', @case_id;
       EXEC dbo.sp_write_audit @user_id, 'REGISTER_FIR', 'firs', @fir_id;
     END
     ELSE
     BEGIN
-      -- 'No Investigation Required' is the daily-register entry (see v_daily_register)
+      -- 'No Investigation Required' / 'Non-Cognizable (s.155)' goes to the daily register (v_daily_register)
+      DECLARE @is_daily BIT = CASE WHEN @outcome IN ('No Investigation Required', 'Non-Cognizable (s.155)') THEN 1 ELSE 0 END;
       UPDATE incidents
-      SET incident_status_id = CASE @outcome WHEN 'No Investigation Required' THEN 5 ELSE 6 END,
-          reviewed_by = @reviewed_by, reviewed_at = SYSDATETIME(), review_reason = @reason
+      SET incident_status_id = CASE WHEN @is_daily = 1 THEN 5 ELSE 6 END,
+          reviewed_by = @reviewed_by, reviewed_at = SYSDATETIME(), review_reason = @reason,
+          is_cognizable = CASE WHEN @outcome = 'Non-Cognizable (s.155)' THEN 0 ELSE is_cognizable END,
+          referred_to_magistrate = CASE WHEN @is_daily = 1 THEN 1 ELSE referred_to_magistrate END,
+          referred_court_id = CASE WHEN @is_daily = 1 THEN COALESCE(referred_court_id, 1) ELSE referred_court_id END,
+          daily_register_no = CASE WHEN @is_daily = 1 THEN COALESCE(daily_register_no, CONCAT('DD-', YEAR(SYSDATETIME()), '-', @incident_id)) ELSE daily_register_no END
       WHERE incident_id = @incident_id;
 
       EXEC dbo.sp_write_audit @user_id, 'REVIEW_INCIDENT', 'incidents', @incident_id;
@@ -404,7 +438,7 @@ BEGIN
 END;
 GO
 
--- Phase 3: add a legal section to an existing FIR (sections are often added later in real life)
+-- Phase 3: add a legal section to an existing FIR
 CREATE OR ALTER PROCEDURE dbo.sp_add_fir_section
   @fir_id     INT,
   @section_id INT,
@@ -414,8 +448,8 @@ BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
   BEGIN TRY
-    IF dbo.fn_is_supervisor(@officer_id) = 0
-      THROW 50226, 'Only a supervisor can add a section to an FIR.', 1;
+    IF dbo.fn_is_sho_or_above(@officer_id) = 0
+      THROW 50226, 'Only an SHO, SDPO, or senior command officer can add a section to an FIR.', 1;
     IF NOT EXISTS (SELECT 1 FROM firs WHERE fir_id = @fir_id)
       THROW 50227, 'The FIR does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM legal_sections WHERE section_id = @section_id)
@@ -437,14 +471,6 @@ GO
 
 -- =====================================================================
 -- sp_link_related_cases: records that two cases are related (same suspect, same method, ...).
--- Rules handled:
---   the pair is stored once, smaller id first (LEAST / GREATEST), so (7,1) and (1,7) are the same link
---   Suspected: any Active officer can raise it
---   Confirmed / Disproved: need a supervisor in @approved_by (U14)
---   calling it again for the same pair + type UPDATES that link (Suspected -> Confirmed / Disproved)
---   Confirmed cannot go back to Suspected; Disproved can only be revisited by a supervisor
---   nothing is deleted; both cases get a note and the change is audited
---   both case rows are locked in id order, so two supervisors cannot deadlock (U29)
 -- =====================================================================
 CREATE OR ALTER PROCEDURE dbo.sp_link_related_cases
   @case_id_1          INT,
@@ -471,15 +497,14 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @identified_by AND duty_status = 'Active')
       THROW 50164, 'Only an Active officer can raise a relationship.', 1;
     IF @relationship_status IN ('Confirmed', 'Disproved')
-       AND (@approved_by IS NULL OR dbo.fn_is_supervisor(@approved_by) = 0)
-      THROW 50165, 'Confirming or disproving a relationship needs a supervisor.', 1;
+       AND (@approved_by IS NULL OR dbo.fn_is_sho_or_above(@approved_by) = 0)
+      THROW 50165, 'Confirming or disproving a relationship needs an SHO, SDPO, or SP.', 1;
 
     DECLARE @lo INT = (SELECT LEAST(@case_id_1, @case_id_2));
     DECLARE @hi INT = (SELECT GREATEST(@case_id_1, @case_id_2));
 
     BEGIN TRANSACTION;
 
-    -- lock both cases, smaller id first
     DECLARE @found INT = 0;
     SELECT @found = COUNT(*) FROM (
       SELECT TOP 2 case_id FROM cases WITH (UPDLOCK, HOLDLOCK)
@@ -507,8 +532,8 @@ BEGIN
         THROW 50167, 'This relationship already has that status.', 1;
       IF @old_status = 'Confirmed'
         THROW 50168, 'A confirmed relationship cannot be changed back.', 1;
-      IF @old_status = 'Disproved' AND dbo.fn_is_supervisor(ISNULL(@approved_by, -1)) = 0
-        THROW 50169, 'Only a supervisor can revisit a disproved relationship.', 1;
+      IF @old_status = 'Disproved' AND dbo.fn_is_sho_or_above(ISNULL(@approved_by, -1)) = 0
+        THROW 50169, 'Only an SHO, SDPO, or SP can revisit a disproved relationship.', 1;
 
       UPDATE case_relationships
       SET relationship_status = @relationship_status,
@@ -537,27 +562,16 @@ END;
 GO
 
 -- =====================================================================
--- sp_change_case_status: moves a case along its life cycle.
--- Allowed moves (anything else is rejected, U25):
---   Open Unassigned -> Closed          (e.g. complainant withdraws, U28)
---   Open Assigned   -> Under Investigation | On Hold | Closed
---   Under Investigation -> On Hold | Closed
---   On Hold         -> Under Investigation | Closed
---   Closed          -> Reopened        (needs a reason and a supervisor, U26)
---   Reopened        -> Under Investigation | On Hold | Closed
---   Open Unassigned -> Open Assigned happens only through sp_assign_officer.
--- Who: Closed and Reopened = supervisor only. Under Investigation / On Hold = a supervisor OR an
---      officer with an active assignment on the case (fn_has_active_assignment, H6).
--- Closing (U27) needs: at least one investigation update, every evidence item with a final
---      disposition (fn_case_has_open_evidence, H7), and a closure outcome. Active assignments are ended.
--- Every change needs a note; the case row is locked (U29); the change is logged and audited.
+-- sp_change_case_status: moves a case along its life cycle (supports both legacy 1..6 and Pakistani 7..19 statuses).
+-- Only SHO, SDPO, SP or DPO/CPO can close or reopen a case, and only after a recorded final outcome.
+-- Cancellation / Untraced recommendations require Magistrate acceptance before closing.
 -- =====================================================================
 CREATE OR ALTER PROCEDURE dbo.sp_change_case_status
   @case_id         INT,
-  @new_status      VARCHAR(30),
+  @new_status      VARCHAR(40),
   @changed_by      INT,
   @note            VARCHAR(1000),
-  @closure_outcome VARCHAR(30) = NULL      -- Solved, Unsolved, Withdrawn or Insufficient Evidence (only when closing)
+  @closure_outcome VARCHAR(30) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -582,22 +596,39 @@ BEGIN
       THROW 50183, 'Case does not exist.', 1;
     IF @old_id = @new_id
       THROW 50184, 'The case already has that status.', 1;
-    IF NOT EXISTS (SELECT 1 FROM (VALUES (1,5),(2,3),(2,4),(2,5),(3,4),(3,5),(4,3),(4,5),(5,6),(6,3),(6,4),(6,5)) t(f, t)
-                   WHERE f = @old_id AND t = @new_id)
+
+    -- Allowed transitions (legacy 1..6 + Pakistani 7..19; Closed(5) can ONLY move to Reopened(6))
+    DECLARE @allowed BIT = 0;
+    IF @old_id = 5 AND @new_id = 6 SET @allowed = 1;
+    ELSE IF @old_id = 1 AND @new_id IN (5, 9) SET @allowed = 1;
+    ELSE IF @old_id = 2 AND @new_id IN (3, 4, 5, 11) SET @allowed = 1;
+    ELSE IF @old_id = 3 AND @new_id IN (4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19) SET @allowed = 1;
+    ELSE IF @old_id = 4 AND @new_id IN (3, 5, 11, 12, 13, 14, 17, 18, 19) SET @allowed = 1;
+    ELSE IF @old_id = 6 AND @new_id IN (3, 4, 5, 10, 11, 12, 13, 14, 17, 18, 19) SET @allowed = 1;
+    ELSE IF @old_id = 7 AND @new_id IN (8, 5) SET @allowed = 1;
+    ELSE IF @old_id = 8 AND @new_id IN (9, 5) SET @allowed = 1;
+    ELSE IF @old_id = 9 AND @new_id IN (10, 5) SET @allowed = 1;
+    ELSE IF @old_id = 10 AND @new_id IN (11, 3, 4, 5) SET @allowed = 1;
+    ELSE IF @old_id IN (11, 12, 13, 14, 15, 16) AND @new_id IN (4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19) SET @allowed = 1;
+    ELSE IF @old_id = 17 AND @new_id IN (14, 5) SET @allowed = 1;
+    ELSE IF @old_id = 18 AND @new_id IN (6, 11, 5) SET @allowed = 1; -- Untraced stays reopenable on new evidence
+    ELSE IF @old_id = 19 AND @new_id IN (11, 5) SET @allowed = 1;
+
+    IF @allowed = 0
       THROW 50185, 'That status change is not allowed from the current status.', 1;
 
-    -- who may do it
+    -- Who may perform the transition
     IF @new_id IN (5, 6)
     BEGIN
-      IF dbo.fn_is_supervisor(@changed_by) = 0
-        THROW 50186, 'Only a supervisor can close or reopen a case.', 1;
+      IF dbo.fn_is_sho_or_above(@changed_by) = 0
+        THROW 50186, 'Only an SHO, SDPO, SP, or DPO/CPO can close or reopen a case.', 1;
     END
-    ELSE IF dbo.fn_is_supervisor(@changed_by) = 0 AND dbo.fn_has_active_assignment(@changed_by, @case_id) = 0
-      THROW 50187, 'Only a supervisor or an officer assigned to this case can make this change.', 1;
+    ELSE IF dbo.fn_is_sho_or_above(@changed_by) = 0 AND dbo.fn_has_active_assignment(@changed_by, @case_id) = 0
+      THROW 50187, 'Only an SHO, SDPO, SP, or an IO assigned to this case can make this change.', 1;
 
-    IF @new_id = 3 AND NOT EXISTS (SELECT 1 FROM case_assignments
-                                   WHERE case_id = @case_id AND assignment_type = 'Primary' AND end_date IS NULL)
-      THROW 50188, 'The case needs an active Primary investigator before it can be Under Investigation.', 1;
+    IF @new_id IN (3, 11) AND NOT EXISTS (SELECT 1 FROM case_assignments
+                                          WHERE case_id = @case_id AND assignment_type = 'Primary' AND end_date IS NULL)
+      THROW 50188, 'The case needs an active Primary Investigation Officer before investigation can proceed.', 1;
 
     IF @new_id <> 5 AND @closure_outcome IS NOT NULL
       THROW 50189, 'A closure outcome only applies when closing a case.', 1;
@@ -610,11 +641,20 @@ BEGIN
         THROW 50191, 'Case cannot be closed: it has no investigation updates.', 1;
       IF dbo.fn_case_has_open_evidence(@case_id) = 1
         THROW 50192, 'Case cannot be closed: some evidence has no final disposition.', 1;
-      -- Phase 6: a case closes only after a checked final report, and with nobody still in custody
       IF NOT EXISTS (SELECT 1 FROM final_reports
                      WHERE case_id = @case_id AND is_current = 1 AND checked_at IS NOT NULL
                        AND magistrate_decision <> 'Rejected')
-        THROW 50301, 'Case cannot be closed: it needs a final report that a senior officer has checked.', 1;
+        THROW 50301, 'Case cannot be closed: it needs a final report reviewed by an SDPO (DSP or above).', 1;
+
+      -- Cancellation / Untraced recommendation does not close by itself: Magistrate decision must be Accepted
+      IF (@old_id IN (18, 19)
+          OR EXISTS (SELECT 1 FROM final_reports
+                     WHERE case_id = @case_id AND is_current = 1
+                       AND report_type IN ('Cancellation', 'Cancellation Recommended')))
+         AND NOT EXISTS (SELECT 1 FROM final_reports
+                         WHERE case_id = @case_id AND is_current = 1 AND magistrate_decision = 'Accepted')
+        THROW 50365, 'Cancellation or Untraced recommendations require a recorded Magistrate decision (Accepted) before closing the case.', 1;
+
       IF EXISTS (SELECT 1 FROM custody_records c JOIN case_participants p ON p.participant_id = c.participant_id
                  WHERE p.case_id = @case_id AND c.status = 'In Custody')
         THROW 50302, 'Case cannot be closed: a suspect is still in custody.', 1;
@@ -626,7 +666,7 @@ BEGIN
       WHERE case_id = @case_id AND end_date IS NULL;
     END
 
-    -- Phase 6: reopening makes the old final report history; a new one is needed before closing again
+    -- Reopening makes the old final report history; a new one is needed before closing again
     IF @new_id = 6
       UPDATE final_reports SET is_current = 0 WHERE case_id = @case_id AND is_current = 1;
 

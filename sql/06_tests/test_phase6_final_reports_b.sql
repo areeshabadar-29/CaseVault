@@ -8,20 +8,19 @@ DECLARE @n INT, @n2 INT, @f INT, @f2 INT, @msg VARCHAR(400), @st VARCHAR(60), @c
 
 -- seed
 SELECT @n = COUNT(*) FROM final_reports;
-INSERT @r (test, result, detail) VALUES ('1 Two final reports are seeded (case 3 live, case 5 history)', CASE WHEN @n = 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
+INSERT @r (test, result, detail) VALUES ('1 At least two final reports are seeded (case 3 live, case 5 history, plus closed Lahore cases)', CASE WHEN @n >= 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
 
 SELECT @n = COUNT(*) FROM cases c WHERE c.status_id = 5
   AND NOT EXISTS (SELECT 1 FROM final_reports f WHERE f.case_id = c.case_id AND f.is_current = 1
                   AND f.checked_at IS NOT NULL AND f.magistrate_decision <> 'Rejected');
 INSERT @r (test, result, detail) VALUES ('2 Every Closed case has a checked final report', CASE WHEN @n = 0 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' closed cases without one'));
 
--- rank rule for the Primary investigator (officer 8 is an ASI; made Active only inside the test)
+-- rank rule for the Primary investigator (Phase 10: Constable cannot be IO on any case; ASI can be Support)
 SET @msg = 'no error';
 BEGIN TRANSACTION;
-UPDATE officers SET duty_status = 'Active' WHERE officer_id = 8;
-BEGIN TRY EXEC dbo.sp_assign_officer 8, 8, 'Primary', NULL, NULL, 1; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+BEGIN TRY EXEC dbo.sp_assign_officer 8, 20, 'Primary', NULL, NULL, 1; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r (test, result, detail) VALUES ('3 An ASI cannot be the Primary investigator', CASE WHEN @msg LIKE '%Sub-Inspector or above%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+INSERT @r (test, result, detail) VALUES ('3 A Constable cannot be the Primary investigator', CASE WHEN @msg LIKE '%ASI or above%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
 SET @msg = 'no error';
 BEGIN TRANSACTION;
@@ -61,7 +60,7 @@ SET @msg = 'no error';
 BEGIN TRANSACTION;
 BEGIN TRY EXEC dbo.sp_prepare_final_report 6, 'Maybe', 5, 'x', @f OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r (test, result, detail) VALUES ('9 An unknown report type is rejected', CASE WHEN @msg LIKE '%Challan, Cancellation or Untraced%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+INSERT @r (test, result, detail) VALUES ('9 An unknown report type is rejected', CASE WHEN @msg LIKE 'Report type must be Challan%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
 SET @msg = 'no error';
 BEGIN TRANSACTION;
@@ -81,7 +80,7 @@ BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 5, 'Offender could not be traced.', @f OUTPUT;
 BEGIN TRY EXEC dbo.sp_check_final_report @f, 12; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r (test, result, detail) VALUES ('12 A Sub-Inspector cannot check a final report', CASE WHEN @msg LIKE '%Inspector or above%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+INSERT @r (test, result, detail) VALUES ('12 A Sub-Inspector cannot review a final report (requires SDPO / DSP or above)', CASE WHEN @msg LIKE '%DSP or above%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
 SET @msg = 'no error';
 BEGIN TRANSACTION;

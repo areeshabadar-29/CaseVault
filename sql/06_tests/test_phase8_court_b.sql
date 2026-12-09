@@ -16,7 +16,7 @@ INSERT @r (test, result, detail) VALUES ('1 Three courts and three hearings are 
 
 SELECT @n = COUNT(*) FROM custody_remands WHERE court_id IS NOT NULL;
 SELECT @n2 = COUNT(*) FROM final_reports WHERE court_id IS NOT NULL;
-INSERT @r (test, result, detail) VALUES ('2 The seeded remand and final reports know their court', CASE WHEN @n = 1 AND @n2 = 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' remand, ', @n2, ' reports'));
+INSERT @r (test, result, detail) VALUES ('2 The seeded remand and final reports know their court', CASE WHEN @n = 1 AND @n2 >= 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' remand, ', @n2, ' reports'));
 
 SELECT @n = days_until FROM v_court_calendar WHERE status = 'Scheduled' AND case_id = 1;
 INSERT @r (test, result, detail) VALUES ('3 The court calendar shows the coming bail hearing 7 days away', CASE WHEN @n = 7 THEN 'PASS' ELSE 'FAIL' END, CONCAT('days_until ', @n));
@@ -121,7 +121,7 @@ INSERT @r (test, result, detail) VALUES ('17 A magistrate decision stores the co
 
 -- who may schedule
 DECLARE @x INT = (SELECT TOP 1 officer_id FROM officers
-                  WHERE dbo.fn_is_supervisor(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, 6) = 0
+                  WHERE dbo.fn_is_sho_or_above(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, 6) = 0
                   ORDER BY officer_id);
 IF @x IS NULL
   INSERT @r (test, result, detail) VALUES ('18 An outsider cannot schedule a hearing', 'SKIP', 'no such officer in the seed');
@@ -131,7 +131,7 @@ BEGIN
   BEGIN TRANSACTION;
   BEGIN TRY EXEC dbo.sp_schedule_hearing 6, 1, @soon, 'Trial', @x, @h OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('18 An officer who is not a supervisor and not assigned cannot schedule', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('18 An officer who is not SHO/SP and not assigned cannot schedule', CASE WHEN @msg LIKE '%or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 END
 
 SELECT n, test, result, detail FROM @r ORDER BY n;

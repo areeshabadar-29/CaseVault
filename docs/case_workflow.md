@@ -1,133 +1,95 @@
-# Case workflow (Member B)
+# Case Workflow (Member B — Pakistani Punjab Police District Lifecycle)
 
-How a report becomes a case, how cases move, and which rule enforces each step. Every rule below is enforced in the database (procedure or trigger), not left to the application.
+How a citizen complaint becomes an FIR and case, how investigations progress under Pakistani criminal procedure (CrPC), and which database procedure or trigger enforces every rule. CaseVault manages the police investigation lifecycle and never replaces the courts.
 
-## 1. Big picture
+## 1. Lifecycle Overview
 
 ```
-Incident reported (1)
+Citizen Complaint recorded by Reporting Officer / Muharrir or Duty Officer (sp_record_complaint)
       |
       v
-Under Review (2) --- supervisor decides, via sp_review_incident ---+
-      |                       |                  |                  |
-      v                       v                  v                  v
-Case Opened (3)        Duplicate (4)   No Investigation (5)    Invalid (6)
-creates a case         points at the   kept with reason,       final, kept
-(status Open           original        reviewer and time       for the record
-Unassigned)            incident        (can be reviewed again)
+Initial Review by SHO (sp_review_incident)
+      |
+      +-- Cognizable legal section(s) -----> FIR Registered (CrPC s.154) -> Case Opened
+      |                                            |
+      |                                            v
+      |                                      SHO assigns IO (sp_assign_officer: ASI+, SI+ serious, Insp+/JIT Murder)
+      |                                            |
+      |                                            v
+      |                                      Investigation In Progress
+      |                                      (scene visit, s.161 statements, evidence, summons, case_links, JIT)
+      |                                            |
+      |                                            v
+      |                                      Suspect Identified -> Arrested (24h limit s.61)
+      |                                            |
+      |                                            v
+      |                                      Magistrate Production -> Physical Remand (<=15d s.167) / Judicial Custody
+      |                                      (Bail court orders tracked separately in bail_records)
+      |                                            |
+      |                                            v
+      |                                      Final Report s.173 (Challan / Untraced / Cancellation Recommended / Insufficient Evidence)
+      |                                      IO prepares -> SHO forwards -> SDPO (DSP+) reviews -> Magistrate decision recorded
+      |                                            |
+      |                                            v
+      |                                      Closed by SHO / SDPO / SP (reopenable on new evidence)
+      |
+      +-- Non-cognizable legal section(s) -> Daily Register / Roznamcha (CrPC s.155) + Referred to Magistrate (v_daily_register)
+      +-- Duplicate -----------------------> Linked to original incident / case (never creates a second case)
+      +-- Invalid -------------------------> Kept on record as final
 ```
 
-An incident is a report. A case is the investigation. One case can hold several incidents (the original plus duplicate reports).
+Classification as cognizable vs non-cognizable always comes from `legal_sections.is_cognizable`, never from the complaint title. Separate FIRs are never merged and FIRs can never be deleted (`trg_firs_block_delete`, error `50351`).
 
 ## 2. Statuses
 
-| Incident status | Meaning |
-| --- | --- |
-| 1 Reported | New, nobody has looked at it. |
-| 2 Under Review | A supervisor is deciding. |
-| 3 Case Opened | A case exists for it. |
-| 4 Duplicate | Same event as another incident. |
-| 5 No Investigation Required | Reviewed, no case needed. |
-| 6 Invalid | Not a real incident. Final. |
+### Incident Statuses
+| ID | Incident Status | Meaning |
+| :---: | :--- | :--- |
+| 1 | Reported | Complaint recorded by Reporting Officer / Muharrir or Duty Officer |
+| 2 | Under Review | SHO is reviewing the complaint |
+| 3 | Case Opened | Cognizable offence; FIR registered under s.154 and case opened |
+| 4 | Duplicate | Same event as another incident |
+| 5 | No Investigation Required | Daily Register (Roznamcha, s.155) entry / non-cognizable referral to Magistrate |
+| 6 | Invalid | False/unverified complaint; final, kept on record |
 
-| Case status | Meaning |
-| --- | --- |
-| 1 Open Unassigned | Case exists, no officer yet. |
-| 2 Open Assigned | A Primary officer is assigned. |
-| 3 Under Investigation | Work in progress. |
-| 4 On Hold | Paused. |
-| 5 Closed | Finished, with a closure outcome. |
-| 6 Reopened | A supervisor reopened a closed case. |
+### Case Statuses
+Legacy IDs `1..6` (`Open Unassigned`, `Open Assigned`, `Under Investigation`, `On Hold`, `Closed`, `Reopened`) are preserved alongside all Pakistani workflow statuses `7..19`:
+- `7 Complaint Submitted`, `8 Under Initial Review`, `9 FIR Registered`, `10 Investigation Assigned`, `11 Investigation In Progress`, `12 Suspect Identified`, `13 Arrested`, `14 Awaiting Court Proceedings`, `15 Bail Granted`, `16 Bail Rejected`, `17 Challan Submitted`, `18 Untraced`, `19 Cancellation Recommended`, `5 Closed`.
+- Bail outcomes are stored separately in `bail_records` so bail status never overwrites investigation progress.
 
-## 3. Allowed case moves (trigger `trg_cases_status_transition`)
+## 3. Who May Do What
 
-| From | To |
-| --- | --- |
-| Open Unassigned | Open Assigned (only through `sp_assign_officer`), Closed |
-| Open Assigned | Under Investigation, On Hold, Closed |
-| Under Investigation | On Hold, Closed |
-| On Hold | Under Investigation, Closed |
-| Closed | Reopened |
-| Reopened | Under Investigation, On Hold, Closed |
+| Action | Procedure | Authority Rule |
+| :--- | :--- | :--- |
+| Record complaint & sections | `sp_record_complaint` | Reporting Officer / Muharrir, Duty Officer, or SHO (`50352`). |
+| Review incident / register FIR (s.154) or Daily Register (s.155) | `sp_review_incident` | SHO, SDPO, SP, or DPO/CPO (`50140`, `50222`). |
+| Mark duplicate | `sp_mark_duplicate` | SHO, SDPO, SP, or DPO/CPO (`50120`). Reason required. |
+| Assign IO to case | `sp_assign_officer` | SHO, SDPO, SP, or DPO/CPO (`50102`). Active officer only. ASI+ normal (`50355`), SI+ serious (`50356`), Inspector+ or approved JIT for Murder (`50357`). |
+| Change case status | `sp_change_case_status` | Legal transition only (`trg_cases_status_transition`). Close/Reopen: SHO, SDPO, SP, or DPO/CPO (`50186`). |
+| Record s.161 statement | `sp_record_statement` | Assigned IO or SHO+. Immutable once recorded. |
+| Issue summons / record outcome | `sp_issue_summons`, `sp_record_summons_outcome` | Assigned IO or SHO+. Finished summons immutable. |
+| Record arrest / remand / end custody | `sp_start_custody`, `sp_grant_remand`, `sp_end_custody` | Assigned IO or SHO+. 24h limit (s.61); max 15d physical remand (s.167). |
+| Record court bail petition / decision | `sp_record_bail_application`, `sp_record_bail_decision` | Assigned IO or SHO+. Court decision only (never decided by app); allowed even for Murder. |
+| Link related cases (IO coordination) | `sp_link_cases_coordination`, `sp_link_related_cases` | Active officer raises; SHO, SDPO, or SP confirms/disproves. FIRs never merged. |
+| Form Specialized Team / JIT | `sp_create_case_team_member` | High or Critical priority cases only; requires separate SHO and SP-level approval (`50375`–`50378`). |
+| Final report (s.173) | `sp_prepare_final_report` -> `sp_forward_final_report` -> `sp_check_final_report` -> `sp_record_magistrate_decision` | IO prepares -> SHO forwards (`50358`) -> SDPO (DSP+, `50312`) reviews -> Magistrate decision recorded. Self-forwarding and self-review are blocked (`50358`, `50313`, `50359`). |
 
-Any other jump (for example Open Unassigned straight to Under Investigation) is rejected by the trigger with error 50210. Closing and reopening are supervisor only.
+## 4. Closing and Reopening a Case (`sp_change_case_status`)
 
-## 4. Who may do what
+A case can be closed (`status_id = 5`) only when:
+1. the caller is an Active **SHO, SDPO, SP, or DPO/CPO** (`50186`);
+2. a closure outcome is given (`Solved`, `Unsolved`, `Withdrawn`, `Insufficient Evidence`);
+3. the case has at least one investigation update (`50191`);
+4. all evidence on the case has a final disposition (`fn_case_has_open_evidence = 0`, `50192`);
+5. an SDPO-reviewed, non-rejected, current final report exists (`50301`);
+6. for `Cancellation Recommended` / `Cancellation` or `Untraced` status, the Magistrate's decision is recorded as `Accepted` (`50365`);
+7. no suspect of the case is still `In Custody` (`50302`).
 
-| Action | Procedure | Rule |
-| --- | --- | --- |
-| Review an incident (open case, duplicate, no investigation, invalid) | `sp_review_incident` | Supervisor only. |
-| Mark a duplicate | `sp_mark_duplicate` | Supervisor only. Reason required. |
-| Assign an officer | `sp_assign_officer` | Supervisor only. Officer must be Active (not On Leave). |
-| Change case status | `sp_change_case_status` | Legal move only. Close and reopen: supervisor only, note required. |
-| Link related cases | `sp_link_related_cases` | Suspected: any Active officer. Confirmed or Disproved: supervisor. |
+Closing ends all active assignments without deleting history. Reopening (`status_id = 6`, allowed for Closed and Untraced cases on new evidence) requires SHO/SDPO/SP authority and marks prior final reports as history (`is_current = 0`).
 
-## 5. The scenarios
+## 5. Advisory Flags & Audit Trail
 
-**Duplicate, original has no case yet (S1).** The second incident becomes Duplicate (4) and points at the original. No new case is created. The original goes to Under Review so it still gets a decision.
+- `v_system_flags` flags Late FIRs (`SDPO`), Custody >24h without Magistrate order (`SHO`), Remand at/over 15 days (`SDPO`), Overdue Summons (`Investigation Officer`), and Overloaded IOs (`SHO`) without acting automatically.
+- Every procedure writes to append-only `audit_logs` via `sp_write_audit` and uses `SET XACT_ABORT ON`, `TRY/CATCH`, and `UPDLOCK, HOLDLOCK` on case rows.
 
-**Duplicate, original already has an open case (S2).** The duplicate is attached to the same case in `case_incidents` as a Duplicate Report, and the case gets an update note so investigators see it. No new case.
-
-**Duplicate, original's case is closed (S3).** The report is attached and flagged with a "consider reopening" note. The case stays Closed. A supervisor decides whether to reopen it with `sp_change_case_status`.
-
-**Incident needs no investigation (S5).** It becomes No Investigation Required (5), keeping the reason, the reviewer and the time. No case is created. If it is reviewed again later, `sp_review_incident` can open a case.
-
-**Two similar thefts, then a link (S6).** Each theft keeps its own case. `sp_link_related_cases` stores the link with the smaller case id first, whichever order the caller gave. Entering the same link again is rejected (unique constraint, and the procedure gives the message "This relationship already has that status.").
-
-## 6. Duplicate safety rules (trigger `trg_incidents_duplicate_rules`)
-
-- An incident cannot be a duplicate of itself.
-- An incident cannot be a duplicate of another duplicate; it must point at the real original.
-- A duplicate never gets its own case (`trg_case_incidents_no_case_for_duplicate`).
-- A supervisor can reverse a mistaken duplicate; the link row is removed and a note is left on the case.
-
-## 7. Assignment rules
-
-- The first Primary officer moves the case from Open Unassigned to Open Assigned and writes an update row.
-- A new Primary ends the previous Primary's assignment.
-- Temporary Cover is tied to the officer's leave record.
-- Only an Active officer can be assigned (`trg_case_assignments_active_officer`). Seed officer 4 (On Leave) is Primary on case 7 because seed data loads before the triggers.
-- Closing a case ends all its active assignments.
-
-## 8. Closing a case (`sp_change_case_status`)
-
-A case can close only when:
-1. the caller is a supervisor;
-2. a closure outcome is given: Solved, Unsolved, Withdrawn or Insufficient Evidence;
-3. the case has at least one investigation update;
-4. all evidence on the case is in a final state (`fn_case_has_open_evidence` = 0).
-5. a checked, non-rejected, current final report exists (error 50301, see section 12);
-6. no suspect of the case is still In Custody (error 50302, see section 13).
-
-Reopening needs a supervisor and a reason.
-
-## 9. Audit trail
-
-Every procedure writes a row to `audit_logs` (ASSIGN_OFFICER, MARK_DUPLICATE, OPEN_CASE, REVIEW_INCIDENT, REVERSE_DUPLICATE, LINK_CASES, CHANGE_CASE_STATUS). Each change to a case also writes an `investigation_updates` row.
-
-## 10. How each procedure protects itself
-
-- `SET XACT_ABORT ON` and TRY/CATCH: on any error the whole step is rolled back and the error is re-thrown.
-- `UPDLOCK, HOLDLOCK` on the case row so two supervisors cannot change the same case at the same moment.
-- Errors use numbers 50100 and above, so a failure is easy to tell apart from a system error.
-
-## 11. Known differences from the taskbook
-
-- The parameter order of `sp_review_incident` and `sp_link_related_cases` follows our implementation (reviewer after the outcome) and adds extra optional parameters. The behaviour is the same.
-- Seed data: 1 closed case, not 2 (see `seed_counts.md`).
-
-## 12. Later additions (professor feedback, Dec 3)
-
-The system flags problems and the supervisor decides. Nothing is deleted: history is kept (for example with `is_current`), and late events are recorded and flagged, not blocked.
-
-**FIR at review (CrPC s.154).** When `sp_review_incident` gives the outcome Case Opened, the FIR is registered in the same step. The FIR number is the next number for that station and year. Sections are passed as `@section_ids` and at least one must be cognizable. `sp_add_fir_section` adds more sections later. The Primary officer on a case must be at least a Sub-Inspector (error 50300).
-
-**Non-cognizable incidents (s.155).** They are not opened as cases. They go to the daily register, shown in `v_daily_register`.
-
-**Summons.** `sp_issue_summons` calls a case participant, and `sp_record_summons_outcome` records Appeared, Did Not Appear or Cancelled. A finished summons cannot be changed. The issuer must be a supervisor or assigned to the case.
-
-**Final report (s.173).** `sp_prepare_final_report` is allowed while the case is Under Investigation, On Hold or Reopened. A supervisor of rank Inspector or above checks it (`sp_check_final_report`). The magistrate's decision is recorded with `sp_record_magistrate_decision`, with the court as an optional parameter. Reopening a case marks its final reports as no longer current.
-
-## 13. Custody and court
-
-Suspect custody and remand rules are in `suspect_custody_rules.md`; courts and hearings are in `court_rules.md`. Closing a case is blocked while a suspect is still In Custody (50302).
+See also: `docs/police_hierarchy.md`, `docs/suspect_custody_rules.md`, `docs/court_rules.md`.

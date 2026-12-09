@@ -8,7 +8,7 @@ SELECT @covered AS cases_covered;
 SELECT * FROM case_assignments WHERE assignment_type = 'Temporary Cover';
 SELECT * FROM v_cases_needing_cover;
 
--- Expected: rejected (error 50010), officer 6 is not a supervisor
+-- Expected: rejected (error 50010), officer 6 is not an SHO or senior command officer
 BEGIN TRY
   EXEC dbo.sp_start_leave_cover 7, '2026-12-01', '2026-12-05', 6, 6, 'x', @covered OUTPUT;
 END TRY

@@ -19,5 +19,5 @@ INSERT INTO case_incidents (case_id, incident_id, link_type) VALUES
  (1, 1, 'Original'), (2, 2, 'Original'), (3, 3, 'Original'), (4, 4, 'Original'),
  (5, 5, 'Original'), (6, 6, 'Original'), (7, 7, 'Original'), (8, 8, 'Original'),
  (1, 11, 'Duplicate Report'),   -- U2: duplicate attached to the open case
- (3, 12, 'Duplicate Report');   -- U3: duplicate attached to the closed case, supervisor decides
+ (3, 12, 'Duplicate Report');   -- U3: duplicate attached to the closed case, SHO decides
 GO

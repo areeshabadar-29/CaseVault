@@ -29,7 +29,7 @@ CREATE TABLE case_assignments (
 );
 GO
 -- U18/U29: one case has at most ONE active Primary investigator, even if two
--- supervisors assign at the same moment (the second insert fails).
+-- command officers assign at the same moment (the second insert fails).
 CREATE UNIQUE INDEX uq_case_assignments_one_active_primary
   ON case_assignments (case_id)
   WHERE assignment_type = 'Primary' AND end_date IS NULL;

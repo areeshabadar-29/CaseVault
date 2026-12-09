@@ -13,9 +13,9 @@ INSERT @r VALUES ('v_open_cases_by_station: no Closed rows',
   CAST((SELECT COUNT(*) FROM v_open_cases_by_station WHERE status_name = 'Closed') AS VARCHAR(20)),
   CASE WHEN (SELECT COUNT(*) FROM v_open_cases_by_station WHERE status_name = 'Closed') = 0 THEN 'PASS' ELSE 'FAIL' END);
 
-INSERT @r VALUES ('v_open_cases_by_station: counts add up to the 7 open cases',
+INSERT @r VALUES ('v_open_cases_by_station: counts add up to total open cases',
   CAST((SELECT SUM(open_cases) FROM v_open_cases_by_station) AS VARCHAR(20)),
-  CASE WHEN (SELECT SUM(open_cases) FROM v_open_cases_by_station) = 7 THEN 'PASS' ELSE 'FAIL' END);
+  CASE WHEN (SELECT SUM(open_cases) FROM v_open_cases_by_station) = (SELECT COUNT(*) FROM cases WHERE status_id <> 5) THEN 'PASS' ELSE 'FAIL' END);
 
 INSERT @r VALUES ('v_unassigned_cases: case 8 is listed',
   CAST((SELECT COUNT(*) FROM v_unassigned_cases WHERE case_id = 8) AS VARCHAR(20)),
@@ -25,9 +25,9 @@ INSERT @r VALUES ('v_unassigned_cases: closed case 3 and assigned case 1 are not
   CAST((SELECT COUNT(*) FROM v_unassigned_cases WHERE case_id IN (1, 3)) AS VARCHAR(20)),
   CASE WHEN (SELECT COUNT(*) FROM v_unassigned_cases WHERE case_id IN (1, 3)) = 0 THEN 'PASS' ELSE 'FAIL' END);
 
-INSERT @r VALUES ('v_case_timeline: every case has a "Case opened" event (8)',
+INSERT @r VALUES ('v_case_timeline: every case has a "Case opened" event',
   CAST((SELECT COUNT(DISTINCT case_id) FROM v_case_timeline WHERE event_type = 'Case opened') AS VARCHAR(20)),
-  CASE WHEN (SELECT COUNT(DISTINCT case_id) FROM v_case_timeline WHERE event_type = 'Case opened') = 8 THEN 'PASS' ELSE 'FAIL' END);
+  CASE WHEN (SELECT COUNT(DISTINCT case_id) FROM v_case_timeline WHERE event_type = 'Case opened') = (SELECT COUNT(*) FROM cases) THEN 'PASS' ELSE 'FAIL' END);
 
 INSERT @r VALUES ('v_case_timeline: closed case 3 has a "Case closed" event',
   CAST((SELECT COUNT(*) FROM v_case_timeline WHERE case_id = 3 AND event_type = 'Case closed') AS VARCHAR(20)),

@@ -4,7 +4,7 @@
 
 -- 1. BEFORE INSERT equivalent: validate every handover, then insert it.
 --    Rejects a sender who is not the current holder, a receiver who is not Active,
---    an authorized_by who is not a supervisor, a holder who is not Active without a supervisor,
+--    an authorized_by who is not an SHO/command officer, a holder who is not Active without SHO/command authorization,
 --    and evidence that already has a final disposition.
 CREATE OR ALTER TRIGGER dbo.trg_evidence_transfers_validate
 ON evidence_transfers
@@ -22,14 +22,14 @@ BEGIN
     THROW 50342, 'Transfer rejected: the receiving officer is not Active.', 1;
 
   IF EXISTS (SELECT 1 FROM inserted i
-             WHERE i.authorized_by IS NOT NULL AND dbo.fn_is_supervisor(i.authorized_by) = 0)
-    THROW 50343, 'Transfer rejected: authorized_by is not an Active supervisor.', 1;
+             WHERE i.authorized_by IS NOT NULL AND dbo.fn_is_sho_or_above(i.authorized_by) = 0)
+    THROW 50343, 'Transfer rejected: authorized_by is not an Active SHO or senior command officer.', 1;
 
   IF EXISTS (SELECT 1 FROM inserted i
              JOIN evidence e ON e.evidence_id = i.evidence_id
              JOIN officers h ON h.officer_id = e.current_holder_id
              WHERE h.duty_status <> 'Active' AND i.authorized_by IS NULL)
-    THROW 50344, 'Transfer rejected: the holder is not Active, so a supervisor must authorize it.', 1;
+    THROW 50344, 'Transfer rejected: the holder is not Active, so an SHO or senior command officer must authorize it.', 1;
 
   IF EXISTS (SELECT 1 FROM inserted i JOIN evidence e ON e.evidence_id = i.evidence_id
              WHERE e.disposition_status IN ('Returned','Sent to Court','Destroyed'))

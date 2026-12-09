@@ -1,7 +1,7 @@
 -- =====================================================================
 -- TEST: sp_review_incident + sp_mark_duplicate        (Member B)
 -- EXPECTED RESULT: every row shows PASS.
--- Seed facts used: supervisors = officers 1 and 5; incidents 1-8 have cases 1-8;
+-- Seed facts used: SPs = officers 1 and 5; incidents 1-8 have cases 1-8;
 -- 9 = Under Review, no case; 10 = duplicate of 9; 11 = duplicate of 1; 12 = duplicate of 3 (closed case);
 -- 13, 14 = No Investigation Required; 15 = Invalid.
 -- =====================================================================
@@ -11,7 +11,7 @@ DECLARE @msg VARCHAR(200), @c INT;
 
 -- ---------- error tests (nothing changes) ----------
 BEGIN TRY EXEC dbo.sp_review_incident 9, 'Invalid', 2, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
-INSERT @r VALUES ('Review by non-supervisor rejected (U14)', @msg, CASE WHEN @msg LIKE 'Only a supervisor%' THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('Review by IO without SHO/SP authority rejected (U14)', @msg, CASE WHEN @msg LIKE 'Only an SHO, SDPO, or senior command officer%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_review_incident 9, 'Invalid', 1, NULL; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('Invalid without reason rejected', @msg, CASE WHEN @msg LIKE 'A reason is required%' THEN 'PASS' ELSE 'FAIL' END);
@@ -41,7 +41,7 @@ BEGIN TRY EXEC dbo.sp_mark_duplicate 14, 15, 1, 'x'; SET @msg='no error'; END TR
 INSERT @r VALUES ('Duplicate of an Invalid original rejected', @msg, CASE WHEN @msg LIKE 'The original report is Invalid%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_mark_duplicate 14, 9, 2, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
-INSERT @r VALUES ('mark_duplicate by non-supervisor rejected', @msg, CASE WHEN @msg LIKE 'Only a supervisor%' THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('mark_duplicate by IO without SHO/SP authority rejected', @msg, CASE WHEN @msg LIKE 'Only an SHO, SDPO, or senior command officer%' THEN 'PASS' ELSE 'FAIL' END);
 
 -- ---------- success tests (rolled back at the end) ----------
 BEGIN TRANSACTION;

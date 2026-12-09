@@ -27,7 +27,7 @@ INSERT @r VALUES ('The system flags the pair as similar (only a suggestion)',
   CAST((SELECT COUNT(*) FROM v_similar_incident_candidates WHERE incident_1 = @O AND incident_2 = @D) AS VARCHAR(20)),
   CASE WHEN EXISTS (SELECT 1 FROM v_similar_incident_candidates WHERE incident_1 = @O AND incident_2 = @D) THEN 'PASS' ELSE 'FAIL' END);
 
--- the supervisor decides
+-- the SHO / SP decides
 EXEC dbo.sp_mark_duplicate @D, @O, 1, 'Same complainant reported the same incident the next day';
 
 INSERT @r VALUES ('Second incident is Duplicate (status 4)',

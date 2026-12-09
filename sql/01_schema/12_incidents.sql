@@ -1,5 +1,5 @@
 -- 12_incidents.sql
--- An incident is a raw report. It is NOT a case (a supervisor decides that).
+-- An incident is a raw report. It is NOT a case (the SHO decides that).
 SET QUOTED_IDENTIFIER ON;
 GO
 

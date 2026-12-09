@@ -1,6 +1,6 @@
-﻿# Viva demo script (Member C): one case from report to closure
+# Viva demo script (Member C): one case from report to closure
 
-Follows case 6, the motorcycle theft at the food street. Officer 11 is the Primary, officer 12 is Support, officer 1 is a supervisor.
+Follows case 6, the motorcycle theft at the food street. Officer 11 is the Primary, officer 12 is Support, officer 1 is an SHO or senior command officer.
 **Rebuild the database before the demo** (`build_all.sql`). It closes case 6, so it can be run once per build.
 On a fresh build the new evidence item gets id 13. If it prints a different id, use that id in steps 3 to 8.
 
@@ -57,7 +57,7 @@ EXEC dbo.sp_set_evidence_disposition 10, 'Returned', 11;
 SELECT dbo.fn_case_has_open_evidence(6) AS still_open_evidence;
 EXEC dbo.sp_change_case_status 6, 'Closed', 1, 'Demo: every item has a final disposition', 'Solved';
 ```
-Say: fn_case_has_open_evidence is now 0, so the supervisor can close the case.
+Say: fn_case_has_open_evidence is now 0, so the SHO / SP can close the case.
 
 ## 7. The audit trail
 ```sql

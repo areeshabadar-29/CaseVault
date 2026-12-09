@@ -15,7 +15,7 @@ INSERT INTO officers (officer_id, station_id, rank_id, full_name, badge_number, 
  (12,3,4,'Asad Javed','AN-3004','Active');
 SET IDENTITY_INSERT officers OFF;
 
--- Chain of command (Phase 1): who reports to whom. A supervisor always has a higher rank.
+-- Chain of command (Phase 1): who reports to whom. A reporting officer always reports to a higher rank.
 UPDATE officers SET reports_to_officer_id = 1 WHERE officer_id IN (2, 9, 11);
 UPDATE officers SET reports_to_officer_id = 2 WHERE officer_id IN (3, 4);
 UPDATE officers SET reports_to_officer_id = 5 WHERE officer_id = 6;

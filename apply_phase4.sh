@@ -53,15 +53,15 @@ AFTER INSERT, UPDATE
 AS
 BEGIN
   SET NOCOUNT ON;
-  -- 50230: a new summons is issued by a supervisor or by an officer assigned to the case
+  -- 50230: a new summons is issued by an SHO or senior command officer or by an officer assigned to the case
   IF EXISTS (SELECT 1 FROM inserted i
              JOIN dbo.case_participants cp ON cp.participant_id = i.participant_id
              WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.summons_id = i.summons_id)
-               AND dbo.fn_is_supervisor(i.issued_by) = 0
+               AND dbo.fn_is_sho_or_above(i.issued_by) = 0
                AND dbo.fn_has_active_assignment(i.issued_by, cp.case_id) = 0)
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 50230, 'Only a supervisor or an officer assigned to the case can issue a summons.', 1;
+    THROW 50230, 'Only an SHO or senior command officer or an officer assigned to the case can issue a summons.', 1;
   END
   -- 50231: once a summons has an outcome it is final
   IF EXISTS (SELECT 1 FROM deleted d WHERE d.status <> 'Issued')
@@ -99,8 +99,8 @@ BEGIN
       THROW 50236, 'The appear-by date cannot be before the issue date.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @issued_by)
       THROW 50237, 'The officer does not exist.', 1;
-    IF dbo.fn_is_supervisor(@issued_by) = 0 AND dbo.fn_has_active_assignment(@issued_by, @case_id) = 0
-      THROW 50230, 'Only a supervisor or an officer assigned to the case can issue a summons.', 1;
+    IF dbo.fn_is_sho_or_above(@issued_by) = 0 AND dbo.fn_has_active_assignment(@issued_by, @case_id) = 0
+      THROW 50230, 'Only an SHO or senior command officer or an officer assigned to the case can issue a summons.', 1;
 
     BEGIN TRANSACTION;
     INSERT INTO summons (participant_id, issued_by, issued_on, appear_by, reason)
@@ -142,8 +142,8 @@ BEGIN
 
     IF @status IS NULL THROW 50239, 'The summons does not exist.', 1;
     IF @status <> 'Issued' THROW 50240, 'This summons already has an outcome.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50241, 'Only a supervisor or an officer assigned to the case can record the outcome.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
+      THROW 50241, 'Only an SHO or senior command officer or an officer assigned to the case can record the outcome.', 1;
     IF @outcome = 'Appeared' AND @appeared_on IS NULL
       THROW 50242, 'A date of appearance is required when the person appeared.', 1;
 
@@ -280,7 +280,7 @@ INSERT @r (test, result, detail) VALUES ('13 Changing a finished summons directl
 -- who may issue
 DECLARE @case6 INT = (SELECT case_id FROM case_participants WHERE participant_id = 6);
 DECLARE @x INT = (SELECT TOP 1 officer_id FROM officers
-                  WHERE dbo.fn_is_supervisor(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case6) = 0
+                  WHERE dbo.fn_is_sho_or_above(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case6) = 0
                   ORDER BY officer_id);
 IF @x IS NULL
   INSERT @r (test, result, detail) VALUES ('14 An outsider cannot issue a summons', 'SKIP', 'no such officer in the seed');
@@ -290,24 +290,24 @@ BEGIN
   BEGIN TRANSACTION;
   BEGIN TRY EXEC dbo.sp_issue_summons 6, @x, @soon, 'x', NULL, @s OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('14 An officer who is not a supervisor and not assigned cannot issue', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('14 An officer who is not an SHO or senior command officer and not assigned cannot issue', CASE WHEN @msg LIKE '%SHO / SP or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
   SET @msg = 'no error';
   BEGIN TRANSACTION;
   BEGIN TRY INSERT INTO summons (participant_id, issued_by, appear_by, reason) VALUES (6, @x, @soon, 'x'); END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('15 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('15 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%SHO / SP or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 END
 
 DECLARE @ao INT, @ac INT, @ap INT;
 SELECT TOP 1 @ao = a.officer_id, @ac = a.case_id
 FROM case_assignments a
-WHERE a.end_date IS NULL AND dbo.fn_is_supervisor(a.officer_id) = 0
+WHERE a.end_date IS NULL AND dbo.fn_is_sho_or_above(a.officer_id) = 0
   AND EXISTS (SELECT 1 FROM case_participants p WHERE p.case_id = a.case_id)
 ORDER BY a.assignment_id;
 SELECT TOP 1 @ap = participant_id FROM case_participants WHERE case_id = @ac ORDER BY participant_id;
 IF @ao IS NULL
-  INSERT @r (test, result, detail) VALUES ('16 An assigned officer can issue a summons', 'SKIP', 'no assigned non-supervisor officer in the seed');
+  INSERT @r (test, result, detail) VALUES ('16 An assigned officer can issue a summons', 'SKIP', 'no assigned IO without SHO authority officer in the seed');
 ELSE
 BEGIN
   SET @s = NULL;

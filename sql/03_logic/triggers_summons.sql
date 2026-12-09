@@ -4,15 +4,15 @@ AFTER INSERT, UPDATE
 AS
 BEGIN
   SET NOCOUNT ON;
-  -- 50230: a new summons is issued by a supervisor or by an officer assigned to the case
+  -- 50230: a new summons is issued by an SHO/command officer or by an officer assigned to the case
   IF EXISTS (SELECT 1 FROM inserted i
              JOIN dbo.case_participants cp ON cp.participant_id = i.participant_id
              WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.summons_id = i.summons_id)
-               AND dbo.fn_is_supervisor(i.issued_by) = 0
+               AND dbo.fn_is_sho_or_above(i.issued_by) = 0
                AND dbo.fn_has_active_assignment(i.issued_by, cp.case_id) = 0)
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 50230, 'Only a supervisor or an officer assigned to the case can issue a summons.', 1;
+    THROW 50230, 'Only an SHO, SDPO, SP, or an officer assigned to the case can issue a summons.', 1;
   END
   -- 50231: once a summons has an outcome it is final
   IF EXISTS (SELECT 1 FROM deleted d WHERE d.status <> 'Issued')

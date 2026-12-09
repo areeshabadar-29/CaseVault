@@ -28,8 +28,8 @@ BEGIN
     SET @arrested_at = ISNULL(@arrested_at, SYSDATETIME());
     IF @arrested_at > CAST(SYSDATETIME() AS DATETIME2(0))
       THROW 50257, 'The arrest time cannot be in the future.', 1;
-    IF dbo.fn_is_supervisor(@arrested_by) = 0 AND dbo.fn_has_active_assignment(@arrested_by, @case_id) = 0
-      THROW 50250, 'Only a supervisor or an officer assigned to the case can record a custody.', 1;
+    IF dbo.fn_is_sho_or_above(@arrested_by) = 0 AND dbo.fn_has_active_assignment(@arrested_by, @case_id) = 0
+      THROW 50250, 'Only an SHO, SDPO, SP, or an officer assigned to the case can record a custody.', 1;
 
     BEGIN TRANSACTION;
     IF EXISTS (SELECT 1 FROM custody_records WITH (UPDLOCK, HOLDLOCK)
@@ -81,8 +81,8 @@ BEGIN
 
     IF @status IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50265, 'This custody has already ended. Remand cannot be added.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50263, 'Only a supervisor or an officer assigned to the case can record a remand.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
+      THROW 50263, 'Only an SHO, SDPO, SP, or an officer assigned to the case can record a remand.', 1;
 
     DECLARE @total INT, @last_until DATETIME2(0);
     SELECT @total = ISNULL(SUM(days_granted), 0), @last_until = MAX(remand_until)
@@ -137,8 +137,8 @@ BEGIN
     IF @status IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50261, 'This custody has already ended.', 1;
     IF @ended_at < @arrested THROW 50262, 'The custody cannot end before it began.', 1;
-    IF dbo.fn_is_supervisor(@ended_by) = 0 AND dbo.fn_has_active_assignment(@ended_by, @case_id) = 0
-      THROW 50263, 'Only a supervisor or an officer assigned to the case can end a custody.', 1;
+    IF dbo.fn_is_sho_or_above(@ended_by) = 0 AND dbo.fn_has_active_assignment(@ended_by, @case_id) = 0
+      THROW 50263, 'Only an SHO, SDPO, SP, or an officer assigned to the case can end a custody.', 1;
 
     UPDATE custody_records
     SET status = @outcome, ended_at = @ended_at, ended_by = @ended_by, end_note = @note

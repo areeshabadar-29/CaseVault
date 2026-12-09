@@ -84,7 +84,7 @@ Why a CHECK list here and lookup tables for case and incident statuses: duty_sta
 | --- | --- | --- |
 | leave_id | INT IDENTITY(1,1) PK | Surrogate key, referenced by case_assignments for Temporary Cover |
 | officer_id | INT NOT NULL, FK to officers | The officer on leave |
-| approved_by | INT NOT NULL, FK to officers | The supervisor who approved the leave |
+| approved_by | INT NOT NULL, FK to officers | The SHO / SP who approved the leave |
 | from_date | DATE NOT NULL | Leave works in whole days, so DATE rather than DATETIME |
 | to_date | DATE NOT NULL | Same; `CHECK (from_date <= to_date)` rejects wrong order (rule U37) |
 | reason | VARCHAR(255) NOT NULL | Short free-text reason |
@@ -169,6 +169,6 @@ A plain UNIQUE in SQL Server allows only one NULL, so uniqueness is a **filtered
 | transfer_id | INT IDENTITY, PK | |
 | evidence_id | INT FK evidence | |
 | from_officer_id, to_officer_id | INT FK officers | CHECK from <> to |
-| authorized_by | INT NULL FK officers | set only when a supervisor approves (holder on leave) |
+| authorized_by | INT NULL FK officers | set only when an SHO or senior command officer approves (holder on leave) |
 | transferred_at | DATETIME2 DEFAULT SYSDATETIME() | |
 | reason | VARCHAR(255) NOT NULL | |

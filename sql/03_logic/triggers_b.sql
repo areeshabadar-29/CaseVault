@@ -95,9 +95,22 @@ BEGIN
     FROM inserted i
     JOIN deleted d ON d.case_id = i.case_id
     WHERE i.status_id <> d.status_id
-      AND NOT EXISTS (SELECT 1
-                      FROM (VALUES (1,2),(1,5),(2,3),(2,4),(2,5),(3,4),(3,5),(4,3),(4,5),(5,6),(6,3),(6,4),(6,5)) t(f, t)
-                      WHERE t.f = d.status_id AND t.t = i.status_id))
+      AND NOT (
+        (d.status_id = 5 AND i.status_id = 6)
+        OR (d.status_id = 1 AND i.status_id IN (2, 5, 9))
+        OR (d.status_id = 2 AND i.status_id IN (3, 4, 5, 11))
+        OR (d.status_id = 3 AND i.status_id IN (4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19))
+        OR (d.status_id = 4 AND i.status_id IN (3, 5, 11, 12, 13, 14, 17, 18, 19))
+        OR (d.status_id = 6 AND i.status_id IN (3, 4, 5, 10, 11, 12, 13, 14, 17, 18, 19))
+        OR (d.status_id = 7 AND i.status_id IN (8, 5))
+        OR (d.status_id = 8 AND i.status_id IN (9, 5))
+        OR (d.status_id = 9 AND i.status_id IN (10, 5))
+        OR (d.status_id = 10 AND i.status_id IN (11, 3, 4, 5))
+        OR (d.status_id IN (11, 12, 13, 14, 15, 16) AND i.status_id IN (4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19))
+        OR (d.status_id = 17 AND i.status_id IN (14, 5))
+        OR (d.status_id = 18 AND i.status_id IN (6, 11, 5))
+        OR (d.status_id = 19 AND i.status_id IN (11, 5))
+      ))
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
     THROW 50210, 'Illegal case status change. For example a closed case can only be reopened.', 1;

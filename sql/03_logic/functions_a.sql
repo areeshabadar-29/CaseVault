@@ -1,6 +1,6 @@
--- fn_is_supervisor: 1 if the officer is Active and has an active Station Commander account, else 0.
+-- fn_is_sho_or_above: 1 if the officer is Active and has an active command role (SHO, SDPO, SP, DPO/CPO), else 0.
 -- Called by B's and C's procedures (H5).
-CREATE OR ALTER FUNCTION dbo.fn_is_supervisor (@officer_id INT)
+CREATE OR ALTER FUNCTION dbo.fn_is_sho_or_above (@officer_id INT)
 RETURNS BIT
 AS
 BEGIN
@@ -13,7 +13,7 @@ BEGIN
     JOIN officers o ON o.officer_id = ua.officer_id
     WHERE ua.officer_id = @officer_id
       AND ua.is_active = 1
-      AND r.role_name = 'Station Commander'
+      AND r.role_name IN ('SHO', 'SDPO', 'SP', 'DPO/CPO', 'Station Commander')
       AND o.duty_status = 'Active'
   )
     SET @result = 1;

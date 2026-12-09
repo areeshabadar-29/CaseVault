@@ -1,8 +1,8 @@
 -- =====================================================================
 -- S3  Duplicate report, original's case already closed       (owner: B, must pass)
--- EXPECTED RESULT (taskbook): the report is attached and flagged; the supervisor decides whether to reopen.
+-- EXPECTED RESULT (taskbook): the report is attached and flagged; the SHO decides whether to reopen.
 -- The case is NOT reopened automatically. A flag (an update note saying "consider reopening") is left on
--- the case, and only a supervisor can then reopen it.
+-- the case, and only an SHO, SDPO, or SP can then reopen it.
 -- Every step below must show PASS. Rolled back at the end. Run it in the casevault database.
 -- Uses: incident 3 and its case 3 (Closed).
 -- =====================================================================
@@ -30,9 +30,9 @@ INSERT @r VALUES ('The case is still Closed (nothing was reopened automatically)
   CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 5 THEN 'PASS' ELSE 'FAIL' END);
 
--- the supervisor decides to reopen
+-- the SP decides to reopen
 EXEC dbo.sp_change_case_status 3, 'Reopened', 1, 'Duplicate report shows the complainant has new information';
-INSERT @r VALUES ('Supervisor reopens the case (status 6)',
+INSERT @r VALUES ('SP reopens the case (status 6)',
   CAST((SELECT status_id FROM cases WHERE case_id = 3) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = 3) = 6 THEN 'PASS' ELSE 'FAIL' END);
 

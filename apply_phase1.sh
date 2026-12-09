@@ -92,7 +92,7 @@ if grep -q "\[rank\], duty_status" "$F"; then
   sed -i -E "s/^ \(([0-9]+), *([0-9]+), *(.*),'(Assistant Sub-Inspector|Sub-Inspector|Inspector|Superintendent)',('[A-Za-z ]+')\)/ (\1,\2,@@\4@@,\3,\5)/" "$F"
   sed -i "s/@@Superintendent@@/7/; s/@@Inspector@@/5/; s/@@Sub-Inspector@@/4/; s/@@Assistant Sub-Inspector@@/3/" "$F"
   if grep -q "@@" "$F" || grep -q "\[rank\]" "$F"; then echo "Officer seed edit failed - send me: sed -n 1,20p $F"; exit 1; fi
-  sed -i 's/^SET IDENTITY_INSERT officers OFF;/&\n\n-- Chain of command (Phase 1): who reports to whom. A supervisor always has a higher rank.\nUPDATE officers SET reports_to_officer_id = 1 WHERE officer_id IN (2, 9, 11);\nUPDATE officers SET reports_to_officer_id = 2 WHERE officer_id IN (3, 4);\nUPDATE officers SET reports_to_officer_id = 5 WHERE officer_id = 6;\nUPDATE officers SET reports_to_officer_id = 6 WHERE officer_id = 7;\nUPDATE officers SET reports_to_officer_id = 7 WHERE officer_id = 8;\nUPDATE officers SET reports_to_officer_id = 9 WHERE officer_id = 10;\nUPDATE officers SET reports_to_officer_id = 11 WHERE officer_id = 12;/' "$F"
+  sed -i 's/^SET IDENTITY_INSERT officers OFF;/&\n\n-- Chain of command (Phase 1): who reports to whom. an SHO or senior command officer always has a higher rank.\nUPDATE officers SET reports_to_officer_id = 1 WHERE officer_id IN (2, 9, 11);\nUPDATE officers SET reports_to_officer_id = 2 WHERE officer_id IN (3, 4);\nUPDATE officers SET reports_to_officer_id = 5 WHERE officer_id = 6;\nUPDATE officers SET reports_to_officer_id = 6 WHERE officer_id = 7;\nUPDATE officers SET reports_to_officer_id = 7 WHERE officer_id = 8;\nUPDATE officers SET reports_to_officer_id = 9 WHERE officer_id = 10;\nUPDATE officers SET reports_to_officer_id = 11 WHERE officer_id = 12;/' "$F"
   echo "officer seed updated"
 else
   echo "officer seed already updated, skipped"
@@ -194,10 +194,10 @@ INSERT @r (test, result, detail) VALUES ('Every station has exactly one current 
 BEGIN TRANSACTION;
 BEGIN TRY
   UPDATE officers SET reports_to_officer_id = 4 WHERE officer_id = 3;   -- both are Sub-Inspectors
-  INSERT @r (test, result, detail) VALUES ('Supervisor of equal rank is rejected', 'FAIL', 'no error was raised');
+  INSERT @r (test, result, detail) VALUES ('SHO / SP of equal rank is rejected', 'FAIL', 'no error was raised');
 END TRY
 BEGIN CATCH
-  INSERT @r (test, result, detail) VALUES ('Supervisor of equal rank is rejected', CASE WHEN ERROR_NUMBER() = 50202 THEN 'PASS' ELSE 'FAIL' END, ERROR_MESSAGE());
+  INSERT @r (test, result, detail) VALUES ('SHO / SP of equal rank is rejected', CASE WHEN ERROR_NUMBER() = 50202 THEN 'PASS' ELSE 'FAIL' END, ERROR_MESSAGE());
 END CATCH;
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 

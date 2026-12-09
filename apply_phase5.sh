@@ -88,15 +88,15 @@ AFTER INSERT, UPDATE
 AS
 BEGIN
   SET NOCOUNT ON;
-  -- 50250: a new custody record is made by a supervisor or an officer assigned to the case
+  -- 50250: a new custody record is made by an SHO or senior command officer or an officer assigned to the case
   IF EXISTS (SELECT 1 FROM inserted i
              JOIN dbo.case_participants cp ON cp.participant_id = i.participant_id
              WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.custody_id = i.custody_id)
-               AND dbo.fn_is_supervisor(i.arrested_by) = 0
+               AND dbo.fn_is_sho_or_above(i.arrested_by) = 0
                AND dbo.fn_has_active_assignment(i.arrested_by, cp.case_id) = 0)
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-    THROW 50250, 'Only a supervisor or an officer assigned to the case can record a custody.', 1;
+    THROW 50250, 'Only an SHO or senior command officer or an officer assigned to the case can record a custody.', 1;
   END
   -- 50251: once custody has ended the record is final
   IF EXISTS (SELECT 1 FROM deleted d WHERE d.status <> 'In Custody')
@@ -169,8 +169,8 @@ BEGIN
     SET @arrested_at = ISNULL(@arrested_at, SYSDATETIME());
     IF @arrested_at > SYSDATETIME()
       THROW 50257, 'The arrest time cannot be in the future.', 1;
-    IF dbo.fn_is_supervisor(@arrested_by) = 0 AND dbo.fn_has_active_assignment(@arrested_by, @case_id) = 0
-      THROW 50250, 'Only a supervisor or an officer assigned to the case can record a custody.', 1;
+    IF dbo.fn_is_sho_or_above(@arrested_by) = 0 AND dbo.fn_has_active_assignment(@arrested_by, @case_id) = 0
+      THROW 50250, 'Only an SHO or senior command officer or an officer assigned to the case can record a custody.', 1;
 
     BEGIN TRANSACTION;
     IF EXISTS (SELECT 1 FROM custody_records WITH (UPDLOCK, HOLDLOCK)
@@ -219,8 +219,8 @@ BEGIN
 
     IF @status IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50265, 'This custody has already ended. Remand cannot be added.', 1;
-    IF dbo.fn_is_supervisor(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
-      THROW 50263, 'Only a supervisor or an officer assigned to the case can record a remand.', 1;
+    IF dbo.fn_is_sho_or_above(@recorded_by) = 0 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 0
+      THROW 50263, 'Only an SHO or senior command officer or an officer assigned to the case can record a remand.', 1;
 
     DECLARE @total INT, @last_until DATETIME2(0);
     SELECT @total = ISNULL(SUM(days_granted), 0), @last_until = MAX(remand_until)
@@ -275,8 +275,8 @@ BEGIN
     IF @status IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50261, 'This custody has already ended.', 1;
     IF @ended_at < @arrested THROW 50262, 'The custody cannot end before it began.', 1;
-    IF dbo.fn_is_supervisor(@ended_by) = 0 AND dbo.fn_has_active_assignment(@ended_by, @case_id) = 0
-      THROW 50263, 'Only a supervisor or an officer assigned to the case can end a custody.', 1;
+    IF dbo.fn_is_sho_or_above(@ended_by) = 0 AND dbo.fn_has_active_assignment(@ended_by, @case_id) = 0
+      THROW 50263, 'Only an SHO or senior command officer or an officer assigned to the case can end a custody.', 1;
 
     UPDATE custody_records
     SET status = @outcome, ended_at = @ended_at, ended_by = @ended_by, end_note = @note
@@ -474,7 +474,7 @@ INSERT @r (test, result, detail) VALUES ('22 Changing an ended custody directly 
 -- who may record a custody
 DECLARE @case3 INT = (SELECT case_id FROM case_participants WHERE participant_id = 3);
 DECLARE @x INT = (SELECT TOP 1 officer_id FROM officers
-                  WHERE dbo.fn_is_supervisor(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case3) = 0
+                  WHERE dbo.fn_is_sho_or_above(officer_id) = 0 AND dbo.fn_has_active_assignment(officer_id, @case3) = 0
                   ORDER BY officer_id);
 IF @x IS NULL
   INSERT @r (test, result, detail) VALUES ('23 An outsider cannot record a custody', 'SKIP', 'no such officer in the seed');
@@ -484,13 +484,13 @@ BEGIN
   BEGIN TRANSACTION;
   BEGIN TRY EXEC dbo.sp_start_custody 3, @x, 'x', 1, NULL, @c OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('23 An officer who is not a supervisor and not assigned cannot record a custody', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('23 An officer who is not an SHO or senior command officer and not assigned cannot record a custody', CASE WHEN @msg LIKE '%SHO / SP or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
   SET @msg = 'no error';
   BEGIN TRANSACTION;
   BEGIN TRY INSERT INTO custody_records (participant_id, arrested_by, station_id, grounds) VALUES (3, @x, 1, 'x'); END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-  INSERT @r (test, result, detail) VALUES ('24 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%supervisor or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+  INSERT @r (test, result, detail) VALUES ('24 The trigger blocks the same thing on a direct insert', CASE WHEN @msg LIKE '%SHO / SP or an officer assigned%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 END
 
 SELECT n, test, result, detail FROM @r ORDER BY n;

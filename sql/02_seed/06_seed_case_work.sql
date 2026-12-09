@@ -1,6 +1,6 @@
 -- 06_seed_case_work.sql  (Member B)
 -- Assignments, related cases and the investigation timeline.
--- Officers: 1 Tariq (supervisor), 5 Imran (supervisor), 4 Hina (on leave from 20 Nov, leave_id 1)
+-- Officers: 1 Tariq (SP Investigation), 5 Imran (SP Operations), 4 Hina (on leave from 20 Nov, leave_id 1)
 
 -- ---- Assignments ----
 -- Officer 2 is on cases 1 and 2 (one officer, many cases). Case 1 has two officers (a team).
@@ -50,7 +50,7 @@ INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_statu
  (3, 5, 1, 2,    'Assigned to Sana Malik', '2026-10-12T11:30:00'),
  (3, 6, 2, 3,    'Fingerprints lifted from the window latch', '2026-10-12T12:30:00'),
  (3, 6, 3, 5,    'No suspect identified and all evidence has a final disposition; closed as unsolved', '2026-11-06T10:00:00'),
- (3, 5, NULL, NULL, 'Duplicate report (incident 12) attached to this closed case; supervisor to decide whether to reopen', '2026-11-20T12:15:00'),
+ (3, 5, NULL, NULL, 'Duplicate report (incident 12) attached to this closed case; SHO to decide whether to reopen', '2026-11-20T12:15:00'),
  -- case 4
  (4, 5, NULL, 1, 'Case opened from incident 4', '2026-11-09T11:45:00'),
  (4, 5, 1, 2,    'Assigned to Sana Malik with Usman Ali supporting', '2026-11-09T12:15:00'),
@@ -61,7 +61,7 @@ INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_statu
  (5, 1, 1, 2,    'Assigned to Nadia Hussain', '2026-10-10T15:00:00'),
  (5, 9, 2, 3,    'Bank transfer records collected', '2026-10-10T15:30:00'),
  (5, 9, 3, 5,    'Suspect charged and records returned; closed as resolved', '2026-10-30T11:00:00'),
- (5, 1, 5, 6,    'Reopened by supervisor: the complainant reported further losses from the same caller', '2026-11-22T09:00:00'),
+ (5, 1, 5, 6,    'Reopened by SP Investigation: the complainant reported further losses from the same caller', '2026-11-22T09:00:00'),
  -- case 6 (reassignment)
  (6, 1, NULL, 1, 'Case opened from incident 6', '2026-11-12T09:00:00'),
  (6, 1, 1, 2,    'Assigned to Kamran Butt', '2026-11-12T09:15:00'),
@@ -71,7 +71,7 @@ INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_statu
  (7, 1, NULL, 1, 'Case opened from incident 7', '2026-11-14T09:00:00'),
  (7, 1, 1, 2,    'Assigned to Hina Raza', '2026-11-14T09:30:00'),
  (7, 4, 2, 3,    'Duplicate shop key found near the back door', '2026-11-14T16:30:00'),
- (7, 1, NULL, NULL, 'Hina Raza on leave from 20 Nov; Bilal Ahmed added as temporary cover and the evidence handed over with supervisor authorization', '2026-11-21T09:30:00'),
+ (7, 1, NULL, NULL, 'Hina Raza on leave from 20 Nov; Bilal Ahmed added as temporary cover and the evidence handed over with SP authorization', '2026-11-21T09:30:00'),
  -- case 8 (waiting for an investigator)
  (8, 5, NULL, 1, 'Case opened from incident 8; waiting for an investigator', '2026-11-26T09:00:00');
 GO

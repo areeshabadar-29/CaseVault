@@ -2,7 +2,7 @@
 -- TEST: sp_assign_officer          (Member B)
 -- EXPECTED RESULT: every row shows PASS. Error tests first (nothing changes),
 -- then success tests inside a transaction that is rolled back at the end.
--- Seed facts used: supervisors = officers 1 and 5; officer 4 is On Leave;
+-- Seed facts used: SPs = officers 1 and 5; officer 4 is On Leave;
 -- case 3 is Closed; case 8 is Open Unassigned with no assignments;
 -- case 1 has officer 2 Primary, officer 3 Support; case 7 has officer 4 (on leave) Primary.
 -- =====================================================================
@@ -12,7 +12,7 @@ DECLARE @msg VARCHAR(200);
 
 -- ---------- error tests ----------
 BEGIN TRY EXEC dbo.sp_assign_officer 8, 6, 'Primary', NULL, NULL, 2; SET @msg = 'no error'; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
-INSERT @r VALUES ('Non-supervisor rejected (U14)', 'Only a supervisor...', @msg, CASE WHEN @msg LIKE 'Only a supervisor%' THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('IO without SHO/SP authority rejected (U14)', 'Only an SHO...', @msg, CASE WHEN @msg LIKE 'Only an SHO, SDPO, or senior command officer%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_assign_officer 8, 4, 'Primary', NULL, NULL, 1; SET @msg = 'no error'; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('Officer on leave rejected (U24)', 'Only an Active officer...', @msg, CASE WHEN @msg LIKE 'Only an Active officer%' THEN 'PASS' ELSE 'FAIL' END);

@@ -85,7 +85,7 @@ EOF
 cat > sql/02_seed/12_seed_firs.sql <<'EOF'
 -- 12_seed_firs.sql  (Phase 2)
 -- One FIR for each incident that became a case (incidents 1-8). The FIR is registered when the
--- supervisor opens the case, so registered_at is the review time of the incident.
+-- SHO / SP opens the case, so registered_at is the review time of the incident.
 -- Numbers run per station per year in the order the FIRs were registered.
 SET QUOTED_IDENTIFIER ON;
 GO

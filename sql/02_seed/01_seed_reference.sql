@@ -2,7 +2,7 @@
 SET IDENTITY_INSERT roles ON;
 INSERT INTO roles (role_id, role_name, description) VALUES
  (1,'Admin','Manages users and system settings'),
- (2,'Station Commander','Supervisor: reviews incidents, assigns officers, approves leave'),
+ (2,'SHO','Station House Officer: reviews incidents, assigns IOs, approves leave'),
  (3,'Investigating Officer','Works on assigned cases'),
  (4,'Evidence Custodian','Handles evidence custody and transfers'),
  (5,'Auditor','Read-only access to audit data');

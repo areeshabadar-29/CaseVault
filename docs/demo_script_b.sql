@@ -40,7 +40,7 @@ SELECT * FROM v_similar_incident_candidates
 WHERE incident_1 IN (SELECT v FROM #d) AND incident_2 IN (SELECT v FROM #d);
 
 -- ====================================================================
--- STEP 3: the supervisor marks the second report a duplicate (S1)
+-- STEP 3: the SHO / SP marks the second report a duplicate (S1)
 -- Expect: Y is status 4 (Duplicate) and points at X; X is status 2 (Under Review); no case link for Y.
 -- Say: "Original has no case yet: mark only, no new case. This is scenario S1."
 -- ====================================================================
@@ -50,7 +50,7 @@ SELECT incident_id, incident_status_id, duplicate_of_incident_id, reviewed_by, r
 SELECT COUNT(*) AS case_links_for_duplicate FROM case_incidents WHERE incident_id = @y;
 
 -- ====================================================================
--- STEP 4: the supervisor opens a case for the original (tables: cases, case_incidents, investigation_updates)
+-- STEP 4: the SHO / SP opens a case for the original (tables: cases, case_incidents, investigation_updates)
 -- Expect: a new case with status 1 (Open Unassigned); two links, X as Original and Y as Duplicate Report; one update note.
 -- Say: "The earlier duplicate joins the case automatically. One case, two reports."
 -- ====================================================================
@@ -78,7 +78,7 @@ SELECT TOP 1 update_note FROM investigation_updates WHERE case_id = @c ORDER BY 
 -- ====================================================================
 -- STEP 6: assign investigators (table: case_assignments)
 -- Expect: Primary officer 2 and Support officer 3, both active; the case is now status 2 (Open Assigned).
--- Say: "Only a supervisor assigns, only an Active officer can be assigned, and the first Primary moves the case to Open Assigned."
+-- Say: "Only an SHO or senior command officer assigns, only an Active officer can be assigned, and the first Primary moves the case to Open Assigned."
 -- ====================================================================
 DECLARE @c INT = (SELECT v FROM #d WHERE k='C');
 EXEC dbo.sp_assign_officer @c, 2, 'Primary', NULL, NULL, 1;
@@ -105,9 +105,9 @@ EXEC dbo.sp_link_related_cases @c, 8, 'Same Method', 'Suspected', 2, NULL, 'Same
 SELECT case_id_1, case_id_2, relationship_type, relationship_status FROM case_relationships WHERE case_id_2 = @c OR case_id_1 = @c;
 
 -- ====================================================================
--- STEP 9: close the case (supervisor only)
+-- STEP 9: close the case (SHO / SP only)
 -- Expect: status 5, a closing time and the outcome Unsolved; the assignments now have an end date.
--- Say: "Closing needs a supervisor, an outcome, at least one update and no open evidence. Active assignments end, nothing is deleted."
+-- Say: "Closing needs an SHO or senior command officer, an outcome, at least one update and no open evidence. Active assignments end, nothing is deleted."
 -- ====================================================================
 DECLARE @c INT = (SELECT v FROM #d WHERE k='C');
 EXEC dbo.sp_change_case_status @c, 'Closed', 1, 'No further leads', 'Unsolved';
@@ -115,9 +115,9 @@ SELECT status_id, closed_at, closure_outcome FROM cases WHERE case_id = @c;
 SELECT assignment_type, end_date FROM case_assignments WHERE case_id = @c;
 
 -- ====================================================================
--- STEP 10: a duplicate arrives after closure (S3), and the supervisor reopens
+-- STEP 10: a duplicate arrives after closure (S3), and the SHO / SP reopens
 -- Expect: the note contains "consider reopening" and the case is still status 5; after the reopen it is status 6.
--- Say: "Closed case: attach and flag, never reopen automatically. The supervisor decides, with a reason. Scenario S3."
+-- Say: "Closed case: attach and flag, never reopen automatically. The SHO / SP decides, with a reason. Scenario S3."
 -- ====================================================================
 INSERT INTO incidents (category_id, location_id, station_id, incident_status_id, reported_by, complainant_id, occurred_at, reported_at)
 SELECT category_id, location_id, station_id, 1, reported_by, complainant_id, occurred_at, DATEADD(DAY, 3, reported_at) FROM incidents WHERE incident_id = 8;

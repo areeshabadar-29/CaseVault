@@ -24,17 +24,24 @@ export default function Analytics({ user }) {
 
   const k = a.data.kpis;
   const scope = a.data.scope;
-  const canPickStation = scope.level !== 'Station';
+  const canPickStation = scope.level === 'Sub-Division' || scope.level === 'District';
+  const scopeLabel =
+    scope.level === 'Beat Area' ? (scope.area || scope.station) :
+    scope.level === 'Station' ? scope.station :
+    scope.level === 'Sub-Division' ? scope.sub_division : scope.district;
+  const stationOptions = scope.level === 'Sub-Division' && user?.sub_division_id
+    ? lk.data.stations.filter(s => s.sub_division_id === user.sub_division_id)
+    : lk.data.stations;
 
   return (
     <>
-      <Card title={`Crime Analytics (${scope.level} Scope: ${scope.level === 'Station' ? scope.station : scope.level === 'Sub-Division' ? scope.sub_division : scope.district})`}
+      <Card title={`Crime Analytics (${scope.level} Scope: ${scopeLabel})`}
         action={
           <div className="row-actions">
             {canPickStation && (
               <select style={{ width: 210 }} value={station} onChange={e => setStation(e.target.value)}>
                 <option value="">All stations in scope</option>
-                {lk.data.stations.map(s => <option key={s.station_id} value={s.station_id}>{s.station_name}</option>)}
+                {stationOptions.map(s => <option key={s.station_id} value={s.station_id}>{s.station_name}</option>)}
               </select>
             )}
             <select style={{ width: 190 }} value={category} onChange={e => setCategory(e.target.value)}>

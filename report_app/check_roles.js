@@ -78,10 +78,12 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       username: 'fdo.gulberg', label: 'Front Desk (Constable)',
       expectedPerms: ['incident.report', 'incident.view_own'],
       allowGets: ['/dashboard', '/incidents'],
-      forbidGets: ['/cases', '/custody', '/fir', '/analytics', '/audit', '/admin/users'],
+      forbidGets: ['/cases', '/custody', '/fir', '/analytics', '/audit', '/admin/users', '/leaves'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
-        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }]
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/officers/2/leave', { from_date: '2026-12-20', to_date: '2026-12-25', cover_officer_id: 3 }],
+        ['/cases/1/evidence', { description: 'unauthorized' }]
       ]
     },
     {
@@ -108,10 +110,11 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     {
       username: 'tariq.mahmood', label: 'SHO Gulberg (Inspector)',
       expectedPerms: ['incident.review', 'fir.register', 'case.assign', 'case.close', 'finalreport.forward', 'custody.supervise', 'station.read'],
-      allowGets: ['/dashboard', '/incidents', '/cases', '/fir', '/custody', '/analytics', '/hotspots', '/officers'],
+      allowGets: ['/dashboard', '/incidents', '/cases', '/fir', '/custody', '/analytics', '/hotspots', '/officers', '/leaves'],
       forbidGets: ['/audit', '/admin/users'],
       forbidPosts: [
         ['/cases/1/diary', { update_note: 'SHO not IO' }],
+        ['/cases/1/evidence', { description: 'SHO not IO' }],
         ['/cases/1/final-reports', { report_type: 'Untraced', summary: 'x' }],
         ['/final-reports/1/check', {}],
         ['/final-reports/1/approve', {}],
@@ -122,11 +125,12 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       username: 'ayesha.khan', label: 'IO Gulberg (SI)',
       expectedPerms: ['case.update_diary', 'statement.record', 'evidence.collect', 'summons.issue', 'suspect.identify', 'arrest.record', 'remand.apply', 'finalreport.prepare', 'hearing.record'],
       allowGets: ['/dashboard', '/cases', '/cases/1', '/summons', '/custody', '/court'],
-      forbidGets: ['/incidents', '/analytics', '/audit', '/admin/users'],
+      forbidGets: ['/incidents', '/analytics', '/audit', '/admin/users', '/leaves'],
       forbidPosts: [
         ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/officers/2/leave', { from_date: '2026-12-20', to_date: '2026-12-25', cover_officer_id: 3 }],
         ['/final-reports/1/forward', {}],
         ['/final-reports/1/check', {}]
       ]
@@ -145,21 +149,23 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       username: 'custody.gulberg', label: 'Custody Duty Officer (HC)',
       expectedPerms: ['custody.record_entry', 'custody.record_exit', 'custody.record_production', 'custody.view_board'],
       allowGets: ['/dashboard', '/custody'],
-      forbidGets: ['/cases', '/incidents', '/fir', '/analytics', '/audit', '/admin/users'],
+      forbidGets: ['/cases', '/incidents', '/fir', '/analytics', '/audit', '/admin/users', '/leaves'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/custody/2/remand', { days: 2 }],
-        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }]
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/cases/1/evidence', { description: 'custody officer cannot collect' }]
       ]
     },
     {
       username: 'beat.gulberg', label: 'Beat Officer (Constable)',
       expectedPerms: ['beat.report', 'hotspots.area', 'analytics.area'],
       allowGets: ['/dashboard', '/beat-reports', '/hotspots', '/analytics'],
-      forbidGets: ['/cases', '/incidents', '/custody', '/fir', '/audit', '/admin/users'],
+      forbidGets: ['/cases', '/incidents', '/custody', '/fir', '/audit', '/admin/users', '/leaves'],
       forbidPosts: [
         ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
-        ['/cases/1/status', { new_status: 'On Hold', note: 'x' }]
+        ['/cases/1/status', { new_status: 'On Hold', note: 'x' }],
+        ['/cases/1/evidence', { description: 'beat officer cannot collect' }]
       ]
     },
     {
@@ -175,7 +181,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     {
       username: 'sdpo.cantt', label: 'SDPO Cantt Circle (DSP)',
       expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'analytics.subdivision', 'hotspots.subdivision'],
-      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers'],
+      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/leaves'],
       forbidGets: ['/audit', '/admin/users'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
@@ -205,14 +211,16 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     {
       username: 'ccpo.lahore', label: 'DPO / CPO (DIG, Read-Only)',
       expectedPerms: ['district.read', 'analytics.district', 'hotspots.district', 'workload.view', 'audit.view'],
-      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/audit'],
+      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/audit', '/leaves'],
       forbidGets: ['/admin/users'],
       forbidPosts: [
         ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
         ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }],
-        ['/final-reports/1/approve', {}]
+        ['/final-reports/1/approve', {}],
+        ['/officers/2/leave', { from_date: '2026-12-20', to_date: '2026-12-25', cover_officer_id: 3 }],
+        ['/cases/1/evidence', { description: 'CPO read-only' }]
       ]
     },
     {
@@ -223,7 +231,9 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       forbidPosts: [
         ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
-        ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }]
+        ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }],
+        ['/officers/2/leave', { from_date: '2026-12-20', to_date: '2026-12-25', cover_officer_id: 3 }],
+        ['/cases/1/evidence', { description: 'Admin cannot collect' }]
       ]
     },
     {
@@ -268,11 +278,18 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
   record('tariq.mahmood', 'SHO Gulberg (Report Scope)', 'SCOPE GET /report/workload?station_id=2', '200 St1',
     `${shoRep.status} (${(shoRep.data?.rows || []).length} rows)`, shoOnlySt1);
 
+  const shoLeaveOther = await req('POST', '/officers/6/leave', sho.token, { from_date: '2026-12-20', to_date: '2026-12-25', cover_officer_id: 7 });
+  record('tariq.mahmood', 'SHO Gulberg (Leave Scope)', 'SCOPE POST /officers/6/leave', '403', String(shoLeaveOther.status), shoLeaveOther.status === 403);
+  const shoEndOther = await req('POST', '/officers/6/leave/end', sho.token, {});
+  record('tariq.mahmood', 'SHO Gulberg (Leave Scope)', 'SCOPE POST /officers/6/leave/end', '403', String(shoEndOther.status), shoEndOther.status === 403);
+
   const io = await login('ayesha.khan'); // Assigned to Cases 1 & 2; NOT Case 7 (Gulberg) or Case 6 (Anarkali)
   const ioCases = await req('GET', '/cases', io.token);
   const myIds = new Set((ioCases.data || []).map(c => c.case_id));
   const ioIdor = await req('GET', '/cases/7/statements', io.token);
   record('ayesha.khan', 'IO Gulberg (IDOR Guard)', 'SCOPE GET /cases/7/statements', '404', String(ioIdor.status), ioIdor.status === 404);
+  const ioEvUnassigned = await req('POST', '/cases/7/evidence', io.token, { description: 'unassigned case test' });
+  record('ayesha.khan', 'IO Gulberg (Evidence Guard)', 'ASSIGN POST /cases/7/evidence', '400', String(ioEvUnassigned.status), ioEvUnassigned.status === 400);
   for (const ep of ['/custody', '/court', '/evidence', '/bail']) {
     const r = await req('GET', ep, io.token);
     const scoped = r.status === 200 && Array.isArray(r.data) && r.data.every(row => myIds.has(row.case_id));

@@ -42,6 +42,9 @@ export default function CaseDetail({ id, user, perms }) {
   const canLink      = hasAny('case.link', 'case.status');
   const canTeam      = has('team.create');
   const canConfirmLk = hasAny('case.status', 'case.reassign');
+  const canCollect   = has('evidence.collect');
+  const canEvidAct   = hasAny('evidence.custody', 'evidence.collect');
+  const canEvidXfer  = hasAny('evidence.custody', 'evidence.collect', 'case.assign');
 
   const post = (path, body) => api(path, { method: 'POST', body });
   const open = m => setModal(m);
@@ -215,7 +218,27 @@ export default function CaseDetail({ id, user, perms }) {
         { name: 'note', label: 'Order Note', type: 'textarea' }
       ]}
       initial={{ sp_approved_by: user.officer_id }}
-      onSubmit={v => post('/cases/' + caseId + '/teams', v)} />
+      onSubmit={v => post('/cases/' + caseId + '/teams', v)} />,
+
+    collectEvid: <FormModal title="Collect Physical Evidence" sub={'Case ' + caseId + ' — assigned IO becomes initial holder in chain of custody.'} submit="Collect evidence" onClose={close}
+      fields={[
+        { name: 'description', label: 'Evidence Description *', type: 'textarea', required: true, placeholder: 'e.g. Sealed CCTV hard drive recovered from Liberty Market shop #14' },
+        { name: 'location_id', label: 'Collection Location (optional)', type: 'select', options: opts(L.locations.filter(l => l.station_id === c.station_id), 'location_id', l => `${l.area_name} — ${l.address}`) }
+      ]}
+      onSubmit={v => post('/cases/' + caseId + '/evidence', v)} />,
+
+    transferEvid: m => <FormModal title={`Transfer Evidence #${m.evidence_id}`} sub={`${m.description} (Current holder: ${m.holder}). Chain of custody is immutable.`} submit="Record handover" onClose={close}
+      fields={[
+        { name: 'to_officer_id', label: 'Receiving Active Officer *', type: 'select', required: true, options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.officer_id !== m.current_holder_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.designation_name || o.branch} · ${o.station_name})`) },
+        { name: 'authorized_by', label: 'SHO Authorization (required if holder is On Leave)', type: 'select', options: opts(shosAndAbove, 'officer_id', o => `${o.full_name} (${o.designation_name || o.rank_name})`) },
+        { name: 'reason', label: 'Reason for Handover *', type: 'textarea', required: true }
+      ]}
+      initial={{ authorized_by: m.current_holder_id !== user.officer_id && canAssign ? user.officer_id : '' }}
+      onSubmit={v => post('/evidence/' + m.evidence_id + '/transfer', { ...v, from_officer_id: m.current_holder_id })} />,
+
+    dispEvid: m => <FormModal title={`Update Evidence #${m.evidence_id} Disposition`} sub={m.description} submit="Save disposition" onClose={close}
+      fields={[{ name: 'new_status', label: 'New Disposition Status', type: 'select', required: true, options: ['In Lab', 'Sent to Court', 'Returned', 'Destroyed'].map(x => ({ value: x, label: x })) }]}
+      onSubmit={v => post('/evidence/' + m.evidence_id + '/disposition', v)} />
   };
 
   const form = modal && (typeof forms[modal.k] === 'function' ? forms[modal.k](modal.row) : forms[modal.k]);
@@ -400,11 +423,17 @@ export default function CaseDetail({ id, user, perms }) {
         </Card>)}
 
       {tab === 'Evidence' && (
-        <Card title="Evidence">
+        <Card title="Evidence & Chain of Custody" action={btn(canCollect, '+ Collect Evidence', 'collectEvid', null, 'btn sm gold')}>
           <Table rows={d.evidence} empty="No evidence collected." cols={[
             { h: '#', k: 'evidence_id' }, { h: 'Item', k: 'description' },
             { h: 'Collected', f: r => fmtDT(r.collected_at) }, { h: 'Holder', k: 'holder' },
-            { h: 'Status', f: r => <Pill>{r.disposition_status}</Pill> }
+            { h: 'Status', f: r => <Pill>{r.disposition_status}</Pill> },
+            { h: '', f: r => ['In Custody', 'In Lab'].includes(r.disposition_status) ? (
+              <div className="row-actions">
+                {btn(canEvidXfer, 'Transfer', 'transferEvid', r, 'btn sm')}
+                {btn(canEvidAct, 'Disposition', 'dispEvid', r, 'btn sm ghost')}
+              </div>
+            ) : '' }
           ]} />
         </Card>)}
 

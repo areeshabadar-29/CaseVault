@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Card, Table, Pill, useData, Loading, fmtDate, fmtDT } from '../ui';
+import { api } from '../api';
+import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
 
 const caseLink = r => r.case_id ? <a className="link" href={'#/case/' + r.case_id}>Case {r.case_id}</a> : '';
+const opts = (list, v, l) => (list || []).map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
 function List({ path, title, note, cols }) {
   const s = useData(path);
@@ -69,12 +71,58 @@ export const Court = () => <List path="/court" title="Court Calendar"
     { h: 'Status', f: r => <Pill>{r.status}</Pill> }, { h: 'Outcome', k: 'outcome_note', cls: 'small' }
   ]} />;
 
-export const Evidence = () => <List path="/evidence" title="Evidence"
-  cols={[
-    { h: '#', k: 'evidence_id' }, { h: 'Case', f: caseLink }, { h: 'Station', k: 'station_name' },
-    { h: 'Item', k: 'description' }, { h: 'Collected', f: r => fmtDT(r.collected_at) },
-    { h: 'Holder', k: 'holder' }, { h: 'Status', f: r => <Pill>{r.disposition_status}</Pill> }
-  ]} />;
+export function Evidence({ user, perms }) {
+  const s = useData('/evidence');
+  const lk = useData('/lookups');
+  const [modal, setModal] = useState(null);
+  const [msg, setMsg] = useState('');
+  if (!s.data || !lk.data) return <Loading state={s.error ? s : lk} />;
+
+  const canDisp = Boolean(perms && (perms.has('evidence.custody') || perms.has('evidence.collect')));
+  const canXfer = Boolean(perms && (perms.has('evidence.custody') || perms.has('evidence.collect') || perms.has('case.assign')));
+  const canCases = Boolean(perms && (perms.has('case.update_diary') || perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read')));
+  const done = (ok, text) => { setModal(null); if (ok) { setMsg(text); s.reload(); } };
+
+  return (
+    <>
+      {msg && <div className="ok">{msg}</div>}
+      <Card title={`Evidence & Chain of Custody (${s.data.length})`}>
+        <Table rows={s.data} cols={[
+          { h: '#', k: 'evidence_id' },
+          { h: 'Case', f: r => canCases ? caseLink(r) : `Case ${r.case_id}` },
+          { h: 'Station', k: 'station_name' },
+          { h: 'Item', k: 'description' },
+          { h: 'Collected', f: r => fmtDT(r.collected_at) },
+          { h: 'Holder', k: 'holder' },
+          { h: 'Status', f: r => <Pill>{r.disposition_status}</Pill> },
+          { h: '', f: r => ['In Custody', 'In Lab'].includes(r.disposition_status) && (canXfer || canDisp) ? (
+            <div className="row-actions">
+              {canXfer && <button className="btn sm gold" onClick={() => setModal({ k: 'xfer', row: r })}>Transfer</button>}
+              {canDisp && <button className="btn sm ghost" onClick={() => setModal({ k: 'disp', row: r })}>Disposition</button>}
+            </div>
+          ) : '' }
+        ]} />
+      </Card>
+      {modal?.k === 'xfer' && (
+        <FormModal title={`Transfer Evidence #${modal.row.evidence_id}`} sub={`${modal.row.description} (Current holder: ${modal.row.holder})`} submit="Record Handover"
+          fields={[
+            { name: 'to_officer_id', label: 'Receiving Active Officer *', type: 'select', required: true, options: opts(lk.data.officers.filter(o => o.duty_status === 'Active' && o.officer_id !== modal.row.current_holder_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.station_name})`) },
+            { name: 'authorized_by', label: 'SHO Authorization (required if holder is On Leave)', type: 'select', options: opts(lk.data.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 4), 'officer_id', o => `${o.full_name} (${o.designation_name || o.rank_name})`) },
+            { name: 'reason', label: 'Reason for Handover *', type: 'textarea', required: true }
+          ]}
+          initial={{ authorized_by: modal.row.current_holder_id !== user?.officer_id && perms?.has('case.assign') ? user.officer_id : '' }}
+          onSubmit={v => api('/evidence/' + modal.row.evidence_id + '/transfer', { method: 'POST', body: { ...v, from_officer_id: modal.row.current_holder_id } })}
+          onClose={ok => done(ok, 'Evidence handover recorded.')} />
+      )}
+      {modal?.k === 'disp' && (
+        <FormModal title={`Update Evidence #${modal.row.evidence_id} Disposition`} sub={modal.row.description} submit="Save Disposition"
+          fields={[{ name: 'new_status', label: 'New Disposition Status', type: 'select', required: true, options: ['In Lab', 'Sent to Court', 'Returned', 'Destroyed'].map(x => ({ value: x, label: x })) }]}
+          onSubmit={v => api('/evidence/' + modal.row.evidence_id + '/disposition', { method: 'POST', body: v })}
+          onClose={ok => done(ok, 'Evidence disposition updated.')} />
+      )}
+    </>
+  );
+}
 
 export const Audit = () => <List path="/audit" title="Audit Log (Latest 300)"
   cols={[
@@ -82,23 +130,95 @@ export const Audit = () => <List path="/audit" title="Audit Log (Latest 300)"
     { h: 'Table', k: 'table_name' }, { h: 'Record', k: 'record_id' }, { h: 'When', f: r => fmtDT(r.logged_at) }
   ]} />;
 
-export function Officers() {
-  const s = useData('/officers');
-  const [q, setQ] = useState('');
-  if (!s.data) return <Loading state={s} />;
-  const rows = s.data.filter(o => !q || JSON.stringify(o).toLowerCase().includes(q.toLowerCase()));
+function LeaveHistoryCard({ refreshKey }) {
+  const lv = useData('/leaves', [refreshKey]);
+  if (!lv.data) return <Loading state={lv} />;
   return (
-    <Card title={`Officers, Ranks & Designations (${rows.length})`} action={<input style={{ width: 220 }} placeholder="Search..." value={q} onChange={e => setQ(e.target.value)} />}>
-      <Table rows={rows} cols={[
-        { h: 'Name', f: r => <b>{r.full_name}</b> },
-        { h: 'Rank', f: r => <span>{r.rank_name} <span className="muted small">({r.rank_code}{r.is_gazetted ? ' · Gazetted' : ''})</span></span> },
-        { h: 'Designation', f: r => <Pill>{r.designation_name || '-'}</Pill> },
-        { h: 'Branch', k: 'branch' },
-        { h: 'Station', f: r => <span>{r.station_name}<div className="muted small">{r.sub_division_name}</div></span> },
-        { h: 'Reports to', k: 'reports_to' },
-        { h: 'Open cases', k: 'open_cases' },
-        { h: 'Duty', f: r => <Pill>{r.duty_status}</Pill> }
+    <Card title={`Officer Leave & Temporary Cover History (${lv.data.length})`}>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Starting leave assigns Temporary Cover across the officer's open cases automatically; ending leave restores Active duty and closes cover assignments without deleting history.
+      </p>
+      <Table rows={lv.data} empty="No leave records in scope." cols={[
+        { h: '#', k: 'leave_id' },
+        { h: 'Officer', f: r => <span><b>{r.officer_name}</b> <span className="muted small">({r.rank_name})</span></span> },
+        { h: 'Station', k: 'station_name' },
+        { h: 'From', f: r => fmtDate(r.from_date) },
+        { h: 'To', f: r => fmtDate(r.to_date) },
+        { h: 'Reason', k: 'reason', cls: 'small' },
+        { h: 'Approved By', k: 'approved_by_name' },
+        { h: 'Current Duty', f: r => <Pill>{r.duty_status}</Pill> }
       ]} />
     </Card>
+  );
+}
+
+export function Officers({ user, perms }) {
+  const s = useData('/officers');
+  const [q, setQ] = useState('');
+  const [modal, setModal] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [lvTick, setLvTick] = useState(0);
+  if (!s.data) return <Loading state={s} />;
+
+  const canLeave = Boolean(perms && (perms.has('case.assign') || perms.has('case.reassign')));
+  const canViewLeaves = Boolean(perms && (canLeave || perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read')));
+  const rows = s.data.filter(o => !q || JSON.stringify(o).toLowerCase().includes(q.toLowerCase()));
+  const activePeers = off => s.data.filter(o => o.duty_status === 'Active' && o.officer_id !== off.officer_id);
+  const done = (ok, text) => { setModal(null); if (ok) { setMsg(text); s.reload(); setLvTick(t => t + 1); } };
+
+  const inTenDays = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 10);
+    return d.toISOString().slice(0, 10);
+  };
+
+  return (
+    <>
+      {msg && <div className="ok">{msg}</div>}
+      <Card title={`Officers, Ranks & Designations (${rows.length})`} action={<input style={{ width: 220 }} placeholder="Search..." value={q} onChange={e => setQ(e.target.value)} />}>
+        <Table rows={rows} cols={[
+          { h: 'Name', f: r => <b>{r.full_name}</b> },
+          { h: 'Rank', f: r => <span>{r.rank_name} <span className="muted small">({r.rank_code}{r.is_gazetted ? ' · Gazetted' : ''})</span></span> },
+          { h: 'Designation', f: r => <Pill>{r.designation_name || '-'}</Pill> },
+          { h: 'Branch', k: 'branch' },
+          { h: 'Station', f: r => <span>{r.station_name}<div className="muted small">{r.sub_division_name}</div></span> },
+          { h: 'Reports to', k: 'reports_to' },
+          { h: 'Open cases', k: 'open_cases' },
+          { h: 'Duty', f: r => <Pill>{r.duty_status}</Pill> },
+          ...(canLeave ? [{ h: '', f: r => (
+            r.duty_status === 'Active' && r.officer_id !== user?.officer_id
+              ? <button className="btn sm ghost" onClick={() => setModal({ k: 'startLeave', row: r })}>Start Leave</button>
+              : r.duty_status === 'On Leave'
+                ? <button className="btn sm gold" onClick={() => setModal({ k: 'endLeave', row: r })}>End Leave</button>
+                : ''
+          ) }] : [])
+        ]} />
+      </Card>
+
+      {canViewLeaves && <LeaveHistoryCard refreshKey={lvTick} />}
+
+      {modal?.k === 'startLeave' && (
+        <FormModal title={`Register Leave & Temporary Cover — ${modal.row.full_name}`}
+          sub="Sets officer status to On Leave and assigns an Active cover officer across all open cases."
+          submit="Approve Leave & Assign Cover"
+          initial={{ from_date: today(), to_date: inTenDays(), reason: 'Annual / medical leave' }}
+          fields={[
+            { name: 'from_date', label: 'From Date', type: 'date', required: true },
+            { name: 'to_date', label: 'To Date', type: 'date', required: true },
+            { name: 'cover_officer_id', label: 'Temporary Cover Officer (Active)', type: 'select', required: true,
+              options: opts(activePeers(modal.row), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.station_name})`) },
+            { name: 'reason', label: 'Leave Reason', type: 'textarea', required: true }
+          ]}
+          onSubmit={v => api('/officers/' + modal.row.officer_id + '/leave', { method: 'POST', body: v })}
+          onClose={ok => done(ok, `Leave registered and temporary cover assigned for ${modal.row.full_name}.`)} />
+      )}
+
+      {modal?.k === 'endLeave' && (
+        <Confirm title={`End Leave — ${modal.row.full_name}`}
+          text={`Return ${modal.row.full_name} to Active duty and close Temporary Cover assignments for this leave?`}
+          onYes={() => api('/officers/' + modal.row.officer_id + '/leave/end', { method: 'POST', body: {} })}
+          onClose={ok => done(ok, `${modal.row.full_name} returned to Active duty.`)} />
+      )}
+    </>
   );
 }

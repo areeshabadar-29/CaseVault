@@ -244,6 +244,41 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     await testAccount(acc);
   }
 
+  // ---- Security regression checks: unauthenticated report routes, RBAC on reports, IDOR on case sub-routes, IO assigned-case scoping ----
+  const ORIGIN = BASE.replace(/\/api$/, '');
+  for (const p of ['/api/reports', '/api/report/evidence', '/report/evidence', '/report/evidence/csv']) {
+    const r = await fetch(ORIGIN + p);
+    record('anonymous', 'Unauthenticated', `DENY  GET ${p}`, '401', String(r.status), r.status === 401);
+  }
+
+  const fdo = await login('fdo.gulberg');
+  for (const p of ['/reports', '/report/evidence']) {
+    const r = await req('GET', p, fdo.token);
+    record('fdo.gulberg', 'Front Desk (Constable)', `DENY  GET ${p}`, '403', String(r.status), r.status === 403);
+  }
+
+  const sho = await login('tariq.mahmood'); // Station 1 (Gulberg); Case 6 is Station 3 (Anarkali)
+  for (const p of ['/cases/6/bail', '/cases/6/statements', '/cases/6/links', '/cases/6/teams']) {
+    const r = await req('GET', p, sho.token);
+    record('tariq.mahmood', 'SHO Gulberg (IDOR Guard)', `SCOPE GET ${p}`, '404', String(r.status), r.status === 404);
+  }
+  const shoRep = await req('GET', '/report/workload?station_id=2', sho.token);
+  const shoOnlySt1 = shoRep.status === 200 && Array.isArray(shoRep.data?.rows) &&
+    shoRep.data.rows.every(x => x.station_name === 'Gulberg Police Station');
+  record('tariq.mahmood', 'SHO Gulberg (Report Scope)', 'SCOPE GET /report/workload?station_id=2', '200 St1',
+    `${shoRep.status} (${(shoRep.data?.rows || []).length} rows)`, shoOnlySt1);
+
+  const io = await login('ayesha.khan'); // Assigned to Cases 1 & 2; NOT Case 7 (Gulberg) or Case 6 (Anarkali)
+  const ioCases = await req('GET', '/cases', io.token);
+  const myIds = new Set((ioCases.data || []).map(c => c.case_id));
+  const ioIdor = await req('GET', '/cases/7/statements', io.token);
+  record('ayesha.khan', 'IO Gulberg (IDOR Guard)', 'SCOPE GET /cases/7/statements', '404', String(ioIdor.status), ioIdor.status === 404);
+  for (const ep of ['/custody', '/court', '/evidence', '/bail']) {
+    const r = await req('GET', ep, io.token);
+    const scoped = r.status === 200 && Array.isArray(r.data) && r.data.every(row => myIds.has(row.case_id));
+    record('ayesha.khan', 'IO Gulberg (Assigned Scope)', `SCOPE GET ${ep}`, '200 own', `${r.status} (${(r.data || []).length})`, scoped);
+  }
+
   // Print clean PASS/FAIL table
   const pad = (s, n) => String(s).slice(0, n).padEnd(n, ' ');
   console.log('\n' + pad('ACCOUNT', 16) + pad('POSITION', 32) + pad('CHECK', 38) + pad('EXP', 8) + pad('ACT', 8) + 'RESULT');

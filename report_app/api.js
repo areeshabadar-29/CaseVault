@@ -1621,6 +1621,15 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   // Evidence Custodian & IO collection (calls Member C's untouched procedures!)
+  router.post('/cases/:id/evidence', can('evidence.collect'), h(async (req, res) => {
+    const b = req.body || {};
+    const out = await exec('sp_add_evidence', [
+      ['case_id', INT, num(req.params.id)], ['collected_by', INT, me(req)],
+      ['location_id', INT, num(b.location_id)], ['description', VC(500), b.description]
+    ], [['evidence_id', INT]]);
+    res.json({ ok: true, evidence_id: out.evidence_id });
+  }));
+
   router.post('/evidence/:id/disposition', canAny(['evidence.custody', 'evidence.collect']), h(async (req, res) => {
     const b = req.body || {};
     await exec('sp_set_evidence_disposition', [
@@ -1629,7 +1638,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json({ ok: true });
   }));
 
-  router.post('/evidence/:id/transfer', canAny(['evidence.custody', 'evidence.collect']), h(async (req, res) => {
+  router.post('/evidence/:id/transfer', canAny(['evidence.custody', 'evidence.collect', 'case.assign']), h(async (req, res) => {
     const b = req.body || {};
     const out = await exec('sp_transfer_evidence', [
       ['evidence_id', INT, num(req.params.id)], ['from_officer_id', INT, num(b.from_officer_id) || me(req)],
@@ -1637,6 +1646,53 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ['reason', VC(255), b.reason]
     ], [['transfer_id', INT]]);
     res.json({ ok: true, transfer_id: out.transfer_id });
+  }));
+
+  // ---- Officer Leave & Temporary Cover (calls Member A's untouched procedures!) ----
+  router.get('/leaves', canAny(['case.assign', 'case.reassign', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    const sc = scopeFilter(req.user, 'o.station_id', 'sd.sub_division_id', 'sd.district_id');
+    res.json(await rows(`
+      SELECT l.leave_id, l.officer_id, o.full_name AS officer_name, rk.rank_name, o.duty_status,
+             ps.station_name, l.from_date, l.to_date, l.reason, ap.full_name AS approved_by_name
+      FROM officer_leaves l
+      JOIN officers o ON o.officer_id = l.officer_id
+      JOIN ranks rk ON rk.rank_id = o.rank_id
+      JOIN police_stations ps ON ps.station_id = o.station_id
+      LEFT JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+      LEFT JOIN officers ap ON ap.officer_id = l.approved_by
+      WHERE ${sc.sql}
+      ORDER BY l.from_date DESC, l.leave_id DESC`, sc.params));
+  }));
+
+  router.post('/officers/:id/leave', canAny(['case.assign', 'case.reassign']), h(async (req, res) => {
+    const targetId = num(req.params.id);
+    const sc = scopeFilter(req.user, 'o.station_id', 'sd.sub_division_id', 'sd.district_id');
+    const inScope = await one(`
+      SELECT 1 AS ok FROM officers o
+      JOIN police_stations ps ON ps.station_id = o.station_id
+      LEFT JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+      WHERE o.officer_id = @tid AND ${sc.sql}`, { tid: targetId, ...sc.params });
+    if (!inScope) return res.status(403).json({ error: 'Scope denied: cannot register leave for an officer outside your station or sub-division.' });
+    const b = req.body || {};
+    const out = await exec('sp_start_leave_cover', [
+      ['officer_id', INT, targetId], ['from_date', DT, date(b.from_date)], ['to_date', DT, date(b.to_date)],
+      ['cover_officer_id', INT, num(b.cover_officer_id)], ['approved_by', INT, me(req)],
+      ['reason', VC(255), b.reason || 'Leave']
+    ], [['covered_count', INT]]);
+    res.json({ ok: true, covered_count: out.covered_count });
+  }));
+
+  router.post('/officers/:id/leave/end', canAny(['case.assign', 'case.reassign']), h(async (req, res) => {
+    const targetId = num(req.params.id);
+    const sc = scopeFilter(req.user, 'o.station_id', 'sd.sub_division_id', 'sd.district_id');
+    const inScope = await one(`
+      SELECT 1 AS ok FROM officers o
+      JOIN police_stations ps ON ps.station_id = o.station_id
+      LEFT JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+      WHERE o.officer_id = @tid AND ${sc.sql}`, { tid: targetId, ...sc.params });
+    if (!inScope) return res.status(403).json({ error: 'Scope denied: cannot end leave for an officer outside your station or sub-division.' });
+    await exec('sp_end_leave', [['officer_id', INT, targetId], ['approved_by', INT, me(req)]]);
+    res.json({ ok: true });
   }));
 
   // ---- Scoped & RBAC-protected reports ----

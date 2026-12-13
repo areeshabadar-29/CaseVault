@@ -1,17 +1,24 @@
 import { useState } from 'react';
 import { Card, Table, Pill, useData, Loading, fmtDate } from '../ui';
 
-export default function Cases({ user }) {
-  const [mine, setMine] = useState(user && user.role_id === 3);
-  const s = useData('/cases' + (mine ? '?mine=1' : ''));
+export default function Cases({ perms }) {
+  const fullRead = Boolean(perms && (perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read')));
+  const isIO = Boolean(perms && perms.has('case.update_diary'));
+  const canToggleMine = fullRead && isIO;
+
+  const [mine, setMine] = useState(!fullRead);
+  const s = useData('/cases' + (mine || !fullRead ? '?mine=1' : ''));
   const [st, setSt] = useState('');
   if (!s.data) return <Loading state={s} />;
+
   const statuses = [...new Set(s.data.map(c => c.status_name))];
   const rows = s.data.filter(c => !st || c.status_name === st);
+  const heading = fullRead ? `Cases (${rows.length})` : `My Assigned Cases (${rows.length})`;
+
   return (
-    <Card title={`Cases (${rows.length})`} action={
+    <Card title={heading} action={
       <div className="row-actions">
-        {user && user.role_id === 3 && (
+        {canToggleMine && (
           <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <input type="checkbox" checked={mine} onChange={e => setMine(e.target.checked)} /> My assigned cases only
           </label>

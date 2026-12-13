@@ -363,9 +363,24 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             { h: 'Description', k: 'description' },
             { h: 'Holder', k: 'holder' },
             { h: 'Disposition', f: r => <Pill>{r.disposition_status}</Pill> },
-            { h: '', f: r => (['In Custody', 'In Lab'].includes(r.disposition_status)) ? <button className="btn sm" onClick={() => setModal({ k: 'disp', row: r })}>Update Disposition</button> : '' }
+            { h: '', f: r => (['In Custody', 'In Lab'].includes(r.disposition_status)) ? (
+              <div className="row-actions">
+                <button className="btn sm gold" onClick={() => setModal({ k: 'xfer', row: r })}>Transfer</button>
+                <button className="btn sm" onClick={() => setModal({ k: 'disp', row: r })}>Update Disposition</button>
+              </div>
+            ) : '' }
           ]} />
         </Card>
+        {modal?.k === 'xfer' && (
+          <FormModal title={`Transfer Evidence #${modal.row.evidence_id}`} sub={`${modal.row.description} (Current holder: ${modal.row.holder})`} submit="Record Handover"
+            fields={[
+              { name: 'to_officer_id', label: 'Receiving Active Officer *', type: 'select', required: true, options: opts((L.officers || []).filter(o => o.duty_status === 'Active' && o.officer_id !== modal.row.current_holder_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.station_name})`) },
+              { name: 'authorized_by', label: 'SHO Authorization (required if holder is On Leave)', type: 'select', options: opts((L.officers || []).filter(o => o.duty_status === 'Active' && o.rank_level >= 4), 'officer_id', o => `${o.full_name} (${o.designation_name || o.rank_name})`) },
+              { name: 'reason', label: 'Reason for Handover *', type: 'textarea', required: true }
+            ]}
+            onSubmit={v => api('/evidence/' + modal.row.evidence_id + '/transfer', { method: 'POST', body: { ...v, from_officer_id: modal.row.current_holder_id } })}
+            onClose={ok => done(ok, 'Evidence handover recorded in chain of custody.')} />
+        )}
         {modal?.k === 'disp' && (
           <FormModal title={`Update Evidence #${modal.row.evidence_id} Disposition`} sub={modal.row.description} submit="Save Disposition"
             fields={[{ name: 'new_status', label: 'New Disposition Status', type: 'select', required: true, options: ['In Lab', 'Sent to Court', 'Returned', 'Destroyed'].map(x => ({ value: x, label: x })) }]}

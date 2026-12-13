@@ -7,9 +7,14 @@ const sql = require('mssql');
 // The database procedures do the work: sp_report_cases_by_status and sp_report_cases_by_status_period.
 
 const PERIODS = ['Day', 'Week', 'Month', 'Bi-weekly', 'Annual'];
-const STATUS_IDS = {                       // fixed lookup rows from case_statuses
+const STATUS_IDS = {                       // lookup rows from dbo.case_statuses (legacy 1..6 + Pakistani lifecycle 7..19)
   'Open Unassigned': 1, 'Open Assigned': 2, 'Under Investigation': 3,
-  'On Hold': 4, 'Closed': 5, 'Reopened': 6
+  'On Hold': 4, 'Closed': 5, 'Reopened': 6,
+  'Complaint Submitted': 7, 'Under Initial Review': 8, 'FIR Registered': 9,
+  'Investigation Assigned': 10, 'Investigation In Progress': 11, 'Suspect Identified': 12,
+  'Arrested': 13, 'Awaiting Court Proceedings': 14, 'Bail Granted': 15,
+  'Bail Rejected': 16, 'Challan Submitted': 17, 'Untraced': 18,
+  'Cancellation Recommended': 19
 };
 
 function wholeNumber(value, label) {

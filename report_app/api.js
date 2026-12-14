@@ -129,7 +129,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const q = { ...query };
 
     if (scope === 'Station') {
-      if (name === 'workload' || name === 'cases_by_status') {
+      if (name === 'workload' || name === 'cases_by_status' || name === 'incidents_summary') {
         q.station_id = String(req.user.station_id);
         return { report, rows: await report.run(pool, q) };
       }
@@ -166,19 +166,30 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         const okSet = new Set(allowed.map(x => x.case_id));
         return { report, rows: allRows.filter(r => okSet.has(r.case_id)) };
       }
-      if (name === 'cases_by_status' && !q.station_id) {
+      if ((name === 'cases_by_status' || name === 'incidents_summary') && !q.station_id) {
         const perStation = await Promise.all(circleStations.map(s => report.run(pool, { ...q, station_id: String(s.station_id) })));
         const merged = new Map();
+        const sumCols = ['case_count', 'total_incidents', 'cognizable_count', 'non_cognizable_count', 'firs_registered', 'cases_opened', 'pending_review'];
         for (const list of perStation) {
           for (const r of list) {
-            const key = r.status_name || r.status_id || JSON.stringify(r);
+            const key = r.status_name || r.category_name || r.status_id || r.category_id || JSON.stringify(r);
             const prev = merged.get(key);
             if (!prev) merged.set(key, { ...r });
-            else if (typeof r.case_count === 'number') prev.case_count += r.case_count;
-            else if (typeof r.cases_opened === 'number') prev.cases_opened += r.cases_opened;
+            else {
+              for (const col of sumCols) {
+                if (typeof r[col] === 'number') prev[col] = (prev[col] || 0) + r[col];
+              }
+            }
           }
         }
-        return { report, rows: [...merged.values()] };
+        const outRows = [...merged.values()];
+        const totalKey = name === 'cases_by_status' ? 'case_count' : 'total_incidents';
+        const grand = outRows.reduce((acc, r) => acc + (Number(r[totalKey]) || 0), 0);
+        for (const r of outRows) {
+          if ('percent_of_total' in r) r.percent_of_total = grand > 0 ? Number(((100 * (Number(r[totalKey]) || 0)) / grand).toFixed(1)) : null;
+        }
+        if (name === 'incidents_summary') outRows.sort((a, b) => (b.total_incidents - a.total_incidents) || (a.category_id - b.category_id));
+        return { report, rows: outRows };
       }
     }
 
@@ -1707,7 +1718,13 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       await connected;
       const out = await runScopedReport(req, req.params.name, req.query);
       if (!out) return res.status(404).json({ error: 'Unknown report.' });
-      res.json({ title: out.report.title, filters: out.report.filters, rows: out.rows });
+      res.json({
+        title: out.report.title,
+        supportsPeriod: Boolean(out.report.supportsPeriod),
+        allowAllDates: Boolean(out.report.allowAllDates),
+        filters: out.report.filters,
+        rows: out.rows
+      });
     } catch (e) {
       res.status(e.httpStatus || 500).json({ error: e.message });
     }

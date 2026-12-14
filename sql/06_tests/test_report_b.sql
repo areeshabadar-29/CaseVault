@@ -90,8 +90,64 @@ DECLARE @bw INT = (SELECT COUNT(*) FROM cases WHERE opened_at >= '2026-11-16' AN
 INSERT @r VALUES ('Bi-weekly (16 - 29 Nov) matches the cases table', CAST((SELECT SUM(case_count) FROM @t) AS VARCHAR(20)),
   CASE WHEN (SELECT SUM(case_count) FROM @t) = @bw THEN 'PASS' ELSE 'FAIL' END);
 
+-- Custom 16-day range on Cases by Status (2026-06-01 to 2026-06-16)
+DELETE FROM @t;
+INSERT @t EXEC dbo.sp_report_cases_by_status '2026-06-01', '2026-06-16';
+DECLARE @c16 INT = (SELECT COUNT(*) FROM cases WHERE opened_at >= '2026-06-01' AND opened_at < '2026-06-17');
+INSERT @r VALUES ('Cases custom 16-day range (Jun 1-16) matches cases table', CAST((SELECT SUM(case_count) FROM @t) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(case_count) FROM @t) = @c16 THEN 'PASS' ELSE 'FAIL' END);
+
+-- Report 4: Incidents & FIRs summary by crime category
+DECLARE @inc TABLE (
+  category_id INT, category_name VARCHAR(100), total_incidents INT,
+  cognizable_count INT, non_cognizable_count INT, firs_registered INT,
+  cases_opened INT, pending_review INT, percent_of_total DECIMAL(5,1)
+);
+
+BEGIN TRY EXEC dbo.sp_report_incidents_summary '2026-06-20', '2026-06-01'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Incidents report: From after To rejected', @msg, CASE WHEN @msg LIKE 'The start date is after the end date%' THEN 'PASS' ELSE 'FAIL' END);
+
+BEGIN TRY EXEC dbo.sp_report_incidents_summary_period 'Quarter'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+INSERT @r VALUES ('Incidents report: Unknown period rejected', @msg, CASE WHEN @msg LIKE 'Period must be%' THEN 'PASS' ELSE 'FAIL' END);
+
+INSERT @inc EXEC dbo.sp_report_incidents_summary '2026-06-01', '2026-06-16';
+DECLARE @i16 INT = (SELECT COUNT(*) FROM incidents WHERE reported_at >= '2026-06-01' AND reported_at < '2026-06-17');
+INSERT @r VALUES ('Incidents custom 16-day range (Jun 1-16) matches incidents table', CAST((SELECT SUM(total_incidents) FROM @inc) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(total_incidents) FROM @inc) = @i16 AND (SELECT COUNT(*) FROM @inc) = (SELECT COUNT(*) FROM crime_categories) THEN 'PASS' ELSE 'FAIL' END);
+
+DELETE FROM @inc;
+INSERT @inc EXEC dbo.sp_report_incidents_summary_period 'Day', '2026-06-15';
+DECLARE @id1 INT = (SELECT COUNT(*) FROM incidents WHERE reported_at >= '2026-06-15' AND reported_at < '2026-06-16');
+INSERT @r VALUES ('Incidents Day report matches incidents table', CAST((SELECT SUM(total_incidents) FROM @inc) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(total_incidents) FROM @inc) = @id1 THEN 'PASS' ELSE 'FAIL' END);
+
+DELETE FROM @inc;
+INSERT @inc EXEC dbo.sp_report_incidents_summary_period 'Week', '2026-06-17'; -- Mon Jun 15 - Sun Jun 21
+DECLARE @iwk INT = (SELECT COUNT(*) FROM incidents WHERE reported_at >= '2026-06-15' AND reported_at < '2026-06-22');
+INSERT @r VALUES ('Incidents Week report matches incidents table', CAST((SELECT SUM(total_incidents) FROM @inc) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(total_incidents) FROM @inc) = @iwk THEN 'PASS' ELSE 'FAIL' END);
+
+DELETE FROM @inc;
+INSERT @inc EXEC dbo.sp_report_incidents_summary_period 'Bi-weekly', '2026-06-17'; -- Jun 4 - Jun 17
+DECLARE @ibw INT = (SELECT COUNT(*) FROM incidents WHERE reported_at >= '2026-06-04' AND reported_at < '2026-06-18');
+INSERT @r VALUES ('Incidents Bi-weekly report matches incidents table', CAST((SELECT SUM(total_incidents) FROM @inc) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(total_incidents) FROM @inc) = @ibw THEN 'PASS' ELSE 'FAIL' END);
+
+DELETE FROM @inc;
+INSERT @inc EXEC dbo.sp_report_incidents_summary_period 'Month', '2026-06-17';
+DECLARE @imo INT = (SELECT COUNT(*) FROM incidents WHERE reported_at >= '2026-06-01' AND reported_at < '2026-07-01');
+INSERT @r VALUES ('Incidents Month report matches incidents table', CAST((SELECT SUM(total_incidents) FROM @inc) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(total_incidents) FROM @inc) = @imo THEN 'PASS' ELSE 'FAIL' END);
+
+DELETE FROM @inc;
+INSERT @inc EXEC dbo.sp_report_incidents_summary_period 'Annual', '2026-06-17';
+DECLARE @iyr INT = (SELECT COUNT(*) FROM incidents WHERE reported_at >= '2026-01-01' AND reported_at < '2027-01-01');
+INSERT @r VALUES ('Incidents Annual 2026 report matches incidents table', CAST((SELECT SUM(total_incidents) FROM @inc) AS VARCHAR(20)),
+  CASE WHEN (SELECT SUM(total_incidents) FROM @inc) = @iyr THEN 'PASS' ELSE 'FAIL' END);
+
 SELECT * FROM @r ORDER BY n;
 
--- Look at the report itself:
+-- Look at the reports themselves:
 EXEC dbo.sp_report_cases_by_status '2026-10-01', '2026-11-30';
+EXEC dbo.sp_report_incidents_summary '2026-06-01', '2026-06-16';
 GO

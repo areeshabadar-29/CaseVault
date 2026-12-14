@@ -6,7 +6,7 @@ const sql = require('mssql');
 // Every filter value goes in as a SQL parameter; nothing is joined into the query text.
 // The database procedures do the work: sp_report_cases_by_status and sp_report_cases_by_status_period.
 
-const PERIODS = ['Day', 'Week', 'Month', 'Bi-weekly', 'Annual'];
+const PERIODS = ['Day', 'Week', 'Bi-weekly', 'Month', 'Annual'];
 const STATUS_IDS = {                       // lookup rows from dbo.case_statuses (legacy 1..6 + Pakistani lifecycle 7..19)
   'Open Unassigned': 1, 'Open Assigned': 2, 'Under Investigation': 3,
   'On Hold': 4, 'Closed': 5, 'Reopened': 6,
@@ -32,11 +32,12 @@ function isoDate(value, label) {
 
 module.exports = {
   title: 'Cases by status',
+  supportsPeriod: true,
   filters: [
-    { name: 'period',         label: 'Period (blank = custom dates)', type: 'select', options: PERIODS },
-    { name: 'reference_date', label: 'Reference date (YYYY-MM-DD, default today)', type: 'text' },
-    { name: 'date_from',      label: 'Custom from (YYYY-MM-DD)', type: 'text' },
-    { name: 'date_to',        label: 'Custom to (YYYY-MM-DD)',   type: 'text' },
+    { name: 'period',         label: 'Period (blank = custom range)', type: 'select', options: PERIODS },
+    { name: 'reference_date', label: 'Reference date', type: 'date' },
+    { name: 'date_from',      label: 'Custom from',    type: 'date' },
+    { name: 'date_to',        label: 'Custom to',      type: 'date' },
     { name: 'station_id',     label: 'Station ID',  type: 'text' },
     { name: 'category_id',    label: 'Crime category ID', type: 'text' },
     { name: 'status',         label: 'Status', type: 'select', options: Object.keys(STATUS_IDS) }

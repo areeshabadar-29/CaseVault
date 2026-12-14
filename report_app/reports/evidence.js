@@ -4,6 +4,7 @@ const sql = require('mssql');
 // One row per handover (an item that was never transferred appears once, with empty transfer columns).
 // Every filter value goes in as a SQL parameter; nothing is joined into the query text.
 
+const PERIODS = ['Day', 'Week', 'Bi-weekly', 'Month', 'Annual'];
 const DISPOSITIONS = ['In Custody', 'In Lab', 'Sent to Court', 'Returned', 'Destroyed'];
 
 function wholeNumber(value, label) {
@@ -19,17 +20,61 @@ function isoDate(value, label) {
   return value;
 }
 
+function fmtUtc(d) {
+  return d.toISOString().slice(0, 10);
+}
+
+function resolvePeriodDates(period, referenceDate) {
+  const refStr = referenceDate ? isoDate(referenceDate, 'Reference date') : new Date().toISOString().slice(0, 10);
+  const ref = new Date(refStr + 'T00:00:00Z');
+  if (period === 'Day') return [refStr, refStr];
+  if (period === 'Week') {
+    const dow = (ref.getUTCDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+    const from = new Date(ref); from.setUTCDate(ref.getUTCDate() - dow);
+    const to = new Date(from);  to.setUTCDate(from.getUTCDate() + 6);
+    return [fmtUtc(from), fmtUtc(to)];
+  }
+  if (period === 'Bi-weekly') {
+    const from = new Date(ref); from.setUTCDate(ref.getUTCDate() - 13);
+    return [fmtUtc(from), refStr];
+  }
+  if (period === 'Month') {
+    const from = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth(), 1));
+    const to   = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth() + 1, 0));
+    return [fmtUtc(from), fmtUtc(to)];
+  }
+  if (period === 'Annual') {
+    const y = ref.getUTCFullYear();
+    return [`${y}-01-01`, `${y}-12-31`];
+  }
+  throw new Error('Unknown period.');
+}
+
 module.exports = {
   title: 'Evidence log and chain of custody',
+  supportsPeriod: true,
+  allowAllDates: true,
   filters: [
-    { name: 'date_from',    label: 'Collected from (YYYY-MM-DD)', type: 'text' },
-    { name: 'date_to',      label: 'Collected to (YYYY-MM-DD)',   type: 'text' },
-    { name: 'case_id',      label: 'Case ID',                     type: 'text' },
-    { name: 'collected_by', label: 'Collecting officer ID',       type: 'text' },
-    { name: 'disposition',  label: 'Disposition',                 type: 'select', options: DISPOSITIONS }
+    { name: 'period',         label: 'Period (blank = all / custom)', type: 'select', options: PERIODS },
+    { name: 'reference_date', label: 'Reference date', type: 'date' },
+    { name: 'date_from',      label: 'Collected from', type: 'date' },
+    { name: 'date_to',        label: 'Collected to',   type: 'date' },
+    { name: 'case_id',        label: 'Case ID',                     type: 'text' },
+    { name: 'collected_by',   label: 'Collecting officer ID',       type: 'text' },
+    { name: 'disposition',    label: 'Disposition',                 type: 'select', options: DISPOSITIONS }
   ],
   async run(pool, p) {
     const r = pool.request();
+    if (p.period && (p.date_from || p.date_to)) {
+      throw new Error('Choose a period or custom dates, not both. Switch to Custom Range to enter start and end dates.');
+    }
+    let from = p.date_from ? isoDate(p.date_from, 'Collected from') : null;
+    let to   = p.date_to   ? isoDate(p.date_to,   'Collected to')   : null;
+    if (p.period) {
+      [from, to] = resolvePeriodDates(p.period, p.reference_date);
+    }
+    if (from && to && from > to) throw new Error('The start date is after the end date.');
+
     // Dates are returned as text so the time of day is kept (the page would show only the date).
     let q = `SELECT evidence_id,
                     case_id,
@@ -48,12 +93,12 @@ module.exports = {
              FROM v_evidence_custody_chain
              WHERE 1 = 1`;
 
-    if (p.date_from) {
-      r.input('date_from', sql.VarChar(10), isoDate(p.date_from, 'Collected from'));
+    if (from) {
+      r.input('date_from', sql.VarChar(10), from);
       q += ' AND collected_at >= CONVERT(DATE, @date_from, 23)';
     }
-    if (p.date_to) {
-      r.input('date_to', sql.VarChar(10), isoDate(p.date_to, 'Collected to'));
+    if (to) {
+      r.input('date_to', sql.VarChar(10), to);
       q += ' AND collected_at < DATEADD(DAY, 1, CONVERT(DATE, @date_to, 23))';
     }
     if (p.case_id) {

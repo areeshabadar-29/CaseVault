@@ -20,7 +20,22 @@ const get = async (p, t) => {
     '/me', '/me/permissions', '/dashboard', '/analytics', '/hotspots', '/flags',
     '/incidents', '/fir', '/register', '/cases', '/cases/' + cid, '/summons',
     '/custody', '/bail', '/court', '/evidence', '/officers', '/audit',
-    '/lookups', '/reports', '/report/workload', '/report/cases_by_status?status=Challan%20Submitted'
+    '/lookups', '/reports', '/report/workload',
+    '/report/cases_by_status?status=Challan%20Submitted',
+    '/report/cases_by_status?period=Day&reference_date=2026-06-15',
+    '/report/cases_by_status?period=Week&reference_date=2026-06-17',
+    '/report/cases_by_status?period=Bi-weekly&reference_date=2026-06-17',
+    '/report/cases_by_status?period=Month&reference_date=2026-06-17',
+    '/report/cases_by_status?period=Annual&reference_date=2026-06-17',
+    '/report/cases_by_status?date_from=2026-06-01&date_to=2026-06-16',
+    '/report/incidents_summary?period=Day&reference_date=2026-06-15',
+    '/report/incidents_summary?period=Week&reference_date=2026-06-17',
+    '/report/incidents_summary?period=Bi-weekly&reference_date=2026-06-17',
+    '/report/incidents_summary?period=Month&reference_date=2026-06-17',
+    '/report/incidents_summary?period=Annual&reference_date=2026-06-17',
+    '/report/incidents_summary?date_from=2026-06-01&date_to=2026-06-16',
+    '/report/evidence?period=Bi-weekly&reference_date=2026-11-30',
+    '/report/evidence?date_from=2026-10-01&date_to=2026-10-16'
   ]) {
     const r = await get(p, t);
     if (!r.ok) bad++;

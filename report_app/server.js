@@ -4,9 +4,10 @@ const sql = require('mssql');
 
 // To add a report: create reports/<name>.js and list it here.
 const reports = {
-  workload: require('./reports/workload'),
+  cases_by_status: require('./reports/cases_by_status'),
+  incidents_summary: require('./reports/incidents_summary'),
   evidence: require('./reports/evidence'),
-  cases_by_status: require('./reports/cases_by_status')
+  workload: require('./reports/workload')
 };
 
 const pool = new sql.ConnectionPool({
@@ -37,7 +38,8 @@ function filterForm(name, report, params) {
         .map(o => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(o || 'All')}</option>`).join('');
       return `<label>${esc(f.label)} <select name="${f.name}">${opts}</select></label>`;
     }
-    return `<label>${esc(f.label)} <input name="${f.name}" value="${esc(v)}"></label>`;
+    const inputType = f.type === 'date' ? 'date' : 'text';
+    return `<label>${esc(f.label)} <input type="${inputType}" name="${f.name}" value="${esc(v)}"></label>`;
   }).join('');
   const qs = new URLSearchParams(params).toString();
   return `<form method="get">${fields}<button>Run</button> <a href="/report/${name}/csv?${qs}">Export CSV</a></form>`;

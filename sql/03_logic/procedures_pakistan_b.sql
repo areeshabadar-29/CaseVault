@@ -273,10 +273,16 @@ BEGIN
       THROW 50381, 'Status must be Active, Confirmed, or Disproved.', 1;
     IF @coordination_note IS NULL OR LEN(LTRIM(RTRIM(@coordination_note))) = 0
       THROW 50381, 'A coordination note is required.', 1;
-    IF dbo.fn_officer_can(@linked_by, 'case.link') = 0
-       AND dbo.fn_officer_can(@linked_by, 'case.status') = 0
-       AND dbo.fn_officer_can(@linked_by, 'case.reassign') = 0
-      THROW 50382, 'Only an Active IO, SHO, SDPO, or SP with case.link permission can link related cases.', 1;
+    DECLARE @c1_st INT = dbo.fn_case_station_id(@case_id_1);
+    DECLARE @c2_st INT = dbo.fn_case_station_id(@case_id_2);
+    IF NOT (dbo.fn_officer_can(@linked_by, 'case.link') = 1
+            AND (dbo.fn_has_active_assignment(@linked_by, @case_id_1) = 1
+                 OR dbo.fn_has_active_assignment(@linked_by, @case_id_2) = 1))
+       AND dbo.fn_officer_can_in_station(@linked_by, 'case.status', @c1_st) = 0
+       AND dbo.fn_officer_can_in_station(@linked_by, 'case.status', @c2_st) = 0
+       AND dbo.fn_officer_can_in_station(@linked_by, 'case.reassign', @c1_st) = 0
+       AND dbo.fn_officer_can_in_station(@linked_by, 'case.reassign', @c2_st) = 0
+      THROW 50382, 'Only an IO assigned to one of these cases (case.link) or an in-scope SHO, SDPO, or SP can link related cases.', 1;
     IF @status IN ('Confirmed', 'Disproved')
        AND (@approved_by IS NULL
             OR (dbo.fn_officer_can(@approved_by, 'case.status') = 0 AND dbo.fn_officer_can(@approved_by, 'case.reassign') = 0))

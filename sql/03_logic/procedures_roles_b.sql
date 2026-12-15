@@ -366,11 +366,21 @@ BEGIN
       THROW 50366, 'Diary update note is required.', 1;
 
     BEGIN TRANSACTION;
+    DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @officer_id);
+    DECLARE @cur_status INT = (SELECT status_id FROM dbo.cases WITH (UPDLOCK, HOLDLOCK) WHERE case_id = @case_id);
+    DECLARE @old_st INT = NULL, @new_st INT = NULL;
+    IF @cur_status IN (2, 10)
+    BEGIN
+      EXEC sys.sp_set_session_context @key = N'user_id', @value = @user_id;
+      UPDATE dbo.cases SET status_id = 11 WHERE case_id = @case_id;
+      SET @old_st = @cur_status;
+      SET @new_st = 11;
+    END
+
     INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-    VALUES (@case_id, @officer_id, NULL, NULL, LTRIM(RTRIM(@update_note)));
+    VALUES (@case_id, @officer_id, @old_st, @new_st, LTRIM(RTRIM(@update_note)));
     SET @update_id = SCOPE_IDENTITY();
 
-    DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @officer_id);
     EXEC dbo.sp_write_audit @user_id, 'CASE_DIARY_UPDATE', 'investigation_updates', @update_id;
     COMMIT TRANSACTION;
   END TRY
@@ -424,10 +434,20 @@ BEGIN
       VALUES (@participant_id, 'Suspect', NULLIF(LTRIM(RTRIM(@alias)), ''), 'Suspected');
     END
 
-    INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-    VALUES (@case_id, @officer_id, NULL, NULL, CONCAT('Suspect identified: ', LTRIM(RTRIM(@full_name)), '.'));
-
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @officer_id);
+    DECLARE @cur_status INT = (SELECT status_id FROM dbo.cases WITH (UPDLOCK, HOLDLOCK) WHERE case_id = @case_id);
+    DECLARE @old_st INT = NULL, @new_st INT = NULL;
+    IF @cur_status IN (2, 3, 10, 11)
+    BEGIN
+      EXEC sys.sp_set_session_context @key = N'user_id', @value = @user_id;
+      UPDATE dbo.cases SET status_id = 12 WHERE case_id = @case_id;
+      SET @old_st = @cur_status;
+      SET @new_st = 12;
+    END
+
+    INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+    VALUES (@case_id, @officer_id, @old_st, @new_st, CONCAT('Suspect identified: ', LTRIM(RTRIM(@full_name)), '.'));
+
     EXEC dbo.sp_write_audit @user_id, 'IDENTIFY_SUSPECT', 'case_participants', @participant_id;
     COMMIT TRANSACTION;
   END TRY

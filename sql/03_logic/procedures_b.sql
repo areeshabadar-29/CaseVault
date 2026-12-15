@@ -46,9 +46,9 @@ BEGIN
     DECLARE @off_rank TINYINT = (
       SELECT r.rank_level FROM officers o JOIN ranks r ON r.rank_id = o.rank_id WHERE o.officer_id = @officer_id);
 
-    -- Primary IO must be ASI (level 3) or above for any case
-    IF @assignment_type = 'Primary' AND @off_rank < 3
-      THROW 50355, 'An Investigation Officer must be an ASI or above; Constables and Head Constables cannot be assigned as Primary IO.', 1;
+    -- Any Investigation Officer assignment (Primary, Support, or Temporary Cover) must be ASI (level 3) or above
+    IF @off_rank < 3
+      THROW 50355, 'An Investigation Officer must be an ASI or above; Constables and Head Constables cannot be assigned to investigate a case.', 1;
 
     BEGIN TRANSACTION;
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
+import { MediaAttachModal, AttachmentViewer } from '../MediaTools';
 
 const TABS = [
   'Overview', 'FIR', 'Participants & Summons', 'Statements (s.161)',
@@ -64,7 +65,7 @@ export default function CaseDetail({ id, user, perms }) {
   const forms = {
     assign: <FormModal title="Assign / Reassign Investigation Officer" sub={'Case ' + caseId + ' (ASI+ normal, SI+ serious, Inspector+/JIT for Murder)'} submit="Assign" onClose={close}
       fields={[
-        { name: 'officer_id', label: 'Officer', type: 'select', required: true, options: opts(L.officers.filter(o => o.duty_status === 'Active'), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
+        { name: 'officer_id', label: 'Officer (ASI or above)', type: 'select', required: true, options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 3), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
         { name: 'assignment_type', label: 'Role on case', type: 'select', required: true, options: [{ value: 'Primary', label: 'Primary Investigation Officer (IO)' }, { value: 'Support', label: 'Support Officer' }] },
         { name: 'start_date', label: 'Start date', type: 'date' }
       ]}
@@ -238,7 +239,13 @@ export default function CaseDetail({ id, user, perms }) {
 
     dispEvid: m => <FormModal title={`Update Evidence #${m.evidence_id} Disposition`} sub={m.description} submit="Save disposition" onClose={close}
       fields={[{ name: 'new_status', label: 'New Disposition Status', type: 'select', required: true, options: ['In Lab', 'Sent to Court', 'Returned', 'Destroyed'].map(x => ({ value: x, label: x })) }]}
-      onSubmit={v => post('/evidence/' + m.evidence_id + '/disposition', v)} />
+      onSubmit={v => post('/evidence/' + m.evidence_id + '/disposition', v)} />,
+
+    attachEvid: m => <MediaAttachModal caseId={caseId} targetKind="evidence" targetId={m.evidence_id}
+      targetLabel={`Evidence #${m.evidence_id}: ${m.description}`} defaultMode="upload" onClose={close} />,
+
+    attachStmt: m => <MediaAttachModal caseId={caseId} targetKind="statement" targetId={m.statement_id}
+      targetLabel={`s.161 Statement #${m.statement_id} (${m.participant_name})`} defaultMode="record" onClose={close} />
   };
 
   const form = modal && (typeof forms[modal.k] === 'function' ? forms[modal.k](modal.row) : forms[modal.k]);
@@ -321,12 +328,22 @@ export default function CaseDetail({ id, user, perms }) {
 
       {tab === 'Statements (s.161)' && (
         <Card title="Witness & Accused Statements (CrPC s.161)" action={btn(canStmt, 'Record s.161 Statement', 'statement')}>
+          <p className="note" style={{ marginTop: 0 }}>s.161 text statements and attached voice audio recordings are immutable once saved and protected with a SHA-256 integrity hash.</p>
           <Table rows={d.statements} empty="No s.161 statements recorded yet." cols={[
             { h: '#', k: 'statement_id' }, { h: 'Section', k: 'section_ref' },
             { h: 'Person', f: r => <span><b>{r.participant_name}</b> <span className="muted small">({r.role_in_case})</span></span> },
             { h: 'Recorded By (IO)', f: r => <span>{r.recorded_by_name} <span className="muted small">({r.recorded_by_rank})</span></span> },
             { h: 'Date', f: r => fmtDT(r.recorded_at) },
-            { h: 'Summary', k: 'summary', cls: 'small' }
+            { h: 'Summary & Audio Recordings', f: r => {
+              const atts = (d.attachments || []).filter(a => a.statement_id === r.statement_id);
+              return (
+                <div>
+                  <div className="small">{r.summary || r.statement_text}</div>
+                  {atts.map(a => <AttachmentViewer key={a.attachment_id} item={a} />)}
+                </div>
+              );
+            } },
+            { h: '', f: r => btn(canStmt, '+ Audio / File', 'attachStmt', r, 'btn sm gold') }
           ]} />
         </Card>)}
 
@@ -424,16 +441,27 @@ export default function CaseDetail({ id, user, perms }) {
 
       {tab === 'Evidence' && (
         <Card title="Evidence & Chain of Custody" action={btn(canCollect, '+ Collect Evidence', 'collectEvid', null, 'btn sm gold')}>
+          <p className="note" style={{ marginTop: 0 }}>Physical exhibit records and attached digital files (photos, forensic PDFs, CCTV clips, and live voice notes) are immutable and SHA-256 hashed.</p>
           <Table rows={d.evidence} empty="No evidence collected." cols={[
-            { h: '#', k: 'evidence_id' }, { h: 'Item', k: 'description' },
+            { h: '#', k: 'evidence_id' },
+            { h: 'Item & Digital Attachments', f: r => {
+              const atts = (d.attachments || []).filter(a => a.evidence_id === r.evidence_id);
+              return (
+                <div>
+                  <div>{r.description}</div>
+                  {atts.map(a => <AttachmentViewer key={a.attachment_id} item={a} />)}
+                </div>
+              );
+            } },
             { h: 'Collected', f: r => fmtDT(r.collected_at) }, { h: 'Holder', k: 'holder' },
             { h: 'Status', f: r => <Pill>{r.disposition_status}</Pill> },
-            { h: '', f: r => ['In Custody', 'In Lab'].includes(r.disposition_status) ? (
+            { h: '', f: r => (
               <div className="row-actions">
-                {btn(canEvidXfer, 'Transfer', 'transferEvid', r, 'btn sm')}
-                {btn(canEvidAct, 'Disposition', 'dispEvid', r, 'btn sm ghost')}
+                {btn(canEvidAct, '+ Upload / Audio', 'attachEvid', r, 'btn sm gold')}
+                {['In Custody', 'In Lab'].includes(r.disposition_status) && btn(canEvidXfer, 'Transfer', 'transferEvid', r, 'btn sm')}
+                {['In Custody', 'In Lab'].includes(r.disposition_status) && btn(canEvidAct, 'Disposition', 'dispEvid', r, 'btn sm ghost')}
               </div>
-            ) : '' }
+            ) }
           ]} />
         </Card>)}
 

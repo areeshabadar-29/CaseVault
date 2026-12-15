@@ -39,6 +39,7 @@
 :r sql/01_schema/33_case_workflow_extensions.sql
 :r sql/01_schema/34_bail_links_teams.sql
 :r sql/01_schema/35_roles_permissions_matrix.sql
+:r sql/01_schema/36_media_attachments.sql
 :r sql/01_schema/99_audit_logs.sql
 
 :r sql/02_seed/00_seed_ranks.sql
@@ -97,6 +98,7 @@
 :r sql/03_logic/views_final_reports_b.sql
 :r sql/03_logic/views_courts_b.sql
 :r sql/03_logic/views_pakistan_b.sql
+:r sql/03_logic/media_attachments_b.sql
 :r sql/03_logic/procedures_app_b.sql
 :r sql/03_logic/views_analytics_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql

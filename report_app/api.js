@@ -1692,10 +1692,20 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json({ ok: true, transfer_id: out.transfer_id });
   }));
 
+  const canReadMedia = async (req, caseId) => {
+    if (await canReadCase(req, caseId)) return true;
+    if (req.perms && req.perms.has('evidence.custody')) {
+      const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
+      const hit = await one(`SELECT 1 AS ok FROM v_case_overview co WHERE co.case_id = @id AND ${sc.sql}`, { id: caseId, ...sc.params });
+      return Boolean(hit);
+    }
+    return false;
+  };
+
   // ---- Forensic Media Attachments (Photos, PDFs, CCTV & Live Audio for Evidence and s.161 Statements) ----
   router.get('/cases/:id/attachments', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read', 'evidence.custody']), h(async (req, res) => {
     const cid = num(req.params.id);
-    if (!(await canAccessCase(req, cid))) return res.status(404).json({ error: 'Case not found or outside your visibility scope.' });
+    if (!(await canReadMedia(req, cid))) return res.status(404).json({ error: 'Case not found or outside your visibility scope.' });
     res.json(await rows(`
       SELECT attachment_id, case_id, evidence_id, statement_id, target_kind, media_type,
              original_filename, mime_type, file_size_bytes, duration_seconds, sha256_hash,
@@ -1750,7 +1760,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   router.get('/attachments/:id/file', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read', 'evidence.custody']), h(async (req, res) => {
     const att = await one('SELECT attachment_id, case_id, original_filename, stored_filename, mime_type, sha256_hash FROM media_attachments WHERE attachment_id = @id', { id: num(req.params.id) });
     if (!att) return res.status(404).json({ error: 'Attachment not found.' });
-    if (!(await canAccessCase(req, att.case_id))) return res.status(404).json({ error: 'Attachment not found or outside your visibility scope.' });
+    if (!(await canReadMedia(req, att.case_id))) return res.status(404).json({ error: 'Attachment not found or outside your visibility scope.' });
     const fullPath = path.resolve(UPLOAD_DIR, path.basename(att.stored_filename));
     if (!fullPath.startsWith(path.resolve(UPLOAD_DIR)) || !fs.existsSync(fullPath)) {
       return res.status(404).json({ error: 'Attachment file is missing on storage.' });

@@ -2,14 +2,36 @@
 // Data-driven Punjab Police (1934 Rules, ch. 22) RBAC enforced identically in SQL (dbo.fn_officer_can),
 // Express API middleware (can / canAny -> HTTP 403), and React UI (GET /api/me/permissions).
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const sql = require('mssql');
 const express = require('express');
+
+const UPLOAD_DIR = path.join(__dirname, 'uploads');
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB per forensic attachment
+const MIME_ALLOW = {
+  'image/jpeg':       { ext: '.jpg',  type: 'Photo' },
+  'image/jpg':        { ext: '.jpg',  type: 'Photo' },
+  'image/png':        { ext: '.png',  type: 'Photo' },
+  'image/webp':       { ext: '.webp', type: 'Photo' },
+  'application/pdf':  { ext: '.pdf',  type: 'Document' },
+  'audio/webm':       { ext: '.webm', type: 'Audio' },
+  'audio/ogg':        { ext: '.ogg',  type: 'Audio' },
+  'audio/mpeg':       { ext: '.mp3',  type: 'Audio' },
+  'audio/mp3':        { ext: '.mp3',  type: 'Audio' },
+  'audio/wav':        { ext: '.wav',  type: 'Audio' },
+  'audio/x-wav':      { ext: '.wav',  type: 'Audio' },
+  'audio/mp4':        { ext: '.m4a',  type: 'Audio' },
+  'audio/x-m4a':      { ext: '.m4a',  type: 'Audio' },
+  'video/mp4':        { ext: '.mp4',  type: 'Video' },
+  'video/webm':       { ext: '.webm', type: 'Video' }
+};
 
 module.exports = function mountApi(app, pool, connected, reports = {}) {
   const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
   const router = express.Router();
-  router.use(express.json());
+  router.use(express.json({ limit: '25mb' }));
 
   // ---- session token: base64(payload).hmac ----
   const sign = p => {
@@ -53,7 +75,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       res.status(status).json({ error: e.message, code: n });
     }
   };
-  const INT = sql.Int, BIT = sql.Bit, VC = sql.VarChar, NVC = sql.NVarChar, DT = sql.Date, DT2 = sql.DateTime2;
+  const INT = sql.Int, BIGINT = sql.BigInt, BIT = sql.Bit, VC = sql.VarChar, NVC = sql.NVarChar, DT = sql.Date, DT2 = sql.DateTime2;
   const date = s => (s ? new Date(String(s).slice(0, 10) + 'T00:00:00Z') : null);
   const stamp = s => (s ? new Date(String(s).length === 16 ? s + ':00Z' : s + 'Z') : null);
   const num = v => (v === undefined || v === null || v === '' ? null : Number(v));
@@ -1007,7 +1029,13 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // SHO: review incident (open case + FIR, duplicate, s.155 non-cognizable, invalid)
   router.post('/incidents/:id/review', can('incident.review'), h(async (req, res) => {
-    const b = req.body || {}, ids = Array.isArray(b.section_ids) ? b.section_ids.join(',') : b.section_ids;
+    const b = req.body || {};
+    const rawSec = b.section_ids !== undefined && b.section_ids !== null && b.section_ids !== '' ? b.section_ids : b.section_id;
+    const ids = Array.isArray(rawSec) ? rawSec.join(',') : (rawSec !== undefined && rawSec !== null && rawSec !== '' ? String(rawSec) : null);
+    if (b.outcome === 'Case Opened' && !ids) {
+      const pre = await one('SELECT TOP 1 1 AS ok FROM incident_sections WHERE incident_id = @id', { id: num(req.params.id) });
+      if (!pre) return res.status(400).json({ error: 'Select at least one cognizable PPC/CrPC legal section before registering an FIR.' });
+    }
     const out = await exec('sp_review_incident', [
       ['incident_id', INT, num(req.params.id)], ['outcome', VC(30), b.outcome], ['reviewed_by', INT, me(req)],
       ['reason', VC(500), b.reason], ['duplicate_of_incident_id', INT, num(b.duplicate_of)],
@@ -1159,7 +1187,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const c = await one(`SELECT co.* FROM v_case_overview co WHERE co.case_id = @id AND ${sc.sql}${mineClause}`, p);
     if (!c) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     const cp = { id: c.case_id };
-    const [sections, participants, summons, custody, remands, reports, hearings, evidence, updates, assignments, bail, statements, links, teams] = await Promise.all([
+    const [sections, participants, summons, custody, remands, reports, hearings, evidence, updates, assignments, bail, statements, links, teams, attachments] = await Promise.all([
       rows(`SELECT ls.section_id, ls.law, ls.section_no, ls.offence_title, ls.is_cognizable, ls.is_bailable
             FROM fir_sections fs JOIN legal_sections ls ON ls.section_id = fs.section_id WHERE fs.fir_id = @fid`, { fid: c.fir_id }),
       rows(`SELECT cp.participant_id, cp.person_id, p.full_name, cp.role_in_case,
@@ -1223,11 +1251,16 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
             ORDER BY cl.link_id DESC`, cp),
       rows(`SELECT team_member_id, case_id, team_type, team_role, is_current, formed_at, ended_at, note,
                    officer_id, officer_name, rank_name, rank_code, sho_approver_name, sp_approver_name
-            FROM v_case_teams WHERE case_id = @id ORDER BY team_member_id`, cp)
+            FROM v_case_teams WHERE case_id = @id ORDER BY team_member_id`, cp),
+      rows(`SELECT attachment_id, case_id, evidence_id, statement_id, target_kind, media_type,
+                   original_filename, mime_type, file_size_bytes, duration_seconds, sha256_hash,
+                   caption, uploaded_by, uploaded_by_name, uploaded_by_rank, uploaded_at,
+                   evidence_description, statement_person_name
+            FROM v_media_attachments WHERE case_id = @id ORDER BY uploaded_at DESC, attachment_id DESC`, cp)
     ]);
     res.json({
       case: c, sections, participants, summons, custody, remands, reports, hearings,
-      evidence, updates, assignments, bail, statements, links, teams
+      evidence, updates, assignments, bail, statements, links, teams, attachments
     });
   }));
 
@@ -1657,6 +1690,75 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ['reason', VC(255), b.reason]
     ], [['transfer_id', INT]]);
     res.json({ ok: true, transfer_id: out.transfer_id });
+  }));
+
+  // ---- Forensic Media Attachments (Photos, PDFs, CCTV & Live Audio for Evidence and s.161 Statements) ----
+  router.get('/cases/:id/attachments', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read', 'evidence.custody']), h(async (req, res) => {
+    const cid = num(req.params.id);
+    if (!(await canAccessCase(req, cid))) return res.status(404).json({ error: 'Case not found or outside your visibility scope.' });
+    res.json(await rows(`
+      SELECT attachment_id, case_id, evidence_id, statement_id, target_kind, media_type,
+             original_filename, mime_type, file_size_bytes, duration_seconds, sha256_hash,
+             caption, uploaded_by, uploaded_by_name, uploaded_by_rank, uploaded_at,
+             evidence_description, statement_person_name
+      FROM v_media_attachments WHERE case_id = @id ORDER BY uploaded_at DESC, attachment_id DESC`, { id: cid }));
+  }));
+
+  router.post('/cases/:id/attachments', canAny(['evidence.collect', 'evidence.custody', 'statement.record']), h(async (req, res) => {
+    const cid = num(req.params.id);
+    const b = req.body || {};
+    const baseMime = String(b.mime_type || '').split(';')[0].trim().toLowerCase();
+    const spec = MIME_ALLOW[baseMime];
+    if (!spec) {
+      return res.status(400).json({ error: 'Unsupported file type. Allowed: JPG, PNG, WEBP, PDF, WEBM/MP3/WAV/OGG/M4A audio, MP4/WEBM video.' });
+    }
+    const rawB64 = String(b.data_base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+    if (!rawB64) return res.status(400).json({ error: 'File data is empty.' });
+    const buf = Buffer.from(rawB64, 'base64');
+    if (!buf.length) return res.status(400).json({ error: 'Decoded file is empty.' });
+    if (buf.length > MAX_UPLOAD_BYTES) return res.status(400).json({ error: 'File exceeds the 15 MB limit.' });
+
+    const origName = path.basename(String(b.filename || ('recording' + spec.ext))).replace(/[^\w.\- ()]/g, '_').slice(0, 200) || ('attachment' + spec.ext);
+    const storedName = `${Date.now()}_${crypto.randomBytes(12).toString('hex')}${spec.ext}`;
+    const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    const fullPath = path.join(UPLOAD_DIR, storedName);
+    fs.writeFileSync(fullPath, buf);
+    try {
+      const out = await exec('sp_add_media_attachment', [
+        ['case_id', INT, cid],
+        ['evidence_id', INT, num(b.evidence_id)],
+        ['statement_id', INT, num(b.statement_id)],
+        ['media_type', VC(20), b.media_type && ['Photo', 'Document', 'Audio', 'Video'].includes(b.media_type) ? b.media_type : spec.type],
+        ['original_filename', VC(255), origName],
+        ['stored_filename', VC(255), storedName],
+        ['mime_type', VC(100), baseMime],
+        ['file_size_bytes', BIGINT, buf.length],
+        ['duration_seconds', INT, num(b.duration_seconds)],
+        ['sha256_hash', VC(64), sha256],
+        ['caption', VC(300), b.caption],
+        ['uploaded_by', INT, me(req)]
+      ], [['attachment_id', INT]]);
+      res.json({ ok: true, attachment_id: out.attachment_id, sha256_hash: sha256, file_size_bytes: buf.length });
+    } catch (err) {
+      try { fs.unlinkSync(fullPath); } catch {}
+      throw err;
+    }
+  }));
+
+  router.get('/attachments/:id/file', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read', 'evidence.custody']), h(async (req, res) => {
+    const att = await one('SELECT attachment_id, case_id, original_filename, stored_filename, mime_type, sha256_hash FROM media_attachments WHERE attachment_id = @id', { id: num(req.params.id) });
+    if (!att) return res.status(404).json({ error: 'Attachment not found.' });
+    if (!(await canAccessCase(req, att.case_id))) return res.status(404).json({ error: 'Attachment not found or outside your visibility scope.' });
+    const fullPath = path.resolve(UPLOAD_DIR, path.basename(att.stored_filename));
+    if (!fullPath.startsWith(path.resolve(UPLOAD_DIR)) || !fs.existsSync(fullPath)) {
+      return res.status(404).json({ error: 'Attachment file is missing on storage.' });
+    }
+    res.setHeader('Content-Type', att.mime_type);
+    res.setHeader('Content-Disposition', `inline; filename="${att.original_filename.replace(/"/g, '')}"`);
+    res.setHeader('X-Forensic-SHA256', att.sha256_hash);
+    fs.createReadStream(fullPath).pipe(res);
   }));
 
   // ---- Officer Leave & Temporary Cover (calls Member A's untouched procedures!) ----

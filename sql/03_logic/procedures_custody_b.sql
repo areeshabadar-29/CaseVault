@@ -43,6 +43,15 @@ BEGIN
     SET @custody_id = SCOPE_IDENTITY();
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @arrested_by);
+    DECLARE @cur_status INT = (SELECT status_id FROM cases WITH (UPDLOCK, HOLDLOCK) WHERE case_id = @case_id);
+    IF @cur_status IN (2, 3, 10, 11, 12)
+    BEGIN
+      EXEC sys.sp_set_session_context @key = N'user_id', @value = @user_id;
+      UPDATE cases SET status_id = 13 WHERE case_id = @case_id;
+      INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+      VALUES (@case_id, @arrested_by, @cur_status, 13, 'Suspect arrested and booked into station custody (24-hour s.61 clock started).');
+    END
+
     EXEC dbo.sp_write_audit @user_id, 'START_CUSTODY', 'custody_records', @custody_id;
     COMMIT TRANSACTION;
   END TRY

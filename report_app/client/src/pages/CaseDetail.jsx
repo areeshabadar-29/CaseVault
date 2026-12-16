@@ -270,7 +270,7 @@ export default function CaseDetail({ id, user, perms }) {
         </div>
       </Card>
       {msg && <div className="ok">{msg}</div>}
-      <div className="tabs">{TABS.map(t => <button key={t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>{t}</button>)}</div>
+      <div className="tabs">{TABS.map(t => <button key={t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => { setTab(t); setModal(null); }}>{t}</button>)}</div>
 
       {tab === 'Overview' && (<>
         <Card title="Case details" action={<div className="row-actions">{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>

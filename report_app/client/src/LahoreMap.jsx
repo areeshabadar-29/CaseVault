@@ -27,18 +27,26 @@ function stationIcon() {
 export default function LahoreMap({ points = [], stations = [], height = 430, isBeat = false }) {
   const hostRef = useRef(null);
   const mapRef = useRef(null);
-  const layersRef = useRef({ hotspots: null, stations: null });
+  const layersRef = useRef({ hotspots: null, stations: null, street: null, satellite: null });
   const [showHotspots, setShowHotspots] = useState(true);
   const [showStations, setShowStations] = useState(true);
+  const [mapStyle, setMapStyle] = useState('street');
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once with free, keyless OpenStreetMap + Esri Satellite tiles
   useEffect(() => {
     if (!hostRef.current || mapRef.current) return;
     const map = L.map(hostRef.current, { center: LAHORE_CENTER, zoom: 11, scrollWheelZoom: true });
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19
+    });
+    const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri &mdash; World Imagery',
       maxZoom: 18
-    }).addTo(map);
+    });
+    street.addTo(map);
+    layersRef.current.street = street;
+    layersRef.current.satellite = satellite;
     layersRef.current.hotspots = L.layerGroup().addTo(map);
     layersRef.current.stations = L.layerGroup().addTo(map);
     mapRef.current = map;
@@ -47,6 +55,20 @@ export default function LahoreMap({ points = [], stations = [], height = 430, is
       mapRef.current = null;
     };
   }, []);
+
+  // Switch between Street (OpenStreetMap) and Satellite (Esri World Imagery)
+  useEffect(() => {
+    const map = mapRef.current;
+    const { street, satellite } = layersRef.current;
+    if (!map || !street || !satellite) return;
+    if (mapStyle === 'satellite') {
+      if (map.hasLayer(street)) map.removeLayer(street);
+      if (!map.hasLayer(satellite)) satellite.addTo(map);
+    } else {
+      if (map.hasLayer(satellite)) map.removeLayer(satellite);
+      if (!map.hasLayer(street)) street.addTo(map);
+    }
+  }, [mapStyle]);
 
   // Re-render hotspot bubbles & station pins when data or toggles change
   useEffect(() => {
@@ -140,6 +162,13 @@ export default function LahoreMap({ points = [], stations = [], height = 430, is
           </button>
           <button type="button" className={'btn sm ' + (showStations ? 'gold' : 'ghost')} onClick={() => setShowStations(v => !v)}>
             {showStations ? '✓ ' : ''}Police Stations ({stations.length})
+          </button>
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => setMapStyle(s => (s === 'street' ? 'satellite' : 'street'))}
+          >
+            {mapStyle === 'street' ? 'Satellite View' : 'Street Map'}
           </button>
           <button type="button" className="btn sm ghost" onClick={resetView}>Reset Lahore View</button>
         </div>

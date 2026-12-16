@@ -247,6 +247,61 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
         ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }]
       ]
+    },
+    {
+      username: 'igp.punjab', label: 'IGP Punjab (Province Read-Only)',
+      expectedPerms: ['district.read', 'analytics.district', 'hotspots.district', 'workload.view', 'fir.view', 'audit.view'],
+      allowGets: ['/dashboard', '/hierarchy', '/cases', '/analytics', '/hotspots', '/officers', '/audit'],
+      forbidGets: ['/admin/users'],
+      forbidPosts: [
+        ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/final-reports/1/approve', {}]
+      ]
+    },
+    {
+      username: 'dig.ops.lahore', label: 'DIG Operations Lahore (Read-Only)',
+      expectedPerms: ['district.read', 'analytics.district', 'hotspots.district', 'workload.view', 'fir.view', 'audit.view'],
+      allowGets: ['/dashboard', '/hierarchy', '/cases', '/analytics', '/hotspots', '/officers', '/audit'],
+      forbidGets: ['/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/final-reports/1/approve', {}]
+      ]
+    },
+    {
+      username: 'dig.inv.lahore', label: 'DIG Investigation Lahore',
+      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'case.reassign', 'team.create', 'analytics.district', 'hotspots.district', 'audit.view'],
+      allowGets: ['/dashboard', '/hierarchy', '/cases', '/analytics', '/hotspots', '/officers', '/audit'],
+      forbidGets: ['/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/final-reports', { report_type: 'Untraced', summary: 'x' }]
+      ]
+    },
+    {
+      username: 'dsp.inv.modeltown', label: 'DSP Investigation Model Town',
+      expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
+      allowGets: ['/dashboard', '/hierarchy', '/cases', '/fir', '/analytics', '/hotspots', '/officers'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/final-reports/1/approve', {}],
+        ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 5 }]
+      ]
+    },
+    {
+      username: 'ic.inv.gulberg', label: 'In-Charge Investigation Gulberg',
+      expectedPerms: ['case.assign', 'case.reassign', 'case.status', 'case.close', 'finalreport.forward', 'workload.view', 'station.read', 'fir.view'],
+      allowGets: ['/dashboard', '/hierarchy', '/cases', '/fir', '/analytics', '/hotspots', '/officers'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/final-reports/1/check', {}],
+        ['/final-reports/1/approve', {}]
+      ]
     }
   ];
 
@@ -295,6 +350,11 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     const scoped = r.status === 200 && Array.isArray(r.data) && r.data.every(row => myIds.has(row.case_id));
     record('ayesha.khan', 'IO Gulberg (Assigned Scope)', `SCOPE GET ${ep}`, '200 own', `${r.status} (${(r.data || []).length})`, scoped);
   }
+
+  // Dual-wing sub-division scope guard: DSP Investigation Model Town (Circle 1) cannot read Case 1 (Gulberg, Circle 2)
+  const dspInv = await login('dsp.inv.modeltown');
+  const dspOut = await req('GET', '/cases/1/statements', dspInv.token);
+  record('dsp.inv.modeltown', 'DSP Inv Model Town (Scope)', 'SCOPE GET /cases/1/statements', '404', String(dspOut.status), dspOut.status === 404);
 
   // Print clean PASS/FAIL table
   const pad = (s, n) => String(s).slice(0, n).padEnd(n, ' ');

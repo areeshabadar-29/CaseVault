@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Card, Table, Pill, useData, Loading } from '../ui';
+import LahoreMap from '../LahoreMap';
 
 const Bars = ({ items, label, value }) => {
   const max = Math.max(1, ...items.map(i => i[value] || 0));
@@ -108,10 +109,11 @@ export default function Analytics({ user }) {
         )}
       </div>
 
-      <Card title="Lahore Crime Hotspots (Real Coordinates)">
+      <Card title="Interactive Lahore Crime Map & Hotspots (Real GPS Coordinates)">
         <p className="muted small" style={{ marginTop: 0 }}>
-          Computed from geocoded Lahore incident locations within {scope.level} scope.
+          Interactive Leaflet geospatial map computed from geocoded Lahore incident locations and Police Station coordinates within {scope.level} scope. Click any hotspot bubble or Police Station (PS) pin for details.
         </p>
+        <LahoreMap points={h.data.points || []} stations={h.data.stations || []} height={440} isBeat={isBeat} />
         <Table rows={h.data.points} empty="No hotspots found." cols={[
           { h: 'Area', f: r => <b>{r.area_name}</b> },
           { h: 'Location', k: 'address', cls: 'small' },

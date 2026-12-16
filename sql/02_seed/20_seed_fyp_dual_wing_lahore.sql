@@ -71,16 +71,17 @@ WHERE district_id = 1;
 GO
 
 -- 4. Seed all 6 REAL Lahore Police Divisions (total area = 1,772.00 km^2)
+-- Officer 56 = SP Tahir Abbas (SP Operations), Officer 65 = SP Shahzad Nadeem (SP Operations Saddar), Officer 5 = Imran Sheikh (SP Investigation)
 SET IDENTITY_INSERT dbo.police_divisions ON;
 IF NOT EXISTS (SELECT 1 FROM dbo.police_divisions WHERE division_id = 1)
   INSERT INTO dbo.police_divisions (division_id, district_id, division_name, area_sq_km, population_est, division_hq_address, sp_ops_officer_id, sp_inv_officer_id)
-  VALUES (1, 1, 'Cantt Division',       512.00, 1850000, 'SP Office Cantt Division, Sarwar Road, Lahore Cantt',         51, 5);
+  VALUES (1, 1, 'Cantt Division',       512.00, 1850000, 'SP Office Cantt Division, Sarwar Road, Lahore Cantt',         56, 5);
 IF NOT EXISTS (SELECT 1 FROM dbo.police_divisions WHERE division_id = 2)
   INSERT INTO dbo.police_divisions (division_id, district_id, division_name, area_sq_km, population_est, division_hq_address, sp_ops_officer_id, sp_inv_officer_id)
-  VALUES (2, 1, 'Model Town Division',  275.00, 2150000, 'SP Office Model Town Division, Link Road, Model Town',        51, 5);
+  VALUES (2, 1, 'Model Town Division',  275.00, 2150000, 'SP Office Model Town Division, Link Road, Model Town',        56, 5);
 IF NOT EXISTS (SELECT 1 FROM dbo.police_divisions WHERE division_id = 3)
   INSERT INTO dbo.police_divisions (division_id, district_id, division_name, area_sq_km, population_est, division_hq_address, sp_ops_officer_id, sp_inv_officer_id)
-  VALUES (3, 1, 'City Division',        105.00, 2600000, 'SP Office City Division, Lower Mall, Islampura, Lahore',      51, 5);
+  VALUES (3, 1, 'City Division',        105.00, 2600000, 'SP Office City Division, Lower Mall, Islampura, Lahore',      56, 5);
 IF NOT EXISTS (SELECT 1 FROM dbo.police_divisions WHERE division_id = 4)
   INSERT INTO dbo.police_divisions (division_id, district_id, division_name, area_sq_km, population_est, division_hq_address, sp_ops_officer_id, sp_inv_officer_id)
   VALUES (4, 1, 'Iqbal Town Division',  142.00, 1950000, 'SP Office Iqbal Town Division, Main Blvd, Allama Iqbal Town', 65, 5);
@@ -91,6 +92,7 @@ IF NOT EXISTS (SELECT 1 FROM dbo.police_divisions WHERE division_id = 6)
   INSERT INTO dbo.police_divisions (division_id, district_id, division_name, area_sq_km, population_est, division_hq_address, sp_ops_officer_id, sp_inv_officer_id)
   VALUES (6, 1, 'Saddar Division',      620.00, 2800000, 'SP Office Saddar Division, College Road, Township, Lahore',   65, 5);
 SET IDENTITY_INSERT dbo.police_divisions OFF;
+UPDATE dbo.police_divisions SET sp_ops_officer_id = 56 WHERE division_id IN (1, 2, 3) AND sp_ops_officer_id <> 56;
 GO
 
 -- 5. Add Circles 5 & 6 so ALL 6 Lahore Divisions have active SDPO Circle Offices + update existing Circles 1..4

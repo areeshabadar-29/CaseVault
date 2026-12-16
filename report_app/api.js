@@ -891,7 +891,10 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   // ---- FYP Phase 1: Full 7-Tier Punjab Police Command Hierarchy & Dual-Wing Scorecard ----
-  router.get('/hierarchy', h(async (req, res) => {
+  router.get('/hierarchy', canAny(
+    ['district.read', 'subdivision.read', 'station.read', 'admin.stations', 'audit.view'],
+    'Command Hierarchy & Dual-Wing overview is restricted to SHO, In-Charge Investigation, SDPO, DSP Inv, SP, DIG, CCPO, IGP, Auditor, and Administrator.'
+  ), h(async (req, res) => {
     const [province, district, divisions, circles, stations, ranks] = await Promise.all([
       one(`SELECT pr.province_id, pr.province_name, pr.capital_city, pr.cpo_address,
                   o.full_name AS igp_name, rk.rank_name AS igp_rank, rk.bps_scale AS igp_bps

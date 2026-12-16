@@ -40,6 +40,7 @@
 :r sql/01_schema/34_bail_links_teams.sql
 :r sql/01_schema/35_roles_permissions_matrix.sql
 :r sql/01_schema/36_media_attachments.sql
+:r sql/01_schema/37_fyp_dual_wing_divisions.sql
 :r sql/01_schema/99_audit_logs.sql
 
 :r sql/02_seed/00_seed_ranks.sql
@@ -62,6 +63,7 @@
 :r sql/02_seed/17_seed_pakistan_police.sql
 :r sql/02_seed/18_seed_lahore_incidents.sql
 :r sql/02_seed/19_seed_roles_permissions.sql
+:r sql/02_seed/20_seed_fyp_dual_wing_lahore.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -98,6 +100,7 @@
 :r sql/03_logic/views_final_reports_b.sql
 :r sql/03_logic/views_courts_b.sql
 :r sql/03_logic/views_pakistan_b.sql
+:r sql/03_logic/views_fyp_hierarchy_b.sql
 :r sql/03_logic/media_attachments_b.sql
 :r sql/03_logic/procedures_app_b.sql
 :r sql/03_logic/views_analytics_a.sql

@@ -3,6 +3,7 @@ import { api, getToken, setToken, setExpiredHandler } from './api';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Analytics from './pages/Analytics';
+import Hierarchy from './pages/Hierarchy';
 import Admin from './pages/Admin';
 import Firs from './pages/Firs';
 import Incidents from './pages/Incidents';
@@ -16,8 +17,8 @@ const Shield = () => (
 );
 
 const TITLES = {
-  dashboard: 'Dashboard', analytics: 'Analytics & Lahore Hotspots', flags: 'System Flags',
-  fir: 'FIR Register (s.154)', incidents: 'Complaints & Incidents', cases: 'Cases',
+  dashboard: 'Dashboard', analytics: 'Interactive Lahore Map & Analytics', hierarchy: 'Command Hierarchy & Dual Wings',
+  flags: 'System Flags', fir: 'FIR Register (s.154)', incidents: 'Complaints & Incidents', cases: 'Cases',
   summons: 'Summons', custody: 'Custody & Remand', bail: 'Bail Records',
   court: 'Court Calendar', evidence: 'Evidence', register: 'Daily Register (s.155)',
   officers: 'Officers, Ranks & Designations', reports: 'Reports', audit: 'Audit Log',
@@ -28,15 +29,20 @@ const POS_DASH_TITLES = {
   FDO: 'Front Desk Officer Dashboard',
   MOHARRIR: 'Station Clerk / Moharrir Workspace',
   DO: 'Duty Officer Shift Dashboard',
-  SHO: 'SHO Station Dashboard',
+  SHO: 'SHO Operations Station Dashboard',
+  IC_INV: 'In-Charge Investigation Wing Dashboard',
   IO: 'Investigation Officer Dashboard',
   CDO: 'Custody Duty Officer Lock-Up Board',
   BEAT: 'Beat Officer Area Dashboard',
   EC: 'Evidence Custodian Dashboard',
-  SDPO: 'SDPO Sub-Division Dashboard',
-  SP_INV: 'SP Investigation District Dashboard',
-  SP_OPS: 'SP Operations District Dashboard',
-  CPO: 'DPO / CPO District Oversight',
+  SDPO: 'SDPO Operations Circle Dashboard',
+  DSP_INV: 'DSP Investigation Circle Dashboard',
+  SP_INV: 'SP Investigation Division Dashboard',
+  SP_OPS: 'SP Operations Division Dashboard',
+  DIG_OPS: 'DIG Operations Lahore Wing Command',
+  DIG_INV: 'DIG Investigation Lahore Wing Command',
+  CPO: 'CCPO / DPO District Oversight',
+  IGP: 'IGP Punjab Provincial Executive Command',
   ADMIN: 'Administrator Console',
   AUDIT: 'Auditor Read-Only Dashboard'
 };
@@ -122,6 +128,7 @@ export default function App() {
   ];
 
   const adminItems = [
+    ['hierarchy', 'Command Hierarchy (6 Divs)'],
     ...(hasAny('workload.view', 'admin.officers', 'station.read', 'subdivision.read', 'district.read')
       ? [['officers', 'Officers & Designations']] : []),
     ...(hasAny('station.read', 'subdivision.read', 'district.read')
@@ -141,12 +148,13 @@ export default function App() {
   const p = r.page === 'case' ? 'cases' : r.page;
   const dashTitle = POS_DASH_TITLES[activeCode] || 'Dashboard';
   const title = r.page === 'case' ? 'Case ' + r.id : (p === 'dashboard' ? dashTitle : TITLES[p] || 'CaseVault');
-  const isReadOnly = activeCode === 'AUDIT' || activeCode === 'CPO';
+  const isReadOnly = ['AUDIT', 'CPO', 'DIG_OPS', 'IGP'].includes(activeCode);
 
   let body;
   if (r.page === 'case' && allowedPages.has('cases')) body = <CaseDetail id={r.id} user={user} perms={perms} />;
   else if (p === 'dashboard') body = <Dashboard user={user} perms={perms} activePosition={activePosition} positions={positions} />;
   else if (p === 'analytics' && allowedPages.has('analytics')) body = <Analytics user={user} perms={perms} />;
+  else if (p === 'hierarchy' && allowedPages.has('hierarchy')) body = <Hierarchy user={user} />;
   else if (p === 'flags' && allowedPages.has('flags')) body = <Flags />;
   else if (p === 'fir' && allowedPages.has('fir')) body = <Firs perms={perms} />;
   else if (p === 'incidents' && allowedPages.has('incidents')) body = <Incidents user={user} perms={perms} />;
@@ -208,7 +216,8 @@ export default function App() {
             ) : (
               <span className="pill p-amber">{activePosition?.designation_name || user.designation_name || user.role_name}</span>
             )}
-            <span>{user.rank_code || user.rank_name} {user.full_name} · {user.station_name}{user.sub_division_name ? ' · ' + user.sub_division_name : ''}{user.district_name ? ' (' + user.district_name + ')' : ''}</span>
+            {user.wing && <span className={'pill ' + (user.wing === 'Investigation' ? 'p-blue' : (user.wing === 'Executive' ? 'p-green' : 'p-grey'))}>{user.wing} Wing</span>}
+            <span title={user.office_location || ''}>{user.rank_code || user.rank_name} {user.full_name} · {user.division_name ? user.division_name + ' · ' : ''}{user.station_name}{user.district_name ? ' (' + user.district_name + ')' : ''}</span>
             <div className="avatar">{initials}</div>
           </div>
         </header>

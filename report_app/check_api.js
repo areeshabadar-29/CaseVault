@@ -17,7 +17,7 @@ const get = async (p, t) => {
   const cid = cases.ok && cases.j.length ? cases.j[0].case_id : 1;
   let bad = 0;
   for (const p of [
-    '/me', '/me/permissions', '/dashboard', '/analytics', '/hotspots', '/flags',
+    '/me', '/me/permissions', '/dashboard', '/hierarchy', '/analytics', '/hotspots', '/flags',
     '/incidents', '/fir', '/register', '/cases', '/cases/' + cid, '/summons',
     '/custody', '/bail', '/court', '/evidence', '/officers', '/audit',
     '/lookups', '/reports', '/report/workload',
@@ -38,8 +38,20 @@ const get = async (p, t) => {
     '/report/evidence?date_from=2026-10-01&date_to=2026-10-16'
   ]) {
     const r = await get(p, t);
-    if (!r.ok) bad++;
-    console.log((r.ok ? 'OK    ' : 'FAIL  ') + p + (r.ok ? '' : '  ->  ' + r.status + ' ' + (r.j && r.j.error)));
+    let extraBad = false;
+    let extraMsg = '';
+    if (r.ok && p === '/hierarchy') {
+      const divs = r.j?.divisions?.length || 0;
+      const stns = r.j?.stations?.length || 0;
+      if (divs !== 6 || stns !== 10) { extraBad = true; extraMsg = `expected 6 divisions & 10 stations, got ${divs}/${stns}`; }
+    }
+    if (r.ok && p === '/hotspots') {
+      const stns = r.j?.stations?.length || 0;
+      const divs = r.j?.divisions?.length || 0;
+      if (stns !== 10 || divs !== 6) { extraBad = true; extraMsg = `expected 10 stations & 6 divisions in hotspots, got ${stns}/${divs}`; }
+    }
+    if (!r.ok || extraBad) bad++;
+    console.log((r.ok && !extraBad ? 'OK    ' : 'FAIL  ') + p + (r.ok && !extraBad ? '' : '  ->  ' + (extraMsg || (r.status + ' ' + (r.j && r.j.error)))));
   }
   console.log(bad ? '\n' + bad + ' endpoint(s) failed.' : '\nAll endpoints work.');
   process.exit(bad ? 1 : 0);

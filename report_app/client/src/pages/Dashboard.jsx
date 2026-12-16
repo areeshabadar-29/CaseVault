@@ -391,8 +391,9 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
     );
   }
 
-  // ---- 7. SHO (Station House Officer — Inspector / min SI) ----
-  if (code === 'SHO') {
+  // ---- 7. SHO (Operations) & In-Charge Investigation (IC_INV) ----
+  if (code === 'SHO' || code === 'IC_INV') {
+    const isICInv = code === 'IC_INV';
     const pendingRev = d.pendingReviewIncidents || [];
     const unassigned = d.unassignedCaseList || [];
     const toForward = (d.reportsQueue || []).filter(r => !r.forwarded_at && !r.checked_at);
@@ -400,10 +401,14 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
       <>
         {msg && <div className="ok">{msg}</div>}
         <HeaderCard
-          subtitle={`SHO Command (${user.station_name}): review incoming complaints, authorize s.154 FIRs, assign IOs, forward s.173 reports to SDPO, and monitor lock-up clocks.`}
+          subtitle={isICInv
+            ? `In-Charge Investigation Wing (${user.station_name} · ${user.division_name || 'Lahore'}): assign Investigation Officers to newly registered FIRs, supervise case diaries & evidence, and forward s.173 challans to DSP Investigation.`
+            : `SHO Operations Command (${user.station_name} · ${user.division_name || 'Lahore'}): review incoming complaints, authorize s.154 FIRs, oversee station lock-up clocks, and coordinate with the Investigation Wing.`}
           actions={<>
-            <a className="btn gold sm" href="#/incidents">Review Complaints ({pendingRev.length})</a>
-            <a className="btn sm" href="#/analytics">Station Analytics & Hotspots</a>
+            {!isICInv && <a className="btn gold sm" href="#/incidents">Review Complaints ({pendingRev.length})</a>}
+            {isICInv && <a className="btn gold sm" href="#/cases">Open Investigation Cases</a>}
+            <a className="btn sm" href="#/analytics">Interactive Lahore Map</a>
+            <a className="btn sm ghost" href="#/hierarchy">Command Hierarchy</a>
           </>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
@@ -525,21 +530,24 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
     );
   }
 
-  // ---- 9. SDPO (DSP) & SP (SP Investigation / SP Operations) ----
-  if (['SDPO', 'SP_INV', 'SP_OPS'].includes(code)) {
-    const isSP = code === 'SP_INV' || code === 'SP_OPS';
+  // ---- 9. SDPO / DSP Investigation & SP / DIG Investigation ----
+  if (['SDPO', 'DSP_INV', 'SP_INV', 'SP_OPS', 'DIG_INV'].includes(code)) {
+    const isSP = code === 'SP_INV' || code === 'SP_OPS' || code === 'DIG_INV';
     const awaitingSDPO = (d.reportsQueue || []).filter(r => !r.checked_at);
     const awaitingSP   = (d.reportsQueue || []).filter(r => r.checked_at && !r.approved_at);
     return (
       <>
         {msg && <div className="ok">{msg}</div>}
         <HeaderCard
-          subtitle={isSP
-            ? `SP Command (${user.district_name} District): district-wide oversight across all 10 stations, SP final report approvals, cross-station IO reassignment, and High/Critical JIT constitution.`
-            : `SDPO Circle Command (${user.sub_division_name}): oversee every station in your sub-division, perform second-level DSP review of forwarded s.173 reports, and rebalance IOs across stations.`}
+          subtitle={code === 'DIG_INV'
+            ? `DIG Investigation Wing (${user.district_name} District · ${user.office_location || 'Investigation HQ'}): city-wide Investigation Wing command across all 6 Lahore Divisions, final challan approvals, and High/Critical JITs.`
+            : (isSP
+              ? `SP Command (${user.division_name || user.district_name} · ${user.wing || 'Command'} Wing): oversight across Lahore Divisions, SP final report approvals, cross-station IO reassignment, and High/Critical JIT constitution.`
+              : `${code === 'DSP_INV' ? 'DSP Investigation' : 'SDPO Operations'} Circle Command (${user.sub_division_name} · ${user.sdpo_office_address || 'SDPO Circle Office'}): supervise circle police stations, perform DSP review of s.173 challans, and rebalance IOs.`)}
           actions={<>
-            <a className="btn gold sm" href="#/analytics">Analytics & Hotspot Map</a>
-            <a className="btn sm" href="#/cases">Browse Cases</a>
+            <a className="btn gold sm" href="#/analytics">Interactive Lahore Map</a>
+            <a className="btn sm" href="#/hierarchy">6-Division Hierarchy</a>
+            <a className="btn sm ghost" href="#/cases">Browse Cases</a>
           </>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
@@ -606,15 +614,21 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
     );
   }
 
-  // ---- 10. DPO / CPO (Read-Only District Oversight) ----
-  if (code === 'CPO') {
+  // ---- 10. IGP Punjab / CCPO Lahore / DIG Operations (Executive Read-Only Oversight) ----
+  if (['CPO', 'DIG_OPS', 'IGP'].includes(code)) {
     const clearance = k.total_cases > 0 ? Math.round((k.closed_cases / k.total_cases) * 100) : 0;
+    const execSubtitle = code === 'IGP'
+      ? `IGP Punjab — Provincial Police Officer (${user.office_location || 'Central Police Office, Mall Road, Lahore'}): provincial executive oversight across Punjab, 6 Lahore Divisions, Operations vs. Investigation wings, and audit compliance.`
+      : (code === 'DIG_OPS'
+        ? `DIG Operations Wing (${user.district_name} · ${user.office_location || 'CCPO HQ'}): city-wide Operations Wing command across all 6 Lahore Divisions, crime density per km², station patrolling, and audit oversight.`
+        : `CCPO / DPO (${user.district_name} District · 1,772 km²): executive district-wide analytics, 6-Division comparison, hotspot map, clearance rate, and audit highlights.`);
     return (
       <>
         <HeaderCard
-          subtitle={`DPO / CCPO (${user.district_name} District): read-only district-wide analytics, hotspot rankings, clearance rate, caseload oversight, and audit highlights.`}
+          subtitle={execSubtitle}
           actions={<>
-            <a className="btn gold sm" href="#/analytics">District Analytics & Hotspots</a>
+            <a className="btn gold sm" href="#/hierarchy">6-Division Command Hierarchy</a>
+            <a className="btn sm" href="#/analytics">Interactive Lahore Map</a>
             <a className="btn sm ghost" href="#/audit">Audit Log</a>
           </>}
         />

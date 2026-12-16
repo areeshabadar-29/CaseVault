@@ -20,8 +20,8 @@ DECLARE @now DATETIME2(0) = DATEADD(MINUTE, -15, CAST(SYSDATETIME() AS DATETIME2
 -- =====================================================================
 SELECT @n = COUNT(*) FROM dbo.designations;
 SELECT @n2 = COUNT(*) FROM dbo.permissions;
-INSERT @r VALUES ('1.1 All 14 Punjab Police designations and master permissions table are seeded',
-  CASE WHEN @n = 14 AND @n2 >= 50 THEN 'PASS' ELSE 'FAIL' END,
+INSERT @r VALUES ('1.1 All Punjab Police designations (>= 14) and master permissions table are seeded',
+  CASE WHEN @n >= 14 AND @n2 >= 50 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('designations=', @n, ', permissions=', @n2));
 
 SELECT @n = COUNT(*) FROM dbo.officer_designations WHERE officer_id = 19 AND is_current = 1;

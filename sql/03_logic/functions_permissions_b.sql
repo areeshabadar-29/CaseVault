@@ -66,8 +66,8 @@ BEGIN
   IF @target_station_id IS NULL
     RETURN CASE WHEN EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @officer_id AND duty_status = 'Active') THEN 1 ELSE 0 END;
 
-  DECLARE @t_sd INT, @t_dist INT;
-  SELECT @t_sd = ps.sub_division_id, @t_dist = sd.district_id
+  DECLARE @t_sd INT, @t_div INT, @t_dist INT;
+  SELECT @t_sd = ps.sub_division_id, @t_div = sd.division_id, @t_dist = sd.district_id
   FROM dbo.police_stations ps
   LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
   WHERE ps.station_id = @target_station_id;
@@ -80,7 +80,9 @@ BEGIN
     WHERE o.officer_id = @officer_id
       AND o.duty_status = 'Active'
       AND (
-        (d.scope_level IN ('District', 'System') AND (od.district_id IS NULL OR @t_dist IS NULL OR od.district_id = @t_dist))
+        d.scope_level = 'Province'
+        OR (d.scope_level IN ('District', 'System') AND (od.district_id IS NULL OR @t_dist IS NULL OR od.district_id = @t_dist))
+        OR (d.scope_level = 'Division' AND (od.division_id IS NULL OR od.division_id = @t_div))
         OR (d.scope_level = 'Sub-Division' AND od.sub_division_id = @t_sd)
         OR (d.scope_level = 'Station' AND COALESCE(od.station_id, o.station_id) = @target_station_id)
       )
@@ -104,9 +106,9 @@ AS
 BEGIN
   IF @officer_id IS NULL OR @permission_code IS NULL RETURN 0;
 
-  DECLARE @t_sd INT = NULL, @t_dist INT = NULL;
+  DECLARE @t_sd INT = NULL, @t_div INT = NULL, @t_dist INT = NULL;
   IF @target_station_id IS NOT NULL
-    SELECT @t_sd = ps.sub_division_id, @t_dist = sd.district_id
+    SELECT @t_sd = ps.sub_division_id, @t_div = sd.division_id, @t_dist = sd.district_id
     FROM dbo.police_stations ps
     LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
     WHERE ps.station_id = @target_station_id;
@@ -125,7 +127,9 @@ BEGIN
       AND (d.min_rank_level IS NULL OR rk.rank_level >= d.min_rank_level)
       AND (
         @target_station_id IS NULL
+        OR d.scope_level = 'Province'
         OR (d.scope_level IN ('District', 'System') AND (od.district_id IS NULL OR @t_dist IS NULL OR od.district_id = @t_dist))
+        OR (d.scope_level = 'Division' AND (od.division_id IS NULL OR od.division_id = @t_div))
         OR (d.scope_level = 'Sub-Division' AND od.sub_division_id = @t_sd)
         OR (d.scope_level = 'Station' AND COALESCE(od.station_id, o.station_id) = @target_station_id)
       )

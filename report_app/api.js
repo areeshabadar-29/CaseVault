@@ -804,7 +804,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     }
     const W = conds.join(' AND ');
 
-    const [points, byArea, byHour] = await Promise.all([
+    const stSc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
+    const [points, byArea, byHour, stations, divisions] = await Promise.all([
       rows(`WITH base AS (
               SELECT l.location_id, l.address, l.latitude, l.longitude,
                      a.area_id, a.area_name, ps.station_id, ps.station_name, sd.sub_division_name,
@@ -855,7 +856,24 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
             JOIN crime_categories cc ON cc.category_id = i.category_id
             WHERE ${W}
             GROUP BY DATEPART(HOUR, i.occurred_at)
-            ORDER BY [hour]`, params)
+            ORDER BY [hour]`, params),
+      rows(`SELECT station_id, station_name, station_address, station_phone,
+                   CAST(station_area_sq_km AS FLOAT) AS area_sq_km,
+                   CAST(latitude AS FLOAT) AS latitude, CAST(longitude AS FLOAT) AS longitude,
+                   division_id, division_name, sub_division_id, sub_division_name, sdpo_office_address,
+                   sho_ops_name, ic_inv_name, sdpo_ops_name, dsp_inv_name,
+                   ops_officers, inv_officers, incident_count, fir_count, open_cases, closed_cases,
+                   CAST(crimes_per_sq_km AS FLOAT) AS crimes_per_sq_km
+            FROM v_station_map_markers
+            WHERE ${stSc.sql}
+            ORDER BY incident_count DESC, station_name`, stSc.params),
+      beatOnly ? Promise.resolve([]) : rows(`SELECT division_id, division_name,
+                   CAST(area_sq_km AS FLOAT) AS area_sq_km, population_est, division_hq_address,
+                   sp_ops_name, sp_inv_name, circle_count, station_count,
+                   ops_officers, inv_officers, total_incidents, firs_registered, open_cases, closed_cases,
+                   CAST(CASE WHEN area_sq_km > 0 THEN total_incidents / area_sq_km ELSE 0 END AS DECIMAL(8,2)) AS crimes_per_sq_km
+            FROM v_wing_comparison
+            ORDER BY total_incidents DESC, division_id`)
     ]);
 
     const maxCnt = Math.max(1, ...points.map(p => p.incident_count));
@@ -866,8 +884,62 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       center: { lat: 31.5204, lng: 74.3587 },
       points: enriched,
       byArea,
-      byHour
+      byHour,
+      stations: beatOnly ? stations.map(s => ({ ...s, open_cases: null, closed_cases: null, fir_count: null })) : stations,
+      divisions
     });
+  }));
+
+  // ---- FYP Phase 1: Full 7-Tier Punjab Police Command Hierarchy & Dual-Wing Scorecard ----
+  router.get('/hierarchy', h(async (req, res) => {
+    const [province, district, divisions, circles, stations, ranks] = await Promise.all([
+      one(`SELECT pr.province_id, pr.province_name, pr.capital_city, pr.cpo_address,
+                  o.full_name AS igp_name, rk.rank_name AS igp_rank, rk.bps_scale AS igp_bps
+           FROM provinces pr
+           LEFT JOIN officers o ON o.officer_id = pr.igp_officer_id
+           LEFT JOIN ranks rk ON rk.rank_id = o.rank_id`),
+      one(`SELECT dt.district_id, dt.district_name, dt.headquarters_city, dt.hq_address,
+                  CAST(dt.area_sq_km AS FLOAT) AS area_sq_km, dt.population_est,
+                  cpo.full_name AS cpo_name, rk1.rank_name AS cpo_rank,
+                  dops.full_name AS dig_ops_name, dinv.full_name AS dig_inv_name
+           FROM districts dt
+           LEFT JOIN officers cpo  ON cpo.officer_id = dt.cpo_officer_id
+           LEFT JOIN ranks rk1     ON rk1.rank_id = cpo.rank_id
+           LEFT JOIN officers dops ON dops.officer_id = dt.dig_ops_officer_id
+           LEFT JOIN officers dinv ON dinv.officer_id = dt.dig_inv_officer_id
+           WHERE dt.district_id = 1`),
+      rows(`SELECT division_id, division_name, CAST(area_sq_km AS FLOAT) AS area_sq_km,
+                   population_est, division_hq_address, sp_ops_name, sp_inv_name,
+                   circle_count, station_count, ops_officers, inv_officers,
+                   total_incidents, daily_register_entries, firs_registered,
+                   open_cases, closed_cases, challans_filed,
+                   CAST(CASE WHEN area_sq_km > 0 THEN total_incidents / area_sq_km ELSE 0 END AS DECIMAL(8,2)) AS crimes_per_sq_km,
+                   CAST(CASE WHEN (open_cases + closed_cases) > 0 THEN 100.0 * closed_cases / (open_cases + closed_cases) ELSE 0 END AS DECIMAL(5,1)) AS clearance_rate
+            FROM v_wing_comparison ORDER BY division_id`),
+      rows(`SELECT sd.sub_division_id, sd.division_id, dv.division_name, sd.sub_division_name,
+                   sd.sdpo_office_address, CAST(sd.area_sq_km AS FLOAT) AS area_sq_km,
+                   ops.full_name AS sdpo_ops_name, rk1.short_code AS sdpo_ops_rank,
+                   inv.full_name AS dsp_inv_name, rk2.short_code AS dsp_inv_rank,
+                   (SELECT COUNT(*) FROM police_stations ps WHERE ps.sub_division_id = sd.sub_division_id) AS station_count
+            FROM sub_divisions sd
+            LEFT JOIN police_divisions dv ON dv.division_id = sd.division_id
+            LEFT JOIN officers ops ON ops.officer_id = sd.sdpo_officer_id
+            LEFT JOIN ranks rk1    ON rk1.rank_id = ops.rank_id
+            LEFT JOIN officers inv ON inv.officer_id = sd.dsp_inv_officer_id
+            LEFT JOIN ranks rk2    ON rk2.rank_id = inv.rank_id
+            ORDER BY sd.division_id, sd.sub_division_id`),
+      rows(`SELECT station_id, station_name, station_address, station_phone,
+                   CAST(station_area_sq_km AS FLOAT) AS area_sq_km,
+                   CAST(latitude AS FLOAT) AS latitude, CAST(longitude AS FLOAT) AS longitude,
+                   division_id, division_name, sub_division_id, sub_division_name, sdpo_office_address,
+                   sho_ops_name, ic_inv_name, ops_officers, inv_officers,
+                   incident_count, fir_count, open_cases, closed_cases,
+                   CAST(crimes_per_sq_km AS FLOAT) AS crimes_per_sq_km
+            FROM v_station_map_markers ORDER BY division_id, station_name`),
+      rows(`SELECT rank_id, rank_name, short_code, rank_level, bps_scale, is_gazetted, equivalent_title, typical_office
+            FROM ranks ORDER BY rank_level DESC`)
+    ]);
+    res.json({ province, district, divisions, circles, stations, ranks });
   }));
 
   // ---- System Advisory Flags ----
@@ -907,7 +979,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/ranks', h(async (req, res) => {
-    res.json(await rows('SELECT rank_id, rank_name, short_code, rank_level, bps_scale, is_gazetted FROM ranks ORDER BY rank_level'));
+    res.json(await rows('SELECT rank_id, rank_name, short_code, rank_level, bps_scale, is_gazetted, equivalent_title, typical_office FROM ranks ORDER BY rank_level'));
   }));
 
   router.get('/designations', h(async (req, res) => {

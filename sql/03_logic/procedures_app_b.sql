@@ -18,6 +18,8 @@ BEGIN
          o.full_name,
          o.badge_number,
          o.branch,
+         o.wing,
+         o.office_location,
          o.duty_status,
          rk.rank_id,
          rk.rank_name,
@@ -31,14 +33,22 @@ BEGIN
          ps.station_name,
          COALESCE(prim.sub_division_id, ps.sub_division_id) AS sub_division_id,
          sd.sub_division_name,
+         sd.sdpo_office_address,
+         COALESCE(prim.division_id, sd.division_id) AS division_id,
+         dv.division_name,
          COALESCE(prim.district_id, sd.district_id) AS district_id,
          dist.district_name,
+         pr.province_name,
          prim.area_id AS beat_area_id,
          ba.area_name AS beat_area_name,
          CASE
            WHEN EXISTS (
              SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
-             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level IN ('District', 'System')
+             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level = 'Province'
+           ) THEN 'Province'
+           WHEN EXISTS (
+             SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
+             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level IN ('District', 'Division', 'System')
            ) THEN 'District'
            WHEN EXISTS (
              SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
@@ -52,15 +62,17 @@ BEGIN
   JOIN dbo.ranks rk           ON rk.rank_id = o.rank_id
   JOIN dbo.police_stations ps ON ps.station_id = o.station_id
   OUTER APPLY (
-    SELECT TOP 1 od.designation_id, d.designation_name, d.short_code, od.sub_division_id, od.district_id, od.area_id
+    SELECT TOP 1 od.designation_id, d.designation_name, d.short_code, od.sub_division_id, od.division_id, od.district_id, od.area_id
     FROM dbo.officer_designations od
     JOIN dbo.designations d ON d.designation_id = od.designation_id
     WHERE od.officer_id = o.officer_id AND od.is_current = 1
     ORDER BY od.officer_designation_id
   ) prim
-  LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = COALESCE(prim.sub_division_id, ps.sub_division_id)
-  LEFT JOIN dbo.districts dist   ON dist.district_id = COALESCE(prim.district_id, sd.district_id)
-  LEFT JOIN dbo.areas ba         ON ba.area_id = prim.area_id
+  LEFT JOIN dbo.sub_divisions sd    ON sd.sub_division_id = COALESCE(prim.sub_division_id, ps.sub_division_id)
+  LEFT JOIN dbo.police_divisions dv ON dv.division_id = COALESCE(prim.division_id, sd.division_id)
+  LEFT JOIN dbo.districts dist      ON dist.district_id = COALESCE(prim.district_id, sd.district_id)
+  LEFT JOIN dbo.provinces pr        ON pr.province_id = dist.province_id
+  LEFT JOIN dbo.areas ba            ON ba.area_id = prim.area_id
   WHERE u.username = @username
     AND u.is_active = 1
     AND u.password_hash = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @password), 2);

@@ -128,7 +128,8 @@ export default function App() {
   ];
 
   const adminItems = [
-    ['hierarchy', 'Command Hierarchy (6 Divs)'],
+    ...(hasAny('district.read', 'subdivision.read', 'station.read', 'admin.stations', 'audit.view')
+      ? [['hierarchy', 'Command Hierarchy (6 Divs)']] : []),
     ...(hasAny('workload.view', 'admin.officers', 'station.read', 'subdivision.read', 'district.read')
       ? [['officers', 'Officers & Designations']] : []),
     ...(hasAny('station.read', 'subdivision.read', 'district.read')

@@ -3,11 +3,6 @@ import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
 import { MediaAttachModal, AttachmentViewer } from '../MediaTools';
 
-const TABS = [
-  'Overview', 'FIR', 'Participants & Summons', 'Statements (s.161)',
-  'Custody & Remand', 'Bail Records', 'Final Report', 'Court',
-  'Related Cases', 'JIT / Team', 'Evidence', 'Updates'
-];
 const opts = (list, v, l) => list.map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
 export default function CaseDetail({ id, user, perms }) {
@@ -251,6 +246,55 @@ export default function CaseDetail({ id, user, perms }) {
   const form = modal && (typeof forms[modal.k] === 'function' ? forms[modal.k](modal.row) : forms[modal.k]);
   const btn = (allowed, label, k, row, cls = 'btn sm') => allowed && <button className={cls} onClick={() => open({ k, row })}>{label}</button>;
 
+  const switchTab = t => { setTab(t); setModal(null); };
+
+  // Compute live progress across the 5 real Pakistani police investigation stages
+  const hasFir       = Boolean(c.fir_label);
+  const hasInvWork   = Boolean(c.primary_officer) && ((d.statements?.length || 0) + (d.evidence?.length || 0) + (d.updates?.length || 0) > 0);
+  const hasCustody   = (d.custody?.length || 0) > 0 || (d.bail?.length || 0) > 0;
+  const hasReport    = (d.reports?.length || 0) > 0;
+  const isClosed     = c.status_name === 'Closed';
+  const hasCourt     = (d.hearings?.length || 0) > 0 || ['Challan Submitted', 'Awaiting Court Proceedings', 'Closed'].includes(c.status_name);
+  const activeStage  = isClosed ? 5 : hasCourt ? 4 : hasReport ? 3 : hasCustody ? 2 : hasFir ? 1 : 0;
+
+  const stages = [
+    { idx: 0, title: 'FIR Registered',   sub: c.fir_label ? `FIR ${c.fir_label} (s.154)` : 'CrPC s.154',     target: 'FIR',              done: hasFir,     tabs: ['FIR'] },
+    { idx: 1, title: 'Investigation',    sub: c.primary_officer ? `IO: ${c.primary_officer}` : 'Unassigned', target: 'Statements (s.161)', done: hasInvWork && activeStage > 1, tabs: ['Overview', 'Participants & Summons', 'Statements (s.161)', 'Evidence', 'Related Cases', 'JIT / Team', 'Updates'] },
+    { idx: 2, title: 'Arrest & Custody', sub: inCustody ? 'In Custody (24h/15d)' : `${d.custody?.length || 0} custody · ${d.bail?.length || 0} bail`, target: 'Custody & Remand', done: hasCustody && !inCustody && activeStage > 2, tabs: ['Custody & Remand', 'Bail Records'] },
+    { idx: 3, title: 'Challan / s.173',  sub: hasReport ? `${d.reports[0].report_type} (${d.reports[0].magistrate_decision})` : 'Awaiting s.173', target: 'Final Report', done: hasReport && activeStage > 3, tabs: ['Final Report'] },
+    { idx: 4, title: 'Court & Closure',  sub: isClosed ? `Closed (${c.closure_outcome || 'Done'})` : `${d.hearings?.length || 0} hearings`, target: 'Court', done: isClosed, tabs: ['Court'] }
+  ];
+
+  const dossierGroups = [
+    {
+      group: 'Case File',
+      items: [
+        { id: 'Overview',   label: 'Overview' },
+        { id: 'FIR',        label: 'FIR (s.154)',       cnt: d.sections?.length || 0 },
+        { id: 'Updates',    label: 'Case Diary',        cnt: d.updates?.length || 0 }
+      ]
+    },
+    {
+      group: 'Investigation',
+      items: [
+        { id: 'Participants & Summons', label: 'Participants & Summons', cnt: (d.participants?.length || 0) + (d.summons?.length || 0) },
+        { id: 'Statements (s.161)',     label: 'Statements (s.161)',     cnt: d.statements?.length || 0 },
+        { id: 'Evidence',               label: 'Evidence & Media',       cnt: d.evidence?.length || 0 },
+        { id: 'Related Cases',          label: 'Related Cases',          cnt: d.links?.length || 0 },
+        { id: 'JIT / Team',             label: 'JIT / Team',             cnt: d.teams?.length || 0 }
+      ]
+    },
+    {
+      group: 'Custody & Court',
+      items: [
+        { id: 'Custody & Remand', label: 'Custody & Remand',     cnt: d.custody?.length || 0, alert: inCustody },
+        { id: 'Bail Records',     label: 'Bail Records',         cnt: d.bail?.length || 0 },
+        { id: 'Final Report',     label: 'Final Report (s.173)', cnt: d.reports?.length || 0 },
+        { id: 'Court',            label: 'Court Calendar',       cnt: d.hearings?.length || 0 }
+      ]
+    }
+  ];
+
   return (
     <>
       <Card>
@@ -268,9 +312,55 @@ export default function CaseDetail({ id, user, perms }) {
             <Pill>{c.status_name}</Pill>
           </div>
         </div>
+
+        <div className="cv-stepper" aria-label="Case lifecycle progress">
+          {stages.map(st => {
+            const isActive = !st.done && st.idx === activeStage;
+            const isSelected = st.tabs.includes(tab);
+            return (
+              <button
+                key={st.idx}
+                type="button"
+                className={'cv-step' + (st.done ? ' done' : '') + (isActive ? ' active' : '') + (isSelected ? ' selected' : '')}
+                onClick={() => switchTab(st.target)}
+                title={`Jump to ${st.title}`}
+              >
+                <span className="cv-step-dot">{st.done ? '✓' : st.idx + 1}</span>
+                <span className="cv-step-txt">
+                  <span className="cv-step-title">{st.title}</span>
+                  <span className="cv-step-sub">{st.sub}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </Card>
       {msg && <div className="ok">{msg}</div>}
-      <div className="tabs">{TABS.map(t => <button key={t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => { setTab(t); setModal(null); }}>{t}</button>)}</div>
+
+      <div className="cv-dossier">
+        <nav className="cv-dossier-rail" aria-label="Case dossier sections">
+          {dossierGroups.map(g => (
+            <div key={g.group}>
+              <div className="cv-dossier-grp">{g.group}</div>
+              {g.items.map(it => (
+                <button
+                  key={it.id}
+                  type="button"
+                  className={'cv-dossier-btn' + (tab === it.id ? ' on' : '')}
+                  onClick={() => switchTab(it.id)}
+                >
+                  <span>{it.label}</span>
+                  {it.cnt > 0 && (
+                    <span className={'cv-dossier-cnt' + (it.alert ? ' alert' : '')}>{it.cnt}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+
+        <div className="cv-dossier-main">
+          <div className="cv-dossier-panel" key={tab}>
 
       {tab === 'Overview' && (<>
         <Card title="Case details" action={<div className="row-actions">{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
@@ -471,6 +561,9 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'When', f: r => fmtDT(r.updated_at) }, { h: 'Officer', k: 'officer_name' }, { h: 'Update', k: 'update_note' }
           ]} />
         </Card>)}
+          </div>
+        </div>
+      </div>
 
       {form}
     </>

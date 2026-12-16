@@ -78,7 +78,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       username: 'fdo.gulberg', label: 'Front Desk (Constable)',
       expectedPerms: ['incident.report', 'incident.view_own'],
       allowGets: ['/dashboard', '/incidents'],
-      forbidGets: ['/cases', '/custody', '/fir', '/analytics', '/audit', '/admin/users', '/leaves'],
+      forbidGets: ['/cases', '/custody', '/fir', '/analytics', '/hierarchy', '/audit', '/admin/users', '/leaves'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
@@ -125,7 +125,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       username: 'ayesha.khan', label: 'IO Gulberg (SI)',
       expectedPerms: ['case.update_diary', 'statement.record', 'evidence.collect', 'summons.issue', 'suspect.identify', 'arrest.record', 'remand.apply', 'finalreport.prepare', 'hearing.record'],
       allowGets: ['/dashboard', '/cases', '/cases/1', '/summons', '/custody', '/court'],
-      forbidGets: ['/incidents', '/analytics', '/audit', '/admin/users', '/leaves'],
+      forbidGets: ['/incidents', '/analytics', '/hierarchy', '/audit', '/admin/users', '/leaves'],
       forbidPosts: [
         ['/incidents', { category_id: 1, area_id: 1, address: 'x' }],
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],

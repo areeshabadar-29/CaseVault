@@ -124,7 +124,7 @@ export function MediaAttachModal({ caseId, targetKind, targetId, targetLabel, de
   }
 
   return (
-    <div className="modal-bg" onClick={e => e.target === e.currentTarget && onClose(false)}>
+    <div className="scrim" onMouseDown={e => e.target === e.currentTarget && onClose(false)}>
       <div className="modal">
         <h3>{targetKind === 'statement' ? 'Attach Audio / File to s.161 Statement' : 'Upload Evidence File or Voice Note'}</h3>
         <p className="muted small" style={{ marginTop: 0 }}>

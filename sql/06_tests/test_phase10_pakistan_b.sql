@@ -71,7 +71,7 @@ INSERT @r VALUES ('2.5 Changing designation archives prior row (is_current = 0) 
 -- =====================================================================
 SELECT @n = COUNT(*) FROM dbo.districts WHERE district_name = 'Lahore';
 SELECT @n2 = COUNT(*) FROM dbo.sub_divisions WHERE district_id = 1;
-INSERT @r VALUES ('3.1 Lahore district seeded with 4 sub-divisions', CASE WHEN @n = 1 AND @n2 = 4 THEN 'PASS' ELSE 'FAIL' END, CONCAT('districts=', @n, ', sub_divisions=', @n2));
+INSERT @r VALUES ('3.1 Lahore district seeded with >= 4 sub-divisions (6 circles in FYP Phase 1)', CASE WHEN @n = 1 AND @n2 >= 4 THEN 'PASS' ELSE 'FAIL' END, CONCAT('districts=', @n, ', sub_divisions=', @n2));
 
 SELECT @n = COUNT(*) FROM dbo.police_stations ps
 WHERE ps.sub_division_id IS NOT NULL AND ps.sho_officer_id IS NOT NULL

@@ -7,6 +7,7 @@ const opts = (list, v, l) => list.map(x => ({ value: x[v], label: typeof l === '
 
 export default function CaseDetail({ id, user, perms }) {
   const s = useData('/cases/' + id);
+  const xfer = useData('/cases/' + id + '/transfers');
   const lk = useData('/lookups');
   const [tab, setTab] = useState('Overview');
   const [modal, setModal] = useState(null);
@@ -41,11 +42,14 @@ export default function CaseDetail({ id, user, perms }) {
   const canCollect   = has('evidence.collect');
   const canEvidAct   = hasAny('evidence.custody', 'evidence.collect');
   const canEvidXfer  = hasAny('evidence.custody', 'evidence.collect', 'case.assign');
+  const canReqXfer   = hasAny('case.assign', 'case.reassign', 'case.status', 'case.update_diary', 'finalreport.forward', 'finalreport.review', 'finalreport.approve');
 
   const post = (path, body) => api(path, { method: 'POST', body });
   const open = m => setModal(m);
-  const close = ok => { setModal(null); if (ok) { setMsg('Saved.'); s.reload(); } };
+  const close = ok => { setModal(null); if (ok) { setMsg('Saved.'); s.reload(); xfer.reload(); } };
   const caseId = c.case_id;
+  const xferData = xfer.data || { transfers: [], approved_count: 0, has_pending: false, next_transfer_number: 1, next_board_level: 'SP Investigation' };
+  const xferList = xferData.transfers || [];
   const suspects = d.participants.filter(p => p.role_in_case === 'Suspect');
   const inCustody = d.custody.some(x => x.status === 'In Custody');
   const shosAndAbove = L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 4);
@@ -240,7 +244,36 @@ export default function CaseDetail({ id, user, perms }) {
       targetLabel={`Evidence #${m.evidence_id}: ${m.description}`} defaultMode="upload" onClose={close} />,
 
     attachStmt: m => <MediaAttachModal caseId={caseId} targetKind="statement" targetId={m.statement_id}
-      targetLabel={`s.161 Statement #${m.statement_id} (${m.participant_name})`} defaultMode="record" onClose={close} />
+      targetLabel={`s.161 Statement #${m.statement_id} (${m.participant_name})`} defaultMode="record" onClose={close} />,
+
+    requestTransfer: <FormModal
+      title="Request Change of Investigation (Art. 18-A)"
+      sub={`Case ${caseId} · Transfer #${xferData.next_transfer_number || '-'} will be routed to ${xferData.next_board_level || 'Board'} Standing Board (max 3 transfers under Police Order 2002 Art. 18-A).`}
+      submit="Submit Art. 18-A Request"
+      onClose={close}
+      fields={[
+        { name: 'requested_by_party', label: 'Requested By Party', type: 'select', required: true,
+          options: ['Complainant', 'Accused', 'Officer'].map(x => ({ value: x, label: x })) },
+        { name: 'to_officer_id', label: 'Proposed Incoming Primary IO (optional; Board may choose)', type: 'select',
+          options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== c.primary_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
+        { name: 'reason', label: 'Grounds / Reason for Transfer Request', type: 'textarea', required: true, placeholder: 'State specific grounds alleging bias, delay, or need for impartial investigation...' }
+      ]}
+      onSubmit={v => post('/cases/' + caseId + '/transfers', v)} />,
+
+    decideTransfer: m => <FormModal
+      title={`Art. 18-A Standing Board Decision — Transfer #${m.transfer_number}`}
+      sub={`Board: ${m.board_level} · Case ${caseId} · Requested by ${m.requested_by_party} (${m.requested_by_name}). Self-approval is prohibited.`}
+      submit="Record Board Order"
+      onClose={close}
+      initial={{ decision: 'Approved', to_officer_id: m.to_officer_id || '' }}
+      fields={[
+        { name: 'decision', label: 'Board Order', type: 'select', required: true,
+          options: [{ value: 'Approved', label: 'Approved — Atomically Transfer Primary IO' }, { value: 'Rejected', label: 'Rejected — Retain Current IO' }] },
+        { name: 'to_officer_id', label: 'Incoming Primary IO (required if Approved; ASI+ / SI+ serious / Insp+ Murder)', type: 'select',
+          options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== m.from_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
+        { name: 'decision_note', label: 'Standing Board Order / Reason', type: 'textarea', required: true, placeholder: 'Enter official Standing Board order remarks...' }
+      ]}
+      onSubmit={v => post('/transfers/' + m.transfer_id + '/decide', v)} />
   };
 
   const form = modal && (typeof forms[modal.k] === 'function' ? forms[modal.k](modal.row) : forms[modal.k]);
@@ -259,7 +292,7 @@ export default function CaseDetail({ id, user, perms }) {
 
   const stages = [
     { idx: 0, title: 'FIR Registered',   sub: c.fir_label ? `FIR ${c.fir_label} (s.154)` : 'CrPC s.154',     target: 'FIR',              done: hasFir,     tabs: ['FIR'] },
-    { idx: 1, title: 'Investigation',    sub: c.primary_officer ? `IO: ${c.primary_officer}` : 'Unassigned', target: 'Statements (s.161)', done: hasInvWork && activeStage > 1, tabs: ['Overview', 'Participants & Summons', 'Statements (s.161)', 'Evidence', 'Related Cases', 'JIT / Team', 'Updates'] },
+    { idx: 1, title: 'Investigation',    sub: c.primary_officer ? `IO: ${c.primary_officer}` : 'Unassigned', target: 'Statements (s.161)', done: hasInvWork && activeStage > 1, tabs: ['Overview', 'Participants & Summons', 'Statements (s.161)', 'Evidence', 'Related Cases', 'JIT / Team', 'Change of Investigation (Art. 18-A)', 'Updates'] },
     { idx: 2, title: 'Arrest & Custody', sub: inCustody ? 'In Custody (24h/15d)' : `${d.custody?.length || 0} custody · ${d.bail?.length || 0} bail`, target: 'Custody & Remand', done: hasCustody && !inCustody && activeStage > 2, tabs: ['Custody & Remand', 'Bail Records'] },
     { idx: 3, title: 'Challan / s.173',  sub: hasReport ? `${d.reports[0].report_type} (${d.reports[0].magistrate_decision})` : 'Awaiting s.173', target: 'Final Report', done: hasReport && activeStage > 3, tabs: ['Final Report'] },
     { idx: 4, title: 'Court & Closure',  sub: isClosed ? `Closed (${c.closure_outcome || 'Done'})` : `${d.hearings?.length || 0} hearings`, target: 'Court', done: isClosed, tabs: ['Court'] }
@@ -281,7 +314,8 @@ export default function CaseDetail({ id, user, perms }) {
         { id: 'Statements (s.161)',     label: 'Statements (s.161)',     cnt: d.statements?.length || 0 },
         { id: 'Evidence',               label: 'Evidence & Media',       cnt: d.evidence?.length || 0 },
         { id: 'Related Cases',          label: 'Related Cases',          cnt: d.links?.length || 0 },
-        { id: 'JIT / Team',             label: 'JIT / Team',             cnt: d.teams?.length || 0 }
+        { id: 'JIT / Team',             label: 'JIT / Team',             cnt: d.teams?.length || 0 },
+        { id: 'Change of Investigation (Art. 18-A)', label: 'Change of Inv. (Art. 18-A)', cnt: xferList.length, alert: xferData.has_pending }
       ]
     },
     {
@@ -554,6 +588,44 @@ export default function CaseDetail({ id, user, perms }) {
             ) }
           ]} />
         </Card>)}
+
+      {tab === 'Change of Investigation (Art. 18-A)' && (
+        <Card
+          title="Change of Investigation Board (Police Order 2002, Article 18-A)"
+          action={
+            <div className="row-actions">
+              <Pill kind={xferData.approved_count >= 3 ? 'red' : 'blue'}>Approved Transfers: {xferData.approved_count} / 3</Pill>
+              {xferData.next_board_level && !xferData.has_pending && (
+                <Pill kind="amber">Next Board: {xferData.next_board_level}</Pill>
+              )}
+              {!isClosed && !xferData.has_pending && xferData.approved_count < 3 && btn(canReqXfer, '+ Request Change of Investigation', 'requestTransfer', null, 'btn sm gold')}
+            </div>
+          }
+        >
+          <p className="note" style={{ marginTop: 0 }}>
+            Under <b>Police Order 2002 Article 18-A</b>, investigation may be changed at most 3 times:
+            <b> 1st</b> by the District Standing Board (<b>SP Investigation</b>, rank ≥ 7),
+            <b> 2nd</b> by the Regional/Capital Board (<b>DIG Investigation</b>, rank ≥ 9), and
+            <b> 3rd</b> only by the Provincial Board (<b>IGP</b>, rank 11). Self-approval is blocked and serious-offence / Murder rank rules are enforced atomically.
+          </p>
+          <Table
+            rows={xferList}
+            empty="No Change of Investigation requests filed for this case."
+            cols={[
+              { h: 'Transfer #', f: r => <b>#{r.transfer_number}</b> },
+              { h: 'Standing Board', f: r => <Pill kind={r.transfer_number === 3 ? 'red' : r.transfer_number === 2 ? 'amber' : 'blue'}>{r.board_level}</Pill> },
+              { h: 'Requested By', f: r => <span><b>{r.requested_by_party}</b><div className="muted small">Logged by {r.requested_by_name} · {fmtDate(r.requested_at)}</div></span> },
+              { h: 'IO Change', f: r => <span>{r.from_officer_name || 'Unassigned'} → <b>{r.to_officer_name || 'Board to Assign'}</b></span> },
+              { h: 'Reason', k: 'reason', cls: 'small' },
+              { h: 'Status', f: r => <Pill kind={r.status === 'Approved' ? 'green' : r.status === 'Rejected' ? 'red' : 'amber'}>{r.status}</Pill> },
+              { h: 'Board Order', f: r => r.decided_by_name
+                ? <span><b>{r.decided_by_name}</b> ({r.decided_by_rank})<div className="muted small">{fmtDate(r.decided_at)}{r.decision_note ? ' · ' + r.decision_note : ''}</div></span>
+                : <span className="muted small">Awaiting {r.board_level}</span> },
+              { h: '', f: r => r.can_decide ? btn(true, 'Decide (Board)', 'decideTransfer', r, 'btn sm gold') : '' }
+            ]}
+          />
+        </Card>
+      )}
 
       {tab === 'Updates' && (
         <Card title="Investigation Updates & Case Diary" action={btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}>

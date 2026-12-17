@@ -150,6 +150,173 @@ INSERT @r VALUES (
   CONCAT('delete_err=', @err)
 );
 
+-- ---------------------------------------------------------------------
+-- TASK B2: Article 18-A Police Order 2002 — Change of Investigation Board
+-- ---------------------------------------------------------------------
+
+-- B2.1 Seeded Art. 18-A transfers cover all 3 Standing Board tiers (SP Inv, DIG Inv, IGP)
+SELECT @n = COUNT(DISTINCT board_level) FROM dbo.investigation_transfers WHERE status = 'Pending';
+INSERT @r VALUES (
+  'B2.1 Seeded Art. 18-A queue has Pending petitions across all 3 boards (SP Investigation, DIG Investigation, IGP)',
+  CASE WHEN @n = 3 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('pending_boards=', @n)
+);
+
+-- B2.2 Auto-computes 1->SP Inv, 2->DIG Inv, 3->IGP and blocks >3 transfers with error 50411
+DECLARE @tid1 INT, @tid2 INT, @tid3 INT, @tid4 INT;
+DECLARE @tn1 TINYINT, @tn2 TINYINT, @tn3 TINYINT;
+DECLARE @bl1 VARCHAR(40), @bl2 VARCHAR(40), @bl3 VARCHAR(40);
+DECLARE @err_4th INT = 0;
+DECLARE @old_closed INT = 0, @new_active INT = 0, @audit_cnt INT = 0;
+DECLARE @test_case INT = (
+  SELECT TOP 1 c.case_id FROM dbo.cases c
+  JOIN dbo.case_incidents ci ON ci.case_id = c.case_id AND ci.link_type = 'Original'
+  JOIN dbo.incidents i ON i.incident_id = ci.incident_id
+  JOIN dbo.case_assignments ca ON ca.case_id = c.case_id AND ca.assignment_type = 'Primary' AND ca.end_date IS NULL
+  WHERE c.case_id >= 12 AND c.status_id <> 5 AND i.category_id NOT IN (7, 8, 9, 10)
+    AND NOT EXISTS (SELECT 1 FROM dbo.investigation_transfers it WHERE it.case_id = c.case_id)
+  ORDER BY c.case_id
+);
+
+BEGIN TRANSACTION;
+  -- Pick 3 distinct active IOs (different from current primary IO) and the case's in-scope SHO as requester
+  DECLARE @req_sho INT = (SELECT sho_officer_id FROM dbo.cases WHERE case_id = @test_case);
+  DECLARE @cur_io INT = (SELECT TOP 1 officer_id FROM dbo.case_assignments WHERE case_id = @test_case AND assignment_type = 'Primary' AND end_date IS NULL);
+  DECLARE @ioA INT = CASE WHEN @cur_io = 2 THEN 6 ELSE 2 END;
+  DECLARE @ioB INT = CASE WHEN @cur_io = 10 THEN 26 ELSE 10 END;
+  DECLARE @ioC INT = CASE WHEN @cur_io = 64 THEN 30 ELSE 64 END;
+
+  -- Transfer 1 -> SP Investigation (Officer 5 = SP Imran Sheikh)
+  EXEC dbo.sp_request_investigation_transfer @test_case, 'Complainant', '1st Art. 18-A petition test', @req_sho, @ioA, @tid1 OUTPUT, @tn1 OUTPUT, @bl1 OUTPUT;
+  EXEC dbo.sp_decide_investigation_transfer @tid1, 'Approved', 5, 'SP Inv Standing Board approved 1st transfer', @ioA;
+
+  -- Verify atomic close of old Primary IO + insert of new Primary IO + audit_logs entry
+  SELECT @old_closed = COUNT(*) FROM dbo.case_assignments WHERE case_id = @test_case AND officer_id = @cur_io AND assignment_type = 'Primary' AND end_date = CAST(SYSDATETIME() AS DATE);
+  SELECT @new_active = COUNT(*) FROM dbo.case_assignments WHERE case_id = @test_case AND officer_id = @ioA AND assignment_type = 'Primary' AND end_date IS NULL;
+  SELECT @audit_cnt = COUNT(*) FROM dbo.audit_logs WHERE action = 'DECIDE_INV_TRANSFER' AND table_name = 'investigation_transfers' AND record_id = @tid1;
+
+  -- Transfer 2 -> DIG Investigation (Officer 62 = DIG Inv Zeeshan Asghar)
+  EXEC dbo.sp_request_investigation_transfer @test_case, 'Accused', '2nd Art. 18-A petition test', @req_sho, @ioB, @tid2 OUTPUT, @tn2 OUTPUT, @bl2 OUTPUT;
+  EXEC dbo.sp_decide_investigation_transfer @tid2, 'Approved', 62, 'DIG Inv Board approved 2nd transfer', @ioB;
+
+  -- Transfer 3 -> IGP Provincial Board (Officer 60 = IGP Dr. Usman Anwar)
+  EXEC dbo.sp_request_investigation_transfer @test_case, 'Complainant', '3rd Art. 18-A petition test', @req_sho, @ioC, @tid3 OUTPUT, @tn3 OUTPUT, @bl3 OUTPUT;
+  EXEC dbo.sp_decide_investigation_transfer @tid3, 'Approved', 60, 'IGP Provincial Board approved 3rd transfer', @ioC;
+
+  -- 4th Transfer MUST fail with error 50411
+  BEGIN TRY
+    EXEC dbo.sp_request_investigation_transfer @test_case, 'Officer', '4th transfer must be blocked', @req_sho, @ioA, @tid4 OUTPUT;
+  END TRY
+  BEGIN CATCH
+    SET @err_4th = ERROR_NUMBER();
+  END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+
+INSERT @r VALUES (
+  'B2.2 sp_request_investigation_transfer maps 1->SP Inv, 2->DIG Inv, 3->IGP and blocks 4th transfer with error 50411',
+  CASE WHEN @tn1 = 1 AND @bl1 = 'SP Investigation'
+        AND @tn2 = 2 AND @bl2 = 'DIG Investigation'
+        AND @tn3 = 3 AND @bl3 = 'IGP'
+        AND @err_4th = 50411 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('t1=', @tn1, '/', @bl1, ', t2=', @tn2, '/', @bl2, ', t3=', @tn3, '/', @bl3, ', err4=', @err_4th)
+);
+
+INSERT @r VALUES (
+  'B2.3 sp_decide_investigation_transfer atomically closes old Primary IO, inserts new Primary IO, and writes audit_logs',
+  CASE WHEN @old_closed >= 1 AND @new_active = 1 AND @audit_cnt = 1 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('old_closed=', @old_closed, ', new_active=', @new_active, ', audit=', @audit_cnt)
+);
+
+-- B2.4 Authority & rank checks (SDPO denied 1st, SP Inv denied 2nd, DIG Inv denied 3rd -> error 50414)
+DECLARE @e_sdpo INT = 0, @e_sp2 INT = 0, @e_dig3 INT = 0;
+DECLARE @p1 INT = (SELECT TOP 1 transfer_id FROM dbo.investigation_transfers WHERE transfer_number = 1 AND status = 'Pending');
+DECLARE @p2 INT = (SELECT TOP 1 transfer_id FROM dbo.investigation_transfers WHERE transfer_number = 2 AND status = 'Pending');
+DECLARE @p3 INT = (SELECT TOP 1 transfer_id FROM dbo.investigation_transfers WHERE transfer_number = 3 AND status = 'Pending');
+
+BEGIN TRY EXEC dbo.sp_decide_investigation_transfer @p1, 'Approved', 15, 'DSP cannot decide 1st transfer', 2; END TRY BEGIN CATCH SET @e_sdpo = ERROR_NUMBER(); END CATCH;
+BEGIN TRY EXEC dbo.sp_decide_investigation_transfer @p2, 'Approved', 5,  'SP cannot decide 2nd transfer', 6; END TRY BEGIN CATCH SET @e_sp2  = ERROR_NUMBER(); END CATCH;
+BEGIN TRY EXEC dbo.sp_decide_investigation_transfer @p3, 'Approved', 62, 'DIG cannot decide 3rd transfer', 64; END TRY BEGIN CATCH SET @e_dig3 = ERROR_NUMBER(); END CATCH;
+
+INSERT @r VALUES (
+  'B2.4 Board rank/authority enforced: SDPO denied 1st, SP denied 2nd, DIG denied 3rd (all error 50414)',
+  CASE WHEN @e_sdpo = 50414 AND @e_sp2 = 50414 AND @e_dig3 = 50414 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('sdpo=', @e_sdpo, ', sp_on_2nd=', @e_sp2, ', dig_on_3rd=', @e_dig3)
+);
+
+-- B2.5 Self-approval blocked with error 50413
+DECLARE @e_self INT = 0;
+BEGIN TRANSACTION;
+  DECLARE @self_tid INT;
+  EXEC dbo.sp_request_investigation_transfer @test_case, 'Officer', 'SP files request then tries to self-approve', 5, 2, @self_tid OUTPUT;
+  BEGIN TRY
+    EXEC dbo.sp_decide_investigation_transfer @self_tid, 'Approved', 5, 'Self-approval attempt', 2;
+  END TRY
+  BEGIN CATCH
+    SET @e_self = ERROR_NUMBER();
+  END CATCH;
+IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+
+INSERT @r VALUES (
+  'B2.5 Self-approval blocked by sp_decide_investigation_transfer with error 50413',
+  CASE WHEN @e_self = 50413 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('self_approve_err=', @e_self)
+);
+
+-- B2.6 Murder rank rule enforced on Approved transfer (blocks SI without Inspector+ JIT with error 50415)
+DECLARE @e_murder INT = 0;
+DECLARE @murder_no_jit INT = (
+  SELECT TOP 1 c.case_id FROM dbo.cases c
+  JOIN dbo.case_incidents ci ON ci.case_id = c.case_id AND ci.link_type = 'Original'
+  JOIN dbo.incidents i ON i.incident_id = ci.incident_id
+  WHERE i.category_id = 7 AND c.status_id <> 5
+    AND NOT EXISTS (SELECT 1 FROM dbo.case_teams ct WHERE ct.case_id = c.case_id AND ct.is_current = 1)
+    AND NOT EXISTS (SELECT 1 FROM dbo.investigation_transfers it WHERE it.case_id = c.case_id AND it.status = 'Pending')
+  ORDER BY c.case_id
+);
+IF @murder_no_jit IS NOT NULL
+BEGIN
+  BEGIN TRANSACTION;
+    DECLARE @mtid INT;
+    DECLARE @m_sho INT = (SELECT sho_officer_id FROM dbo.cases WHERE case_id = @murder_no_jit);
+    -- Officer 3 (Bilal Ahmed) is SI (rank_level 4) — must be blocked on Murder without Inspector+ JIT
+    EXEC dbo.sp_request_investigation_transfer @murder_no_jit, 'Complainant', 'Murder rank guard test', @m_sho, 3, @mtid OUTPUT;
+    BEGIN TRY
+      EXEC dbo.sp_decide_investigation_transfer @mtid, 'Approved', 5, 'Attempt assigning SI to Murder case', 3;
+    END TRY
+    BEGIN CATCH
+      SET @e_murder = ERROR_NUMBER();
+    END CATCH;
+  IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+END;
+
+INSERT @r VALUES (
+  'B2.6 Murder (PPC 302) rank rule enforced on Art. 18-A approval (SI blocked without Inspector+ JIT, error 50415)',
+  CASE WHEN @murder_no_jit IS NOT NULL AND @e_murder = 50415 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('murder_case=', ISNULL(@murder_no_jit, 0), ', err=', @e_murder)
+);
+
+-- B2.7 Append-only & immutability triggers block UPDATE on decided transfer (50418) and DELETE (50419)
+DECLARE @e_upd INT = 0, @e_del INT = 0;
+DECLARE @decided_tid INT = (SELECT TOP 1 transfer_id FROM dbo.investigation_transfers WHERE status = 'Approved');
+BEGIN TRY
+  UPDATE dbo.investigation_transfers SET decision_note = 'Tampered note' WHERE transfer_id = @decided_tid;
+END TRY
+BEGIN CATCH
+  SET @e_upd = ERROR_NUMBER();
+END CATCH;
+BEGIN TRY
+  DELETE FROM dbo.investigation_transfers WHERE transfer_id = @decided_tid;
+END TRY
+BEGIN CATCH
+  SET @e_del = ERROR_NUMBER();
+END CATCH;
+
+INSERT @r VALUES (
+  'B2.7 Triggers enforce immutability of decided board orders (50418) and block DELETE (50419)',
+  CASE WHEN @e_upd = 50418 AND @e_del = 50419 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('upd_err=', @e_upd, ', del_err=', @e_del)
+);
+
 SELECT * FROM @r ORDER BY n;
 
 IF EXISTS (SELECT 1 FROM @r WHERE result = 'FAIL')

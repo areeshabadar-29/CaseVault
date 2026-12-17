@@ -16,6 +16,56 @@ const Bars = ({ items, label, value }) => {
 
 const opts = (list, v, l) => (list || []).map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
+function PendingTransfersCard({ officers, boardLabel, onDecided }) {
+  const q = useData('/transfers/pending');
+  const [active, setActive] = useState(null);
+  const rows = q.data || [];
+  const actionable = rows.filter(r => r.can_decide);
+
+  return (
+    <>
+      <Card
+        title={`Pending Change of Investigation Board Queue — Art. 18-A (${actionable.length} actionable / ${rows.length} pending)`}
+        action={<Pill kind={actionable.length > 0 ? 'amber' : 'green'}>{boardLabel}</Pill>}
+      >
+        {q.loading && !q.data ? <div className="empty">Loading Art. 18-A queue...</div> : (
+          <Table
+            rows={rows}
+            empty="No pending Article 18-A Change of Investigation petitions."
+            cols={[
+              { h: 'Case / FIR', f: r => <span><a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a><div className="muted small">{r.fir_label ? `FIR ${r.fir_label}` : r.category_name}</div></span> },
+              { h: 'Station', k: 'station_name' },
+              { h: 'Transfer & Board', f: r => <span><b>#{r.transfer_number}</b> <Pill kind={r.transfer_number === 3 ? 'red' : r.transfer_number === 2 ? 'amber' : 'blue'}>{r.board_level}</Pill></span> },
+              { h: 'Party & Reason', f: r => <span><b>{r.requested_by_party}</b><div className="muted small">{r.reason}</div></span> },
+              { h: 'Outgoing → Proposed IO', f: r => <span>{r.from_officer_name || 'Unassigned'} → <b>{r.to_officer_name || 'Select on approval'}</b></span> },
+              { h: '', f: r => r.can_decide
+                ? <button className="btn sm gold" onClick={() => setActive(r)}>Decide (Board)</button>
+                : <span className="muted small">Requires {r.board_level}</span> }
+            ]}
+          />
+        )}
+      </Card>
+      {active && (
+        <FormModal
+          title={`Art. 18-A Standing Board Order — Case ${active.case_id} (Transfer #${active.transfer_number})`}
+          sub={`Board: ${active.board_level} · Requested by ${active.requested_by_party} (${active.requested_by_name}). On Approved, Primary IO transfers atomically.`}
+          submit="Record Board Order"
+          initial={{ decision: 'Approved', to_officer_id: active.to_officer_id || '' }}
+          fields={[
+            { name: 'decision', label: 'Board Decision', type: 'select', required: true,
+              options: [{ value: 'Approved', label: 'Approved — Transfer Primary IO' }, { value: 'Rejected', label: 'Rejected — Retain Current IO' }] },
+            { name: 'to_officer_id', label: 'Incoming Primary IO (required if Approved)', type: 'select',
+              options: opts((officers || []).filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== active.from_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
+            { name: 'decision_note', label: 'Official Standing Board Order Note', type: 'textarea', required: true }
+          ]}
+          onSubmit={v => api('/transfers/' + active.transfer_id + '/decide', { method: 'POST', body: v })}
+          onClose={ok => { setActive(null); if (ok) { q.reload(); onDecided && onDecided(); } }}
+        />
+      )}
+    </>
+  );
+}
+
 export default function Dashboard({ user, perms, activePosition, positions }) {
   const s = useData('/dashboard');
   const lk = useData('/lookups');
@@ -557,6 +607,13 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           <div className="card kpi" style={{ marginBottom: 0 }}><small>High / Critical Open</small><b>{(d.highPriorityCases || []).length}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Flags</small><b>{k.active_flags}</b></div>
         </div>
+        {['SP_INV', 'DIG_INV'].includes(code) && (
+          <PendingTransfersCard
+            officers={L.officers}
+            boardLabel={code === 'DIG_INV' ? 'Regional/Capital Board (1st & 2nd)' : 'District Standing Board (1st Transfer)'}
+            onDecided={() => { setMsg('Article 18-A Standing Board decision saved and Primary IO updated.'); s.reload(); }}
+          />
+        )}
         <Card title={isSP ? 'Final Reports Awaiting SP Approval / SDPO Review' : 'Final Reports Waiting for SDPO (DSP) Review'}>
           <Table rows={isSP ? [...awaitingSP, ...awaitingSDPO] : awaitingSDPO} empty="No final reports pending action." cols={[
             { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
@@ -624,6 +681,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
         : `CCPO / DPO (${user.district_name} District · 1,772 km²): executive district-wide analytics, 6-Division comparison, hotspot map, clearance rate, and audit highlights.`);
     return (
       <>
+        {msg && <div className="ok">{msg}</div>}
         <HeaderCard
           subtitle={execSubtitle}
           actions={<>
@@ -639,6 +697,13 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody</small><b>{k.in_custody}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>District Flags</small><b>{k.active_flags}</b></div>
         </div>
+        {code === 'IGP' && (
+          <PendingTransfersCard
+            officers={L.officers}
+            boardLabel="Provincial Standing Board (3rd Transfer)"
+            onDecided={() => { setMsg('Provincial Board (IGP) Article 18-A decision recorded.'); s.reload(); }}
+          />
+        )}
         <div className="grid g2">
           <Card title="Station Performance & Clearance">
             <Table rows={d.stationComparison || []} cols={[

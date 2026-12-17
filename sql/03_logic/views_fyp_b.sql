@@ -43,3 +43,46 @@ OUTER APPLY (
     AND h.status = 'Scheduled'
 ) nh;
 GO
+
+-- Task B2: Article 18-A Police Order 2002 — Change of Investigation Board View
+CREATE OR ALTER VIEW dbo.v_investigation_transfers AS
+SELECT t.transfer_id,
+       t.case_id,
+       t.transfer_number,
+       t.board_level,
+       t.requested_by_party,
+       t.reason,
+       t.from_officer_id,
+       fo.full_name  AS from_officer_name,
+       frk.short_code AS from_officer_rank,
+       t.to_officer_id,
+       tio.full_name  AS to_officer_name,
+       trk.short_code AS to_officer_rank,
+       t.status,
+       t.requested_by,
+       reqo.full_name AS requested_by_name,
+       t.requested_at,
+       t.decided_by,
+       deco.full_name AS decided_by_name,
+       drk.short_code AS decided_by_rank,
+       t.decided_at,
+       t.decision_note,
+       co.fir_label,
+       co.category_name,
+       co.priority,
+       co.status_name AS case_status,
+       co.station_id,
+       co.station_name,
+       co.sub_division_id,
+       co.sub_division_name,
+       co.district_id
+FROM dbo.investigation_transfers t
+JOIN dbo.v_case_overview co    ON co.case_id = t.case_id
+LEFT JOIN dbo.officers fo      ON fo.officer_id = t.from_officer_id
+LEFT JOIN dbo.ranks frk        ON frk.rank_id = fo.rank_id
+LEFT JOIN dbo.officers tio     ON tio.officer_id = t.to_officer_id
+LEFT JOIN dbo.ranks trk        ON trk.rank_id = tio.rank_id
+JOIN dbo.officers reqo         ON reqo.officer_id = t.requested_by
+LEFT JOIN dbo.officers deco    ON deco.officer_id = t.decided_by
+LEFT JOIN dbo.ranks drk        ON drk.rank_id = deco.rank_id;
+GO

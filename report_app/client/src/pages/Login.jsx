@@ -26,6 +26,12 @@ export default function Login({ onLogin }) {
           <label className="f">Password<span className="ctl"><input type="password" value={password} onChange={e => setPassword(e.target.value)} /></span></label>
           {err && <div className="err">{err}</div>}
           <button className="btn" style={{ width: '100%' }} disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+          <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #E3E8F0', textAlign: 'center' }}>
+            <div className="small muted" style={{ marginBottom: 8 }}>Citizen looking up a complaint receipt?</div>
+            <a href="#/track" className="btn ghost" style={{ display: 'block', width: '100%', textDecoration: 'none', borderColor: '#C8963E', color: '#112B4F' }}>
+              Track Complaint Status via E-Tag
+            </a>
+          </div>
           <div className="demo">
             Demo accounts (Password: <b>Pass@1234</b>):<br />
             <b>fdo.gulberg</b> (Constable Front Desk) · <b>clerk.gulberg</b> (HC Front Desk + Moharrir) · <b>do.gulberg</b> (Duty Officer) · <b>tariq.mahmood</b> (Inspector SHO) · <b>ayesha.khan</b> / <b>sana.malik</b> (IO) · <b>custody.gulberg</b> (Custody Officer) · <b>beat.gulberg</b> (Beat Officer) · <b>bilal.ahmed</b> (Evidence Custodian) · <b>sdpo.cantt</b> (DSP SDPO) · <b>imran.sheikh</b> (SP Investigation) · <b>sp.operations</b> (SP Operations) · <b>ccpo.lahore</b> (DPO/CPO) · <b>nadia.hussain</b> (Administrator) · <b>zainab.iqbal</b> (Auditor)

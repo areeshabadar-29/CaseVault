@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, getToken, setToken, setExpiredHandler } from './api';
 import Login from './pages/Login';
+import CitizenTrack from './pages/CitizenTrack';
 import Dashboard from './pages/Dashboard';
 import Analytics from './pages/Analytics';
 import Hierarchy from './pages/Hierarchy';
@@ -48,8 +49,11 @@ const POS_DASH_TITLES = {
 };
 
 const route = () => {
-  const [page = 'dashboard', id] = (window.location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
-  return { page, id };
+  const raw = window.location.hash.replace(/^#\/?/, '') || 'dashboard';
+  const [pathPart, qsPart] = raw.split('?');
+  const [page = 'dashboard', id] = pathPart.split('/');
+  const params = new URLSearchParams(qsPart || '');
+  return { page, id, etag: id || params.get('etag') || '' };
 };
 
 export default function App() {
@@ -76,6 +80,9 @@ export default function App() {
   }, []);
 
   if (!ready) return null;
+  if (r.page === 'track') {
+    return <CitizenTrack initialEtag={r.etag} onBackToLogin={() => { window.location.hash = user ? '#/dashboard' : '#/'; }} />;
+  }
   if (!user) {
     return <Login onLogin={async u => {
       setUser(u);

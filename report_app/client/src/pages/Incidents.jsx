@@ -29,7 +29,7 @@ export function ReportIncidentModal({ user, lookups, onClose }) {
           national_id: nationalId || null
         }
       });
-      onClose(true, r.incident_id);
+      onClose(true, r);
     } catch (ex) { setErr(ex.message); setBusy(false); }
   }
 
@@ -130,6 +130,45 @@ function ReviewModal({ incident, incidents, lookups, onClose }) {
   );
 }
 
+function EtagReceiptModal({ receipt, stationName, onClose }) {
+  return (
+    <div className="scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal cv-etag-receipt" style={{ width: 'min(520px,100%)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #C8963E', paddingBottom: 10, marginBottom: 14 }}>
+          <div>
+            <div className="small muted" style={{ letterSpacing: '.08em', textTransform: 'uppercase' }}>Punjab Police · Lahore District</div>
+            <h3 className="serif" style={{ margin: '2px 0 0' }}>Citizen Complaint E-Tag Receipt</h3>
+          </div>
+          <Pill kind="amber">Shown Once</Pill>
+        </div>
+        <div className="cv-etag-box">
+          <div>
+            <small>Complaint E-Tag</small>
+            <strong style={{ fontSize: 22, letterSpacing: '.04em', color: '#112B4F' }}>{receipt.etag_code}</strong>
+          </div>
+          <div>
+            <small>One-Time 6-Digit PIN</small>
+            <strong style={{ fontSize: 22, letterSpacing: '.14em', color: '#8A5A00' }}>{receipt.etag_pin}</strong>
+          </div>
+        </div>
+        <div className="kv" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 14 }}>
+          <div><small>Incident #</small><b>#{receipt.incident_id}</b></div>
+          <div><small>Police Station</small><b>{stationName}</b></div>
+          <div><small>Issued At</small><b>{fmtDT(receipt.etag_issued_at)}</b></div>
+          <div><small>Public Tracker</small><b>#/track/{receipt.etag_code}</b></div>
+        </div>
+        <div className="note" style={{ marginTop: 14 }}>
+          <b>Important:</b> Hand or print this receipt for the citizen. The 6-digit PIN is stored as a one-way SHA-256 hash and cannot be retrieved again. Citizens can track live progress at <b>Track Complaint Status via E-Tag</b> using this E-Tag + either their CNIC last 4 digits or this 6-digit PIN.
+        </div>
+        <div className="foot" style={{ marginTop: 16 }}>
+          <button type="button" className="btn ghost" onClick={() => window.print()}>Print Receipt</button>
+          <button type="button" className="btn" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Incidents({ user, perms }) {
   const s = useData('/incidents');
   const lk = useData('/lookups');
@@ -137,6 +176,7 @@ export default function Incidents({ user, perms }) {
   const [review, setReview] = useState(null);
   const [urgent, setUrgent] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [receipt, setReceipt] = useState(null);
   const [done, setDone] = useState('');
   if (!s.data || !lk.data) return <Loading state={s.error ? s : lk} />;
 
@@ -160,6 +200,7 @@ export default function Incidents({ user, perms }) {
         </div>}>
         <Table rows={rows} cols={[
           { h: '#', f: r => <span><b>{r.incident_id}</b> {r.is_urgent ? <Pill kind="red">URGENT</Pill> : ''}</span> },
+          { h: 'E-Tag', f: r => r.etag_code ? <code style={{ fontSize: 12, color: '#112B4F', fontWeight: 600 }}>{r.etag_code}</code> : <span className="muted">—</span> },
           { h: 'Offence', k: 'category_name' },
           { h: 'Where', f: r => <span>{r.address}<div className="muted small">{r.area_name ? r.area_name + ' · ' : ''}{r.station_name}</div></span> },
           { h: 'Complainant', f: r => r.complainant || <span className="muted">Anonymous</span> },
@@ -176,7 +217,16 @@ export default function Incidents({ user, perms }) {
         ]} />
       </Card>
       {adding && <ReportIncidentModal user={user} lookups={lk.data}
-        onClose={(ok, id) => { setAdding(false); if (ok) { setDone(`Incident #${id} reported and queued for SHO review.`); s.reload(); } }} />}
+        onClose={(ok, res) => {
+          setAdding(false);
+          if (ok) {
+            const id = typeof res === 'object' ? res.incident_id : res;
+            setDone(`Incident #${id} reported and queued for SHO review.${res?.etag_code ? ` E-Tag ${res.etag_code} issued.` : ''}`);
+            if (res && res.etag_code && res.etag_pin) setReceipt(res);
+            s.reload();
+          }
+        }} />}
+      {receipt && <EtagReceiptModal receipt={receipt} stationName={user.station_name} onClose={() => setReceipt(null)} />}
       {urgent && <FormModal title={`Forward Urgent to SHO — Incident #${urgent.incident_id}`} sub={`${urgent.category_name} at ${urgent.address}`} submit="Flag Urgent & Notify SHO"
         fields={[{ name: 'note', label: 'Urgency Note for SHO *', type: 'textarea', required: true }]}
         onSubmit={v => api('/incidents/' + urgent.incident_id + '/urgent', { method: 'POST', body: v })}

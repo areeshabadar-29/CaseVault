@@ -142,3 +142,39 @@ textarea{min-height:90px;resize:vertical}
 
 @media (max-width:1080px){.cv-stepper{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:860px){.cv-dossier{grid-template-columns:1fr}.cv-dossier-rail{position:static;display:flex;flex-wrap:wrap;gap:4px}.cv-dossier-grp{width:100%}.cv-dossier-btn{width:auto}}
+
+/* Citizen E-Tag Status Tracker (Task B1 — Navy/Gold Read-Only Portal) */
+.cv-citizen-shell{min-height:100vh;background:linear-gradient(180deg,#0E2342 0,#112B4F 240px,#F3F5F9 240px);padding-bottom:48px}
+.cv-citizen-header{max-width:1020px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.cv-citizen-brand{display:flex;align-items:center;gap:12px;color:#fff}
+.cv-citizen-title{font-size:20px;font-weight:700;letter-spacing:.01em}
+.cv-citizen-sub{font-size:12.5px;color:#C9D5E8}
+.cv-citizen-main{max-width:1020px;margin:0 auto;padding:8px 20px 0}
+.cv-citizen-hero{color:#fff;padding:14px 4px 26px}
+.cv-citizen-badge{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(200,150,62,.22);border:1px solid rgba(200,150,62,.65);color:#F7DCA4;font-size:11px;font-weight:700;letter-spacing:.1em}
+.cv-citizen-hero h1{font-size:32px;margin:10px 0 8px;color:#fff}
+.cv-citizen-hero p{margin:0;max-width:680px;color:#D5E0F0;font-size:15px}
+.cv-citizen-form-card{border-top:4px solid var(--gold);box-shadow:0 12px 32px rgba(16,35,63,.10)}
+.cv-citizen-inputs{display:grid;grid-template-columns:1.2fr 1.2fr .75fr;gap:14px;align-items:end}
+.cv-citizen-submit-wrap{padding-bottom:1px}
+.cv-citizen-result{border-top:4px solid var(--navy);box-shadow:0 8px 24px rgba(16,35,63,.07)}
+.cv-timeline{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:20px}
+.cv-tl-step{position:relative;display:flex;flex-direction:column;gap:8px;padding:14px 12px;border-radius:10px;border:1px solid #DDE5F0;background:#F8FAFD;transition:transform .15s ease}
+.cv-tl-step.done{border-color:#B7DFC5;background:#F3FBF6}
+.cv-tl-step.active{border-color:var(--gold);background:#FFFBF0;box-shadow:0 6px 18px rgba(200,150,62,.18)}
+.cv-tl-step.na{border-style:dashed;opacity:.7;background:#F7F8FA}
+.cv-tl-dot{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:#E2E9F3;color:var(--muted)}
+.cv-tl-step.done .cv-tl-dot{background:var(--navy);color:#F7DCA4;border:2px solid var(--gold)}
+.cv-tl-step.active .cv-tl-dot{background:var(--gold);color:#fff;box-shadow:0 0 0 4px rgba(200,150,62,.28)}
+.cv-tl-title{font-size:13.5px;font-weight:700;color:var(--navy);line-height:1.25}
+.cv-tl-sub{font-size:12px;color:var(--muted);line-height:1.35;margin-top:2px}
+.cv-citizen-kv{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:16px;border-radius:10px;background:#F7F9FC;border:1px solid var(--line)}
+.cv-citizen-kv div small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.cv-citizen-kv div strong{font-size:14.5px;color:var(--navy)}
+.cv-privacy-shield{margin-top:16px;padding:11px 14px;border-radius:8px;background:#EEF4FC;border:1px solid #C8DBF4;color:#1A3A66;font-size:13.5px}
+.cv-citizen-demo{text-align:center;font-size:13px;color:var(--muted);margin-top:10px;line-height:1.6}
+.cv-citizen-demo code{background:#E8EEF7;color:var(--navy);padding:2px 6px;border-radius:5px;font-weight:600}
+.cv-etag-box{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 16px;border-radius:10px;background:#FFFBF0;border:2px dashed var(--gold)}
+.cv-etag-box small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+@media (max-width:860px){.cv-citizen-inputs{grid-template-columns:1fr}.cv-timeline{grid-template-columns:1fr}.cv-citizen-kv{grid-template-columns:1fr 1fr}}
+@media (max-width:520px){.cv-citizen-kv,.cv-etag-box{grid-template-columns:1fr}}

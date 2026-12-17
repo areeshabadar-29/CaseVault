@@ -239,6 +239,9 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json({ token, user: u });
   }));
 
+  // ---- Member B FYP module (public read-only routes + authenticated endpoints) ----
+  require('./routes_fyp_b')(router, { sql, pool, connected, rows, one, exec, execRows, h, requireAuth, can, canAny, scopeFilter, me, canReadCase, num, date, stamp });
+
   // ---- everything below needs a valid token ----
   router.use(requireAuth);
 
@@ -1050,7 +1053,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json(await rows(`
       SELECT TOP 400 i.incident_id, i.occurred_at, i.reported_at, i.incident_status_id, ist.status_name, cc.category_name,
              ps.station_name, i.station_id, sd.sub_division_name, l.address, ar.area_name, pc.full_name AS complainant,
-             f.fir_id, CONCAT(f.fir_no, '/', f.fir_year) AS fir_label, ci.case_id, i.review_reason,
+             ce.etag_code, f.fir_id, CONCAT(f.fir_no, '/', f.fir_year) AS fir_label, ci.case_id, i.review_reason,
              i.is_cognizable, i.referred_to_magistrate, i.daily_register_no, i.complaint_summary,
              i.is_urgent, i.urgent_note, i.urgent_marked_at, i.reported_by, rep.full_name AS reported_by_name
       FROM incidents i
@@ -1062,6 +1065,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       JOIN areas ar ON ar.area_id = l.area_id
       LEFT JOIN persons pc ON pc.person_id = i.complainant_id
       JOIN officers rep ON rep.officer_id = i.reported_by
+      LEFT JOIN complaint_etags ce ON ce.incident_id = i.incident_id
       LEFT JOIN firs f ON f.incident_id = i.incident_id
       LEFT JOIN case_incidents ci ON ci.incident_id = i.incident_id AND ci.link_type = 'Original'
       WHERE ${conds.join(' AND ')}
@@ -1081,7 +1085,18 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         ['complainant_name', VC(100), b.complainant_name],
         ['national_id', VC(20), b.national_id]
       ], [['incident_id', INT]]);
-      return res.json({ ok: true, incident_id: out.incident_id });
+      const etagRows = await execRows('sp_issue_complaint_etag', [
+        ['incident_id', INT, out.incident_id],
+        ['issued_by', INT, me(req)]
+      ]);
+      const etag = etagRows[0] || {};
+      return res.json({
+        ok: true,
+        incident_id: out.incident_id,
+        etag_code: etag.etag_code || null,
+        etag_pin: etag.pin || null,
+        etag_issued_at: etag.issued_at || null
+      });
     }
     const ids = Array.isArray(b.section_ids) ? b.section_ids.join(',') : b.section_ids;
     const out = await exec('sp_record_complaint', [
@@ -1090,7 +1105,19 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ['complainant_id', INT, num(b.complainant_id)], ['occurred_at', DT2, stamp(b.occurred_at) || new Date()],
       ['complaint_summary', VC(1000), b.complaint_summary], ['section_ids', VC(200), ids]
     ], [['incident_id', INT], ['is_cognizable', BIT]]);
-    res.json({ ok: true, incident_id: out.incident_id, is_cognizable: out.is_cognizable });
+    const etagRows = await execRows('sp_issue_complaint_etag', [
+      ['incident_id', INT, out.incident_id],
+      ['issued_by', INT, me(req)]
+    ]);
+    const etag = etagRows[0] || {};
+    res.json({
+      ok: true,
+      incident_id: out.incident_id,
+      is_cognizable: out.is_cognizable,
+      etag_code: etag.etag_code || null,
+      etag_pin: etag.pin || null,
+      etag_issued_at: etag.issued_at || null
+    });
   }));
 
   // Duty Officer: mark incident urgent & notify SHO

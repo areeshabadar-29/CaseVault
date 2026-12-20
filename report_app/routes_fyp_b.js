@@ -3,7 +3,7 @@
 // while authenticated Member B routes explicitly attach requireAuth + RBAC middleware.
 
 module.exports = function mountFypB(router, ctx) {
-  const { sql, rows, one, exec, execRows, h, requireAuth, canAny, scopeFilter, me, canReadCase, num } = ctx;
+  const { sql, rows, one, exec, execRows, h, requireAuth, canAny, scopeFilter, me, canReadCase, isOpsSummaryOnly, num } = ctx;
   const INT = sql.Int, TINYINT = sql.TinyInt, VC = sql.VarChar;
 
   // Member B error wrapper: maps SQL authorization/self-approval errors (50413, 50414, 50416) to HTTP 403
@@ -119,6 +119,9 @@ module.exports = function mountFypB(router, ctx) {
     canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']),
     hb(async (req, res) => {
       const caseId = num(req.params.id);
+      if (isOpsSummaryOnly && await isOpsSummaryOnly(req)) {
+        return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
+      }
       if (!(await canReadCase(req, caseId))) {
         return res.status(404).json({ error: 'Case not found or outside your station / assignment scope.' });
       }
@@ -158,6 +161,9 @@ module.exports = function mountFypB(router, ctx) {
     canAny(['case.assign', 'case.reassign', 'case.status', 'case.update_diary', 'finalreport.forward', 'finalreport.review', 'finalreport.approve']),
     hb(async (req, res) => {
       const caseId = num(req.params.id);
+      if (isOpsSummaryOnly && await isOpsSummaryOnly(req)) {
+        return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
+      }
       if (!(await canReadCase(req, caseId))) {
         return res.status(404).json({ error: 'Case not found or outside your station / assignment scope.' });
       }
@@ -718,6 +724,9 @@ module.exports = function mountFypB(router, ctx) {
     canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']),
     hb(async (req, res) => {
       const caseId = num(req.params.id);
+      if (isOpsSummaryOnly && await isOpsSummaryOnly(req)) {
+        return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
+      }
       if (!(await canReadCase(req, caseId))) {
         return res.status(404).json({ error: 'Case not found or outside your scope.' });
       }

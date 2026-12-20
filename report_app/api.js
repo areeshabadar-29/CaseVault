@@ -130,14 +130,49 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   };
 
   const me = req => req.user.officer_id;
-  const hasFullCaseRead = perms => Boolean(perms && (perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read')));
+  const OPS_SUMMARY_ONLY_CODES = new Set(['SDPO', 'SP_OPS', 'DIG_OPS']);
+
+  const getOfficerDesigCodes = async officerId => {
+    const list = await rows(`
+      SELECT DISTINCT d.short_code
+      FROM officer_designations od
+      JOIN designations d ON d.designation_id = od.designation_id
+      WHERE od.officer_id = @oid AND od.is_current = 1`, { oid: officerId });
+    return list.map(x => x.short_code);
+  };
+
+  // True when the officer holds ONLY Operations command posts (SDPO, SP_OPS, DIG_OPS)
+  const isOpsSummaryOnly = async req => {
+    if (req._opsSummaryOnly !== undefined) return req._opsSummaryOnly;
+    const codes = await getOfficerDesigCodes(req.user.officer_id);
+    req._opsSummaryOnly = codes.length > 0 && codes.every(c => OPS_SUMMARY_ONLY_CODES.has(c));
+    return req._opsSummaryOnly;
+  };
+
+  // Live Beat Officer area resolution from officer_designations.area_id (fails closed if NULL)
+  const getLiveBeatArea = async officerId => {
+    const row = await one(`
+      SELECT TOP 1 od.area_id, ar.area_name, od.station_id
+      FROM officer_designations od
+      JOIN designations d ON d.designation_id = od.designation_id
+      LEFT JOIN areas ar ON ar.area_id = od.area_id
+      WHERE od.officer_id = @oid AND od.is_current = 1 AND d.short_code = 'BEAT'
+      ORDER BY od.officer_designation_id DESC`, { oid: officerId });
+    return row || null;
+  };
+  const BEAT_AREA_SQL = col => `EXISTS (SELECT 1 FROM officer_designations od JOIN designations d ON d.designation_id = od.designation_id WHERE od.officer_id = @_beat_oid AND od.is_current = 1 AND d.short_code = 'BEAT' AND od.area_id = ${col})`;
+
+  const hasFullCaseRead = (perms, opsSummaryOnly = false) =>
+    !opsSummaryOnly && Boolean(perms && (perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read')));
   const ASSIGNED_SQL = `EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = co.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`;
 
-  // Verify a case ID is readable within the caller's geographic scope (and active assignment for IO-only callers)
+  // Verify a case ID is readable in full within the caller's geographic scope (and active assignment for IO-only callers).
+  // Operations command (SDPO, SP_OPS, DIG_OPS) gets case summaries only via v_case_summary and cannot read full case details.
   const canReadCase = async (req, caseId) => {
     if (!caseId) return false;
+    if (await isOpsSummaryOnly(req)) return false;
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
-    const mineClause = hasFullCaseRead(req.perms) ? '' : ` AND ${ASSIGNED_SQL}`;
+    const mineClause = hasFullCaseRead(req.perms, false) ? '' : ` AND ${ASSIGNED_SQL}`;
     const hit = await one(`SELECT 1 AS ok FROM v_case_overview co WHERE co.case_id = @id AND ${sc.sql}${mineClause}`,
       { id: caseId, my_off: me(req), ...sc.params });
     return Boolean(hit);
@@ -240,7 +275,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   // ---- Member B FYP module (public read-only routes + authenticated endpoints) ----
-  require('./routes_fyp_b')(router, { sql, pool, connected, rows, one, exec, execRows, h, requireAuth, can, canAny, scopeFilter, me, canReadCase, num, date, stamp });
+  require('./routes_fyp_b')(router, { sql, pool, connected, rows, one, exec, execRows, h, requireAuth, can, canAny, scopeFilter, me, canReadCase, isOpsSummaryOnly, num, date, stamp });
 
   // ---- everything below needs a valid token ----
   router.use(requireAuth);
@@ -296,7 +331,10 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- dashboard (position-aware, permission-scoped) ----
   router.get('/dashboard', h(async (req, res) => {
-    const perms = await getOfficerPermSet(req.user.officer_id);
+    const [perms, opsOnly] = await Promise.all([
+      getOfficerPermSet(req.user.officer_id),
+      isOpsSummaryOnly(req)
+    ]);
     const has = code => perms.has(code);
     const hasAny = (...codes) => codes.some(c => perms.has(c));
 
@@ -304,7 +342,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const scInc  = scopeFilter(req.user, 'i.station_id', 'sd.sub_division_id', 'sd.district_id');
     const scFlag = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
     const scOff  = scopeFilter(req.user, 'w.station_id', 'sd.sub_division_id', 'sd.district_id');
-    const scSt   = { _st: req.user.station_id, _me: req.user.officer_id };
+    const scSt   = { _st: req.user.station_id, _me: req.user.officer_id, _beat_oid: req.user.officer_id };
 
     const canReadCases = hasAny('station.read', 'subdivision.read', 'district.read', 'case.update_diary');
     const ioOnly = has('case.update_diary') && !hasAny('station.read', 'subdivision.read', 'district.read');
@@ -365,7 +403,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                 WHERE ${scInc.sql} GROUP BY cc.category_id, cc.category_name ORDER BY incident_count DESC`, scInc.params)
         : Promise.resolve([]),
 
-      summonsDue: hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
+      summonsDue: !opsOnly && hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
         ? rows(`SELECT TOP 8 s.summons_id, p.full_name, cp.role_in_case, cp.case_id, s.appear_by,
                        DATEDIFF(DAY, CAST(SYSDATETIME() AS DATE), s.appear_by) AS days_left,
                        (SELECT COUNT(*) FROM summons s2 WHERE s2.participant_id = s.participant_id) AS times_called
@@ -385,7 +423,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                 ORDER BY w.open_cases DESC, w.full_name`, scOff.params)
         : Promise.resolve([]),
 
-      custodyAlerts: hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
+      custodyAlerts: !opsOnly && hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
         ? (ioOnly && !hasAny('custody.view_board', 'custody.supervise')
           ? rows(`SELECT TOP 15 v.custody_id, v.case_id, p.full_name, v.station_name, v.arrested_at, v.must_release_by,
                          v.remand_days, v.current_deadline, v.hours_held, v.hours_left, v.deadline_state,
@@ -535,19 +573,19 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       beatReports: has('beat.report')
         ? rows(`SELECT TOP 15 br.report_id, br.area_id, ar.area_name, br.report_date, br.patrol_summary, br.risk_level, o.full_name AS officer_name
                 FROM beat_reports br JOIN areas ar ON ar.area_id = br.area_id JOIN officers o ON o.officer_id = br.officer_id
-                WHERE br.station_id = @_st ${req.user.beat_area_id ? 'AND br.area_id = @_area' : ''}
-                ORDER BY br.report_date DESC, br.report_id DESC`, { ...scSt, _area: req.user.beat_area_id })
+                WHERE br.station_id = @_st AND ${BEAT_AREA_SQL('br.area_id')}
+                ORDER BY br.report_date DESC, br.report_id DESC`, scSt)
         : Promise.resolve([]),
 
       beatAreaIncidents: hasAny('hotspots.area', 'beat.report')
-        ? rows(`SELECT TOP 20 i.incident_id, i.occurred_at, cc.category_name, l.address, ar.area_name, ist.status_name
+        ? rows(`SELECT TOP 20 i.incident_id, i.occurred_at, cc.category_name, l.address, l.area_id, ar.area_name, ist.status_name
                 FROM incidents i
                 JOIN crime_categories cc ON cc.category_id = i.category_id
                 JOIN locations l ON l.location_id = i.location_id
                 JOIN areas ar ON ar.area_id = l.area_id
                 JOIN incident_statuses ist ON ist.incident_status_id = i.incident_status_id
-                WHERE i.station_id = @_st ${req.user.beat_area_id ? 'AND l.area_id = @_area' : ''}
-                ORDER BY i.occurred_at DESC`, { ...scSt, _area: req.user.beat_area_id })
+                WHERE i.station_id = @_st AND ${BEAT_AREA_SQL('l.area_id')}
+                ORDER BY i.occurred_at DESC`, scSt)
         : Promise.resolve([]),
 
       stationComparison: hasAny('subdivision.read', 'district.read')
@@ -564,10 +602,18 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         : Promise.resolve([]),
 
       highPriorityCases: hasAny('subdivision.read', 'district.read')
-        ? rows(`SELECT TOP 15 co.case_id, co.fir_label, co.category_name, co.priority, co.status_name, co.station_name, co.primary_officer
-                FROM v_case_overview co
-                WHERE co.priority IN ('High', 'Critical') AND co.status_name <> 'Closed' AND ${scCase.sql}
-                ORDER BY CASE co.priority WHEN 'Critical' THEN 0 ELSE 1 END, co.opened_at DESC`, scCase.params)
+        ? (opsOnly
+          ? rows(`SELECT TOP 15 cs.case_id, cs.category_name, cs.status_name, cs.station_name, cs.opened_at
+                  FROM v_case_summary cs
+                  JOIN cases c ON c.case_id = cs.case_id
+                  WHERE c.priority IN ('High', 'Critical') AND cs.status_name <> 'Closed'
+                    AND ${scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id').sql}
+                  ORDER BY CASE c.priority WHEN 'Critical' THEN 0 ELSE 1 END, cs.opened_at DESC`,
+                  scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id').params)
+          : rows(`SELECT TOP 15 co.case_id, co.fir_label, co.category_name, co.priority, co.status_name, co.station_name, co.primary_officer
+                  FROM v_case_overview co
+                  WHERE co.priority IN ('High', 'Critical') AND co.status_name <> 'Closed' AND ${scCase.sql}
+                  ORDER BY CASE co.priority WHEN 'Critical' THEN 0 ELSE 1 END, co.opened_at DESC`, scCase.params))
         : Promise.resolve([]),
 
       evidenceQueue: has('evidence.custody')
@@ -629,11 +675,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
     const incConds = [scInc.sql];
     const caseConds = [scCase.sql];
-    const params = { ...scInc.params, ...scCase.params };
+    const params = { ...scInc.params, ...scCase.params, _beat_oid: me(req) };
+    let liveBeat = null;
 
-    if (beatOnly && req.user.beat_area_id) {
-      incConds.push('l.area_id = @_beat_area');
-      params._beat_area = req.user.beat_area_id;
+    if (beatOnly) {
+      liveBeat = await getLiveBeatArea(me(req));
+      incConds.push(BEAT_AREA_SQL('l.area_id'));
     }
 
     if (stParam && !beatOnly) {
@@ -761,7 +808,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         district: req.user.district_name,
         sub_division: req.user.sub_division_name,
         station: req.user.station_name,
-        area: beatOnly ? req.user.beat_area_name : null
+        area: beatOnly ? (liveBeat ? liveBeat.area_name : null) : null
       },
       filters: { station: stParam || null, category: catParam || null },
       kpis: {
@@ -791,11 +838,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
     const sc = scopeFilter(req.user, 'i.station_id', 'sd.sub_division_id', 'sd.district_id');
     const conds = [sc.sql, 'l.latitude IS NOT NULL', 'l.longitude IS NOT NULL'];
-    const params = { ...sc.params };
+    const params = { ...sc.params, _beat_oid: me(req) };
+    let liveBeat = null;
 
-    if (beatOnly && req.user.beat_area_id) {
-      conds.push('l.area_id = @_beat_area');
-      params._beat_area = req.user.beat_area_id;
+    if (beatOnly) {
+      liveBeat = await getLiveBeatArea(me(req));
+      conds.push(BEAT_AREA_SQL('l.area_id'));
     }
     if (stParam && !beatOnly) {
       if (/^\d+$/.test(stParam)) { conds.push('i.station_id = @f_st_id'); params.f_st_id = Number(stParam); }
@@ -883,12 +931,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const enriched = points.map(p => ({ ...p, intensity: Number((p.incident_count / maxCnt).toFixed(2)) }));
 
     res.json({
-      scope: { level: beatOnly ? 'Beat Area' : req.user.visibility_scope, district: req.user.district_name, area: beatOnly ? req.user.beat_area_name : null },
+      scope: { level: beatOnly ? 'Beat Area' : req.user.visibility_scope, district: req.user.district_name, area: beatOnly ? (liveBeat ? liveBeat.area_name : null) : null },
       center: { lat: 31.5204, lng: 74.3587 },
       points: enriched,
       byArea,
       byHour,
-      stations: beatOnly ? stations.map(s => ({ ...s, open_cases: null, closed_cases: null, fir_count: null })) : stations,
+      stations: beatOnly ? stations.map(s => ({ ...s, incident_count: null, open_cases: null, closed_cases: null, fir_count: null })) : stations,
       divisions
     });
   }));
@@ -1237,7 +1285,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const perms = req.perms;
     const sc = scopeFilter(req.user, 'br.station_id', 'sd.sub_division_id', 'sd.district_id');
     const beatOnly = perms.has('beat.report') && !perms.has('station.read') && !perms.has('subdivision.read') && !perms.has('district.read');
-    const extra = beatOnly && req.user.beat_area_id ? ' AND br.area_id = @_area' : '';
+    const extra = beatOnly ? ` AND ${BEAT_AREA_SQL('br.area_id')}` : '';
     res.json(await rows(`SELECT br.report_id, br.area_id, ar.area_name, ps.station_name, br.report_date,
                                 br.patrol_summary, br.risk_level, br.created_at, o.full_name AS officer_name
                          FROM beat_reports br
@@ -1246,13 +1294,14 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                          LEFT JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
                          JOIN officers o ON o.officer_id = br.officer_id
                          WHERE ${sc.sql}${extra}
-                         ORDER BY br.report_date DESC, br.report_id DESC`, { ...sc.params, _area: req.user.beat_area_id }));
+                         ORDER BY br.report_date DESC, br.report_id DESC`, { ...sc.params, _beat_oid: me(req) }));
   }));
 
   router.post('/beat-reports', can('beat.report'), h(async (req, res) => {
     const b = req.body || {};
+    const liveBeat = await getLiveBeatArea(me(req));
     const out = await exec('sp_record_beat_report', [
-      ['area_id', INT, num(b.area_id) || req.user.beat_area_id],
+      ['area_id', INT, num(b.area_id) || (liveBeat ? liveBeat.area_id : null)],
       ['officer_id', INT, me(req)],
       ['patrol_summary', VC(1000), b.patrol_summary],
       ['risk_level', VC(15), b.risk_level || 'Low']
@@ -1260,11 +1309,21 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json({ ok: true, report_id: out.report_id });
   }));
 
-  // ---- Cases (IO sees assigned cases; SHO sees station; SDPO sees sub-division; SP/CPO/Auditor see district) ----
+  // ---- Cases (IO sees assigned cases; Operations command SDPO/SP_OPS/DIG_OPS sees v_case_summary ONLY; Inv/SHO/CPO/IGP/Audit see full scope) ----
   router.get('/cases', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
     const perms = req.perms;
+    if (await isOpsSummaryOnly(req)) {
+      const sc = scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id');
+      const list = await rows(`
+        SELECT TOP 400 cs.case_id, cs.station_id, cs.station_name, cs.sub_division_id, cs.sub_division_name,
+               cs.district_id, cs.status_id, cs.status_name, cs.category_id, cs.category_name, cs.opened_at
+        FROM v_case_summary cs
+        WHERE ${sc.sql}
+        ORDER BY cs.case_id DESC`, sc.params);
+      return res.json(list.map(r => ({ ...r, summary_only: true })));
+    }
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
-    const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read');
+    const fullRead = hasFullCaseRead(perms, false);
     const forceMine = req.query.mine === '1' || !fullRead;
     const mine = forceMine
       ? ` AND EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = co.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`
@@ -1280,10 +1339,40 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ORDER BY co.case_id DESC`, { ...sc.params, my_off: me(req) }));
   }));
 
+  // Summary-only case endpoint (backed by dbo.v_case_summary; used by SDPO, SP_OPS, DIG_OPS)
+  router.get('/cases/:id/summary', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    const perms = req.perms;
+    const sc = scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id');
+    const opsOnly = await isOpsSummaryOnly(req);
+    const fullGeo = opsOnly || hasFullCaseRead(perms, false);
+    const mineClause = fullGeo
+      ? ''
+      : ` AND EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = cs.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`;
+    const c = await one(`
+      SELECT cs.case_id, cs.station_id, cs.station_name, cs.sub_division_id, cs.sub_division_name,
+             cs.district_id, cs.status_id, cs.status_name, cs.category_id, cs.category_name, cs.opened_at
+      FROM v_case_summary cs
+      WHERE cs.case_id = @id AND ${sc.sql}${mineClause}`,
+      { id: num(req.params.id), my_off: me(req), ...sc.params });
+    if (!c) return res.status(404).json({ error: 'Case not found within your authority scope.' });
+    res.json({ summary_only: true, case: c });
+  }));
+
   router.get('/cases/:id', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
     const perms = req.perms;
+    if (await isOpsSummaryOnly(req)) {
+      const sc = scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id');
+      const c = await one(`
+        SELECT cs.case_id, cs.station_id, cs.station_name, cs.sub_division_id, cs.sub_division_name,
+               cs.district_id, cs.status_id, cs.status_name, cs.category_id, cs.category_name, cs.opened_at
+        FROM v_case_summary cs
+        WHERE cs.case_id = @id AND ${sc.sql}`,
+        { id: num(req.params.id), ...sc.params });
+      if (!c) return res.status(404).json({ error: 'Case not found within your authority scope.' });
+      return res.json({ summary_only: true, case: c });
+    }
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
-    const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read');
+    const fullRead = hasFullCaseRead(perms, false);
     const mineClause = fullRead ? '' : ` AND EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = co.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`;
     const p = { id: num(req.params.id), my_off: me(req), ...sc.params };
     const c = await one(`SELECT co.* FROM v_case_overview co WHERE co.case_id = @id AND ${sc.sql}${mineClause}`, p);
@@ -1386,6 +1475,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- Bail, Statements, Case Links, Case Teams ----
   router.get('/bail', canAny(['bail.record', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const extra = hasFullCaseRead(req.perms) ? '' : ` AND ${ASSIGNED_SQL}`;
     res.json(await rows(`
@@ -1395,6 +1485,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/cases/:id/bail', canAny(['bail.record', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows('SELECT * FROM v_bail_register WHERE case_id = @id ORDER BY bail_id DESC', { id: cid }));
@@ -1422,6 +1513,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/cases/:id/statements', canAny(['statement.record', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows('SELECT * FROM v_statements_s161 WHERE case_id = @id ORDER BY recorded_at DESC', { id: cid }));
@@ -1439,6 +1531,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/case-links', canAny(['case.link', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const extra = hasFullCaseRead(req.perms) ? '' : ` AND ${ASSIGNED_SQL}`;
     res.json(await rows(`
@@ -1453,6 +1546,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/cases/:id/links', canAny(['case.link', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows(`
@@ -1479,11 +1573,13 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/case-teams', canAny(['team.create', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
     res.json(await rows(`SELECT * FROM v_case_teams WHERE ${sc.sql} ORDER BY team_member_id DESC`, sc.params));
   }));
 
   router.get('/cases/:id/teams', canAny(['team.create', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows('SELECT * FROM v_case_teams WHERE case_id = @id ORDER BY team_member_id', { id: cid }));
@@ -1502,6 +1598,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- Summons, Custody, Court, Evidence, Officers, Audit ----
   router.get('/summons', canAny(['summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const perms = req.perms;
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read');
@@ -1547,6 +1644,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/evidence', canAny(['evidence.custody', 'evidence.collect', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const perms = req.perms;
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const extra = (hasFullCaseRead(perms) || perms.has('evidence.custody')) ? '' : ` AND ${ASSIGNED_SQL}`;
@@ -1651,7 +1749,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const b = req.body || {};
     if (b.new_status === 'Closed' || b.new_status === 'Reopened') {
       const okClose = await checkOfficerCan(me(req), 'case.close');
-      if (!okClose) return res.status(403).json({ error: 'Permission denied (case.close). Only an SHO, SDPO, or SP can close or reopen a case.' });
+      if (!okClose) return res.status(403).json({ error: 'Permission denied (case.close). Only an SHO, In-Charge Investigation, DSP Investigation, SP Investigation, or DIG Investigation can close or reopen a case.' });
     }
     await exec('sp_change_case_status', [
       ['case_id', INT, num(req.params.id)], ['new_status', VC(40), b.new_status], ['changed_by', INT, me(req)],
@@ -1806,6 +1904,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- Forensic Media Attachments (Photos, PDFs, CCTV & Live Audio for Evidence and s.161 Statements) ----
   router.get('/cases/:id/attachments', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read', 'evidence.custody']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadMedia(req, cid))) return res.status(404).json({ error: 'Case not found or outside your visibility scope.' });
     res.json(await rows(`

@@ -3,7 +3,7 @@
 // while authenticated Member B routes explicitly attach requireAuth + RBAC middleware.
 
 module.exports = function mountFypB(router, ctx) {
-  const { sql, rows, exec, execRows, h, requireAuth, canAny, scopeFilter, me, canReadCase, num } = ctx;
+  const { sql, rows, one, exec, execRows, h, requireAuth, canAny, scopeFilter, me, canReadCase, num } = ctx;
   const INT = sql.Int, TINYINT = sql.TinyInt, VC = sql.VarChar;
 
   // Member B error wrapper: maps SQL authorization/self-approval errors (50413, 50414, 50416) to HTTP 403
@@ -219,4 +219,226 @@ module.exports = function mountFypB(router, ctx) {
     ]);
     res.json({ ok: true, transfer_id: transferId, decision: b.decision });
   }));
+
+  // =====================================================================
+  // Task B3: Official Printable Police Documents (FIR, Summons, Challan, Custody) + QR
+  // Respects existing RBAC — Beat Officer & Front Desk Officer are strictly denied (HTTP 403).
+  // =====================================================================
+
+  // Helper: fetch authentic Punjab Police station/circle/division/district header + E-Tag tracker snapshot
+  const getHeaderAndEtag = async (stationId, incidentId) => {
+    const [hdr, etagRow] = await Promise.all([
+      one(`SELECT province_name, district_name, division_name, division_hq_address,
+                  sub_division_name, sdpo_office_address,
+                  station_id, station_name, station_address, station_phone,
+                  sho_ops_name, ic_inv_name
+           FROM v_lahore_command_hierarchy
+           WHERE station_id = @st`, { st: stationId }),
+      incidentId
+        ? one(`SELECT ce.etag_code, vt.filing_date, vt.incident_status, vt.fir_no,
+                      vt.case_status, vt.assigned_io_name, vt.assigned_io_rank, vt.next_court_hearing_date
+               FROM complaint_etags ce
+               LEFT JOIN v_citizen_case_tracker vt ON vt.etag_code = ce.etag_code
+               WHERE ce.incident_id = @inc`, { inc: incidentId })
+        : Promise.resolve(null)
+    ]);
+    return {
+      header: hdr || {
+        province_name: 'Punjab',
+        district_name: 'Lahore',
+        division_name: 'Lahore Division',
+        sub_division_name: 'Lahore Circle',
+        station_name: 'Lahore Police Station'
+      },
+      etag_code: etagRow?.etag_code || null,
+      tracker: etagRow || null
+    };
+  };
+
+  // 1. Print FIR Copy (CrPC s.154) — by case_id (or ?by=fir for fir_id)
+  router.get('/print/fir/:id', requireAuth,
+    canAny(['fir.view', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read'],
+      'Permission denied: Beat Officers and Front Desk Officers cannot print FIR or case files.'),
+    hb(async (req, res) => {
+      const id = num(req.params.id);
+      const byFir = req.query.by === 'fir';
+      const fir = await one(`
+        SELECT f.fir_id, f.station_id, f.incident_id, f.fir_no, f.fir_year,
+               CONCAT(f.fir_no, '/', f.fir_year) AS fir_label,
+               f.registered_at, f.delay_reason, f.narrative,
+               f.register_book_no, f.register_recorded_at,
+               reg.full_name AS registered_by_name, reg.badge_number AS registered_by_badge, rrk.rank_name AS registered_by_rank,
+               clk.full_name AS clerk_name,
+               i.occurred_at, i.reported_at, cc.category_name, cc.is_serious,
+               l.address AS occurrence_address, a.area_name,
+               pc.full_name AS complainant_name, pc.national_id AS complainant_cnic,
+               ci.case_id, co.status_name AS case_status, co.priority,
+               co.is_cognizable, co.is_bailable, co.sho_name, co.primary_officer
+        FROM firs f
+        JOIN incidents i           ON i.incident_id = f.incident_id
+        JOIN crime_categories cc   ON cc.category_id = i.category_id
+        JOIN locations l           ON l.location_id = i.location_id
+        JOIN areas a               ON a.area_id = l.area_id
+        LEFT JOIN persons pc       ON pc.person_id = i.complainant_id
+        JOIN officers reg          ON reg.officer_id = f.registered_by
+        JOIN ranks rrk             ON rrk.rank_id = reg.rank_id
+        LEFT JOIN officers clk     ON clk.officer_id = f.register_recorded_by
+        LEFT JOIN case_incidents ci ON ci.incident_id = f.incident_id AND ci.link_type = 'Original'
+        LEFT JOIN v_case_overview co ON co.case_id = ci.case_id
+        WHERE ${byFir ? 'f.fir_id = @id' : 'ci.case_id = @id'}`, { id });
+
+      if (!fir) return res.status(404).json({ error: 'FIR record not found.' });
+
+      // Enforce geographic / assigned-case scope
+      const hasCaseRead = req.perms.has('case.update_diary') || req.perms.has('station.read') || req.perms.has('subdivision.read') || req.perms.has('district.read');
+      if (hasCaseRead && fir.case_id) {
+        if (!(await canReadCase(req, fir.case_id))) {
+          return res.status(404).json({ error: 'FIR not found or outside your scope.' });
+        }
+      } else {
+        // Moharrir (fir.view only): must be own station
+        if (fir.station_id !== req.user.station_id) {
+          return res.status(404).json({ error: 'FIR not found or outside your station scope.' });
+        }
+      }
+
+      const [sections, meta] = await Promise.all([
+        rows(`SELECT ls.law, ls.section_no, ls.offence_title, ls.is_cognizable, ls.is_bailable
+              FROM fir_sections fs JOIN legal_sections ls ON ls.section_id = fs.section_id
+              WHERE fs.fir_id = @fid ORDER BY ls.law, ls.section_no`, { fid: fir.fir_id }),
+        getHeaderAndEtag(fir.station_id, fir.incident_id)
+      ]);
+
+      res.json({ doc_type: 'fir', ...meta, fir, sections });
+    })
+  );
+
+  // 2. Print Summons Notice (CrPC s.68 / s.160) — by summons_id
+  router.get('/print/summons/:id', requireAuth,
+    canAny(['summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read'],
+      'Permission denied: Beat Officers and Front Desk Officers cannot print Summons notices.'),
+    hb(async (req, res) => {
+      const summonsId = num(req.params.id);
+      const sm = await one(`
+        SELECT s.summons_id, s.participant_id, s.issued_on, s.appear_by, s.reason, s.status, s.appeared_on, s.note,
+               cp.case_id, cp.role_in_case,
+               p.full_name AS recipient_name, p.national_id AS recipient_cnic,
+               iss.full_name AS issued_by_name, iss.badge_number AS issued_by_badge, irk.rank_name AS issued_by_rank,
+               (SELECT COUNT(*) FROM summons s2 WHERE s2.participant_id = s.participant_id) AS times_called,
+               co.fir_label, co.category_name, co.sections, co.station_id, co.incident_id, co.primary_officer
+        FROM summons s
+        JOIN case_participants cp ON cp.participant_id = s.participant_id
+        JOIN persons p            ON p.person_id = cp.person_id
+        JOIN officers iss         ON iss.officer_id = s.issued_by
+        JOIN ranks irk            ON irk.rank_id = iss.rank_id
+        JOIN v_case_overview co   ON co.case_id = cp.case_id
+        WHERE s.summons_id = @sid`, { sid: summonsId });
+
+      if (!sm || !(await canReadCase(req, sm.case_id))) {
+        return res.status(404).json({ error: 'Summons record not found or outside your scope.' });
+      }
+
+      const meta = await getHeaderAndEtag(sm.station_id, sm.incident_id);
+      res.json({ doc_type: 'summons', ...meta, summons: sm });
+    })
+  );
+
+  // 3. Print Challan / Final Report Cover (CrPC s.173) — by report_id (or ?by=case for case_id)
+  router.get('/print/challan/:id', requireAuth,
+    canAny(['case.update_diary', 'finalreport.prepare', 'finalreport.forward', 'finalreport.review', 'finalreport.approve', 'station.read', 'subdivision.read', 'district.read'],
+      'Permission denied: Beat Officers and Front Desk Officers cannot print Challan / Final Reports.'),
+    hb(async (req, res) => {
+      const id = num(req.params.id);
+      const byCase = req.query.by === 'case';
+      const rep = await one(`
+        SELECT TOP 1
+               fr.report_id, fr.case_id, fr.report_type, fr.summary, fr.is_current,
+               fr.prepared_at, po.full_name AS prepared_by_name, po.badge_number AS prepared_by_badge, prk.rank_name AS prepared_by_rank,
+               fr.forwarded_at, fo.full_name AS forwarded_by_name, frk.rank_name AS forwarded_by_rank,
+               fr.checked_at, cho.full_name AS checked_by_name, crk.rank_name AS checked_by_rank,
+               fr.approved_at, ao.full_name AS approved_by_name, ark.rank_name AS approved_by_rank,
+               fr.magistrate_decision, fr.decided_on, fr.decision_note,
+               ct.court_name, ct.court_type, ct.city AS court_city,
+               co.fir_label, co.category_name, co.sections, co.priority, co.status_name AS case_status,
+               co.opened_at, co.station_id, co.incident_id, co.address AS occurrence_address
+        FROM final_reports fr
+        JOIN v_case_overview co  ON co.case_id = fr.case_id
+        JOIN officers po         ON po.officer_id = fr.prepared_by
+        JOIN ranks prk           ON prk.rank_id = po.rank_id
+        LEFT JOIN officers fo    ON fo.officer_id = fr.forwarded_by
+        LEFT JOIN ranks frk      ON frk.rank_id = fo.rank_id
+        LEFT JOIN officers cho   ON cho.officer_id = fr.checked_by
+        LEFT JOIN ranks crk      ON crk.rank_id = cho.rank_id
+        LEFT JOIN officers ao    ON ao.officer_id = fr.approved_by
+        LEFT JOIN ranks ark      ON ark.rank_id = ao.rank_id
+        LEFT JOIN courts ct      ON ct.court_id = fr.court_id
+        WHERE ${byCase ? 'fr.case_id = @id' : 'fr.report_id = @id'}
+        ORDER BY fr.is_current DESC, fr.report_id DESC`, { id });
+
+      if (!rep || !(await canReadCase(req, rep.case_id))) {
+        return res.status(404).json({ error: 'Final report / Challan not found or outside your scope.' });
+      }
+
+      const [participants, meta] = await Promise.all([
+        rows(`SELECT p.full_name, p.national_id, cp.role_in_case
+              FROM case_participants cp JOIN persons p ON p.person_id = cp.person_id
+              WHERE cp.case_id = @cid ORDER BY cp.role_in_case, p.full_name`, { cid: rep.case_id }),
+        getHeaderAndEtag(rep.station_id, rep.incident_id)
+      ]);
+
+      res.json({ doc_type: 'challan', ...meta, report: rep, participants });
+    })
+  );
+
+  // 4. Print 24-Hour Magistrate Production & Remand Sheet (CrPC s.61 / s.167) — by custody_id
+  router.get('/print/custody/:id', requireAuth,
+    canAny(['custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read'],
+      'Permission denied: Beat Officers and Front Desk Officers cannot print Custody & Remand sheets.'),
+    hb(async (req, res) => {
+      const custodyId = num(req.params.id);
+      const cust = await one(`
+        SELECT cr.custody_id, cr.participant_id, cr.station_id, cr.arrested_at, cr.must_release_by,
+               cr.grounds, cr.status, cr.ended_at, cr.end_note,
+               cr.produced_before_magistrate_at, cr.production_note,
+               pct.court_name AS production_court, pct.court_type AS production_court_type,
+               arr.full_name AS arrested_by_name, arr.badge_number AS arrested_by_badge, ark.rank_name AS arrested_by_rank,
+               endr.full_name AS ended_by_name,
+               v.case_id, v.remand_days, v.current_deadline, v.hours_held, v.hours_left, v.deadline_state,
+               p.full_name AS suspect_name, p.national_id AS suspect_cnic,
+               co.fir_label, co.category_name, co.sections, co.incident_id, co.primary_officer, co.sho_name
+        FROM custody_records cr
+        JOIN v_custody_status v  ON v.custody_id = cr.custody_id
+        JOIN persons p           ON p.person_id = v.person_id
+        JOIN officers arr        ON arr.officer_id = cr.arrested_by
+        JOIN ranks ark           ON ark.rank_id = arr.rank_id
+        LEFT JOIN officers endr  ON endr.officer_id = cr.ended_by
+        LEFT JOIN courts pct     ON pct.court_id = cr.production_court_id
+        JOIN v_case_overview co  ON co.case_id = v.case_id
+        WHERE cr.custody_id = @id`, { id: custodyId });
+
+      if (!cust) return res.status(404).json({ error: 'Custody record not found.' });
+
+      // CDO (custody.view_board only) is scoped to own station; IO/command use canReadCase
+      const hasFullOrIoCase = req.perms.has('case.update_diary') || req.perms.has('station.read') || req.perms.has('subdivision.read') || req.perms.has('district.read');
+      if (hasFullOrIoCase) {
+        if (!(await canReadCase(req, cust.case_id))) {
+          return res.status(404).json({ error: 'Custody record not found or outside your scope.' });
+        }
+      } else if (cust.station_id !== req.user.station_id) {
+        return res.status(404).json({ error: 'Custody record not found or outside your station lock-up scope.' });
+      }
+
+      const [remands, meta] = await Promise.all([
+        rows(`SELECT rm.remand_id, rm.remand_from, rm.days_granted, rm.remand_until, rm.magistrate, rm.order_note,
+                     ct.court_name
+              FROM custody_remands rm
+              LEFT JOIN courts ct ON ct.court_id = rm.court_id
+              WHERE rm.custody_id = @id
+              ORDER BY rm.remand_from ASC, rm.remand_id ASC`, { id: custodyId }),
+        getHeaderAndEtag(cust.station_id, cust.incident_id)
+      ]);
+
+      res.json({ doc_type: 'custody', ...meta, custody: cust, remands });
+    })
+  );
 };

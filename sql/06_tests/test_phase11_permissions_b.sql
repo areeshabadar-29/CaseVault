@@ -118,16 +118,17 @@ INSERT @r VALUES ('4.2 NEGATIVE: Duty Officer (53) cannot register an FIR (50140
 -- =====================================================================
 -- 5. SHO (Inspector Tariq Mahmood, officer 1, Station 1 Gulberg)
 -- =====================================================================
-INSERT @r VALUES ('5.1 SHO (1): holds all required station command permissions via fn_officer_can_in_station',
+INSERT @r VALUES ('5.1 SHO (1): holds core Operations station command permissions (keeps case.assign override; no finalreport.forward)',
   CASE WHEN dbo.fn_officer_can_in_station(1, 'incident.review', 1) = 1
         AND dbo.fn_officer_can_in_station(1, 'fir.register', 1) = 1
         AND dbo.fn_officer_can_in_station(1, 'case.assign', 1) = 1
         AND dbo.fn_officer_can_in_station(1, 'case.close', 1) = 1
         AND dbo.fn_officer_can_in_station(1, 'summons.approve', 1) = 1
-        AND dbo.fn_officer_can_in_station(1, 'finalreport.forward', 1) = 1
+        AND dbo.fn_officer_can_in_station(1, 'finalreport.forward', 1) = 0
+        AND dbo.fn_officer_can_in_station(64, 'finalreport.forward', 1) = 1
         AND dbo.fn_officer_can_in_station(1, 'custody.supervise', 1) = 1
         AND dbo.fn_officer_can_in_station(1, 'station.read', 1) = 1
-       THEN 'PASS' ELSE 'FAIL' END, 'all 8 core SHO station permissions verified');
+       THEN 'PASS' ELSE 'FAIL' END, 'SHO keeps case.assign override; IC_INV (64) owns finalreport.forward');
 
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
@@ -252,39 +253,60 @@ INSERT @r VALUES ('10.1 Evidence Custodian (3): holds evidence.custody ONLY (no 
        THEN 'PASS' ELSE 'FAIL' END, 'Evidence Custodian scoped to Member C evidence workflow only');
 
 -- =====================================================================
--- 11. SDPO (DSP, officer 15 Cantt & Defence Circle) & SP (officer 5 SP Investigation)
+-- 11. INVESTIGATION CHAIN (IC_INV 64, DSP_INV 67/63, SP_INV 5, DIG_INV 62) & OPS DENIALS (SDPO 15, SP_OPS 56)
 -- =====================================================================
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'IO submits challan for full chain check.', @fr OUTPUT;
-EXEC dbo.sp_forward_final_report @fr, 1;   -- SHO Gulberg forwards
-EXEC dbo.sp_check_final_report @fr, 15;    -- SDPO Cantt reviews (second-level DSP check)
-EXEC dbo.sp_approve_final_report @fr, 5;   -- SP Investigation gives final district approval
-SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 1 AND checked_by = 15 AND approved_by = 5;
+EXEC dbo.sp_forward_final_report @fr, 64;  -- In-Charge Investigation Gulberg forwards
+EXEC dbo.sp_check_final_report @fr, 67;    -- DSP Investigation Cantt reviews (second-level DSP check)
+EXEC dbo.sp_approve_final_report @fr, 62;  -- DIG Investigation gives final district approval
+SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 64 AND checked_by = 67 AND approved_by = 62;
 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('11.1 Full 4-tier final report chain: IO (2) prepares -> SHO (1) forwards -> SDPO (15) reviews -> SP (5) approves',
+INSERT @r VALUES ('11.1 Full 4-tier Investigation final report chain: IO (2) -> IC_INV (64) -> DSP_INV (67) -> DIG_INV (62)',
   CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('verified=', @n));
 
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for out-of-circle SDPO denial test.', @fr OUTPUT;
-EXEC dbo.sp_forward_final_report @fr, 1;
--- SDPO Model Town (officer 14, Sub-Division 1) cannot review Station 1 (Sub-Division 2) report -> 50361
-BEGIN TRY EXEC dbo.sp_check_final_report @fr, 14; END TRY
+EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for out-of-circle DSP_INV denial test.', @fr OUTPUT;
+EXEC dbo.sp_forward_final_report @fr, 64;
+-- DSP Investigation Model Town (officer 63, Sub-Division 1) cannot review Station 1 (Sub-Division 2) report -> 50361
+BEGIN TRY EXEC dbo.sp_check_final_report @fr, 63; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('11.2 NEGATIVE: SDPO (14) cannot review a final report outside their sub-division (50361)',
+INSERT @r VALUES ('11.2 NEGATIVE: DSP_INV Model Town (63) cannot review a final report outside their sub-division (50361)',
   CASE WHEN @err = 50361 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for SDPO approval denial test.', @fr OUTPUT;
-EXEC dbo.sp_forward_final_report @fr, 1;
-EXEC dbo.sp_check_final_report @fr, 15;
--- SDPO (15) does NOT have finalreport.approve (SP only) -> 50360
-BEGIN TRY EXEC dbo.sp_approve_final_report @fr, 15; END TRY
+EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for DSP_INV approval denial test.', @fr OUTPUT;
+EXEC dbo.sp_forward_final_report @fr, 64;
+EXEC dbo.sp_check_final_report @fr, 67;
+-- DSP_INV (67) does NOT have finalreport.approve (SP_INV / DIG_INV only) -> 50360
+BEGIN TRY EXEC dbo.sp_approve_final_report @fr, 67; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('11.3 NEGATIVE: SDPO (15) cannot give SP-level finalreport.approve (50360)',
+INSERT @r VALUES ('11.3 NEGATIVE: DSP_INV (67) cannot give SP/DIG-level finalreport.approve (50360)',
+  CASE WHEN @err = 50360 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
+
+SET @err = 0; SET @msg = 'no error';
+BEGIN TRANSACTION;
+EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for SDPO/SP_OPS denial test.', @fr OUTPUT;
+EXEC dbo.sp_forward_final_report @fr, 64;
+BEGIN TRY EXEC dbo.sp_check_final_report @fr, 15; END TRY
+BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
+IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+INSERT @r VALUES ('11.4 NEGATIVE: SDPO Operations (15) is refused finalreport.review (50312)',
+  CASE WHEN @err = 50312 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
+
+SET @err = 0; SET @msg = 'no error';
+BEGIN TRANSACTION;
+EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for SP_OPS approval denial test.', @fr OUTPUT;
+EXEC dbo.sp_forward_final_report @fr, 64;
+EXEC dbo.sp_check_final_report @fr, 67;
+BEGIN TRY EXEC dbo.sp_approve_final_report @fr, 56; END TRY
+BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
+IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+INSERT @r VALUES ('11.5 NEGATIVE: SP Operations (56) is refused finalreport.approve (50360)',
   CASE WHEN @err = 50360 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
 -- =====================================================================
@@ -301,7 +323,7 @@ INSERT @r VALUES ('12.1 DPO/CPO (13) has district read/analytics/audit oversight
   CONCAT('assign_err=', @err));
 
 BEGIN TRANSACTION;
-EXEC dbo.sp_assign_officer_designation 26, 2, 4, 2, 1, 9, 'Admin adds Duty Officer posting', @od OUTPUT, 1, NULL;
+EXEC dbo.sp_assign_officer_designation 26, 15, 4, 2, 1, 9, 'Admin adds In-Charge Investigation posting', @od OUTPUT, 1, NULL;
 EXEC dbo.sp_end_officer_designation @od, 9, NULL;
 SELECT @n = COUNT(*) FROM dbo.officer_designations WHERE officer_designation_id = @od AND is_current = 0 AND to_date IS NOT NULL;
 ROLLBACK TRANSACTION;

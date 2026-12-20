@@ -45,6 +45,7 @@
 -- Member B FYP Schema
 :r sql/01_schema/38_citizen_etags.sql
 :r sql/01_schema/39_investigation_transfers.sql
+:r sql/01_schema/40_ai_section_keywords.sql
 
 :r sql/02_seed/00_seed_ranks.sql
 :r sql/02_seed/01_seed_reference.sql

@@ -77,7 +77,8 @@ Why a CHECK list here and lookup tables for case and incident statuses: duty_sta
 | officer_id | INT NOT NULL, FK to officers | Every account belongs to an officer |
 | role_id | INT NOT NULL, FK to roles | Decides what the account may do |
 | username | VARCHAR(50) NOT NULL, UNIQUE | Login name; unique so two accounts cannot clash |
-| password_hash | VARCHAR(255) NOT NULL | Only the hash is stored, never the password. 255 characters leaves room for bcrypt or a stronger algorithm later |
+| password_hash | VARCHAR(255) NOT NULL | Only the hash is stored, never the plaintext password. Stores bcrypt hashes for new/migrated accounts and legacy SHA-256 hex for unmigrated seed accounts |
+| password_algo | VARCHAR(10) NOT NULL DEFAULT 'SHA256', CHECK (IN 'SHA256','BCRYPT') | Tracks hashing algorithm for lazy SHA-256 → bcrypt migration on login (`41_phase2_security.sql`) |
 | is_active | BIT NOT NULL DEFAULT 1 | SQL Server's boolean type. Accounts are deactivated, never deleted, so old audit rows stay valid (rule U39) |
 ## officer_leaves
 | Column | Datatype | Why |
@@ -150,6 +151,10 @@ A plain UNIQUE in SQL Server allows only one NULL, so uniqueness is a **filtered
 | recorded_by | INT FK officers | who wrote it down |
 | statement_text | NVARCHAR(MAX) NOT NULL | unbounded length; `NVARCHAR` (not the deprecated `TEXT`, not `VARCHAR`) so Urdu text is stored correctly |
 | recorded_at | DATETIME2 DEFAULT SYSDATETIME() | never edited; a correction is a new row |
+| section_ref | VARCHAR(20) NOT NULL DEFAULT 'CrPC s.161' | Legal provision (`CrPC s.161` or `CrPC s.164` for confessions) |
+| statement_type | VARCHAR(25) NOT NULL DEFAULT 'Witness-161', CHECK (IN 'Witness-161','Suspect-161','Complainant-161','Confession-164') | Classifies the statement under CrPC s.161 or s.164 (`42_phase3_schema.sql`) |
+| court_id | INT NULL, FK courts | Magistrate court where a CrPC s.164 confession was recorded (`42_phase3_schema.sql`) |
+| magistrate_name | VARCHAR(100) NULL | Magistrate name for CrPC s.164 confession; `chk_statements_confession_164_magistrate` requires `court_id` or `magistrate_name` whenever `statement_type = 'Confession-164'` |
 
 ## evidence
 | Column | Type | Why |
@@ -172,3 +177,91 @@ A plain UNIQUE in SQL Server allows only one NULL, so uniqueness is a **filtered
 | authorized_by | INT NULL FK officers | set only when an SHO or senior command officer approves (holder on leave) |
 | transferred_at | DATETIME2 DEFAULT SYSDATETIME() | |
 | reason | VARCHAR(255) NOT NULL | |
+
+---
+
+## Dual-Wing FYP & Phase 1–3 Schema Additions
+
+### provinces (`37_fyp_dual_wing_hierarchy.sql`)
+| Column | Type | Why |
+|---|---|---|
+| province_id | INT IDENTITY(1,1) PK | Surrogate key (Province 1 = Punjab) |
+| province_name | VARCHAR(100) NOT NULL UNIQUE | Province name |
+| capital_city | VARCHAR(100) NULL | Capital city (Lahore) |
+| cpo_address | VARCHAR(255) NULL | Central Police Office (CPO Punjab) address |
+| igp_officer_id | INT NULL, FK officers | Provincial Police Officer / IGP Punjab |
+
+### police_divisions (`37_fyp_dual_wing_hierarchy.sql`)
+| Column | Type | Why |
+|---|---|---|
+| division_id | INT IDENTITY(1,1) PK | Surrogate key (6 Lahore Divisions: Cantt, Model Town, City, Iqbal Town, Civil Lines, Saddar) |
+| district_id | INT NOT NULL, FK districts | Parent district (Lahore) |
+| division_name | VARCHAR(100) NOT NULL UNIQUE | Division name |
+| area_sq_km | DECIMAL(8,2) NULL | Geographic area in square kilometers |
+| population_est | INT NULL | Estimated population |
+| division_hq_address | VARCHAR(255) NULL | Division SP HQ address |
+| sp_ops_officer_id | INT NULL, FK officers | SP Operations commanding the division |
+| sp_inv_officer_id | INT NULL, FK officers | SP Investigation commanding the division |
+
+### cases (Phase 3 column addition — `42_phase3_schema.sql`)
+| Column | Type | Why |
+|---|---|---|
+| challan_due_at | DATETIME2(0) NULL | Statutory Challan deadline (`FIR registered_at + challan_days`), automatically populated by `trg_firs_set_challan_due` / `trg_case_incidents_set_challan_due` and backfilled for all existing FIR cases (`23_seed_phase3_settings_backfill.sql`) |
+
+### system_settings (`42_phase3_schema.sql`)
+| Column | Type | Why |
+|---|---|---|
+| setting_key | VARCHAR(50) PK | Configuration key (e.g., `challan_days`), CHECK non-blank |
+| setting_value | VARCHAR(200) NOT NULL | String value parsed by `dbo.fn_get_setting_int` (`challan_days` seeded as `'14'`) |
+| description | VARCHAR(300) NULL | Human-readable purpose |
+| updated_at | DATETIME2(0) NOT NULL DEFAULT SYSDATETIME() | Last update timestamp |
+
+### complaint_etags (`38_citizen_etags.sql`, extended in `41_phase2_security.sql`)
+| Column | Type | Why |
+|---|---|---|
+| etag_id | INT IDENTITY(1,1) PK | Surrogate key; append-only (`trg_complaint_etags_no_delete`, error `50409`) |
+| incident_id | INT NOT NULL UNIQUE, FK incidents | One unique E-Tag per complaint |
+| etag_code | VARCHAR(30) NOT NULL UNIQUE | Printable Lahore E-Tag (`LHR-<STN>-<YYYY>-<6-DIGIT-ID>`) |
+| pin_hash | VARCHAR(255) NOT NULL | One-way salted hash `SHA2_256(etag_code + pin)`; legacy unsalted hashes upgrade lazily on valid PIN lookup (`sp_track_citizen_etag`). Table is `DENY SELECT` on `r_app` |
+| issued_at | DATETIME2(0) NOT NULL DEFAULT SYSDATETIME() | Issuance timestamp |
+| issued_by | INT NOT NULL, FK officers | Intake officer who issued the receipt |
+| failed_attempts | TINYINT NOT NULL DEFAULT 0 | Consecutive failed PIN lookups (`41_phase2_security.sql`); resets to `0` on success |
+| locked_until | DATETIME2(0) NULL | Set to `SYSDATETIME() + 15 minutes` after 5 consecutive failed attempts (`41_phase2_security.sql`); returns identical 0-row generic error while locked |
+
+### investigation_transfers (`39_investigation_transfers.sql`)
+| Column | Type | Why |
+|---|---|---|
+| transfer_id | INT IDENTITY(1,1) PK | Surrogate key; append-only (`trg_investigation_transfers_no_delete`, `50419`) |
+| case_id | INT NOT NULL, FK cases | Case subject to Police Order 2002 Article 18-A transfer |
+| transfer_number | TINYINT NOT NULL, CHECK (1..3) | Sequential transfer count (max 3 transfers per case) |
+| board_level | VARCHAR(40) NOT NULL | Standing Board tier (`SP Investigation`, `DIG Investigation`, `IGP`) |
+| requested_by_party | VARCHAR(20) NOT NULL | Requesting party (`Complainant`, `Accused`, `Police`) |
+| reason | VARCHAR(500) NOT NULL | Justification for change of investigation |
+| from_officer_id, to_officer_id | INT NULL, FK officers | Outgoing and incoming Primary IO |
+| status | VARCHAR(20) NOT NULL DEFAULT 'Pending' | `Pending`, `Approved`, or `Rejected` (immutable once decided) |
+| requested_by, requested_at | INT / DATETIME2(0) | Requesting officer & timestamp |
+| decided_by, decided_at, decision_note | INT / DATETIME2(0) / VARCHAR(500) | Standing Board decision officer, timestamp, and order note |
+
+### legal_section_keywords (`40_ai_section_keywords.sql`)
+| Column | Type | Why |
+|---|---|---|
+| keyword_id | INT IDENTITY(1,1) PK | Surrogate key |
+| section_id | INT NOT NULL, FK legal_sections | Applicable PPC / CrPC legal section |
+| keyword_term | VARCHAR(80) NOT NULL | English or Roman-Urdu offence indicator keyword |
+| language_tag | VARCHAR(20) NOT NULL | `English` or `Roman-Urdu` |
+| weight | DECIMAL(4,2) NOT NULL | Deterministic scoring weight for offline advisory recommender |
+
+---
+
+## Key Security & Reporting Views
+
+| View | File | Purpose & Access Notes |
+|---|---|---|
+| `dbo.v_case_summary` | `views_phase1_permissions.sql` | Summary-only case projection (`case_id`, station/circle/district, `status_id`/`status_name`, `category_id`/`category_name`, `opened_at`) with **no names, statements, evidence, or diary text**. Used exclusively by Operations command (`SDPO`, `SP_OPS`, `DIG_OPS`) via `GET /api/cases/:id/summary` and `GET /api/cases/:id`. |
+| `dbo.v_incident_etags` | `views_phase2_security.sql` | Exposes only `(etag_id, incident_id, etag_code, issued_at, issued_by)` while hiding `pin_hash`, `failed_attempts`, and `locked_until`, allowing `r_app` to `DENY SELECT` on `dbo.complaint_etags`. |
+| `dbo.v_citizen_case_tracker` | `views_fyp_b.sql` | 9 privacy-safe public fields (`etag_code`, `station_name`, `filing_date`, `incident_status`, `fir_no`, `case_status`, `assigned_io_name`, `assigned_io_rank`, `next_court_hearing_date`) read via `sp_track_citizen_etag`. |
+| `dbo.v_investigation_transfers` | `views_fyp_b.sql` | Enriched Article 18-A transfer history and pending Standing Board queue with station/circle/district scope columns. |
+| `dbo.v_challan_sla_scorecard` | `views_fyp_b.sql` | CrPC s.173(1) 14-day Challan SLA compliance bands per case, station, division, and IO. |
+| `dbo.v_statements_s161` | `views_pakistan_b.sql` | Case statements including `section_ref` (`CrPC s.161`/`s.164`), `statement_type`, `court_id`, `court_name`, and `magistrate_name`. |
+| `dbo.v_system_flags` | `views_pakistan_b.sql` | Advisory flags across `LATE_FIR`, `CUSTODY_OVER_24H`, `REMAND_OVER_15D`, `OVERDUE_SUMMONS`, `IO_OVERLOADED`, and `OVERDUE_CHALLAN` (`action_designation = 'In-charge Investigation'`). |
+

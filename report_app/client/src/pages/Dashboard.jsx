@@ -597,6 +597,17 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Station Flags</small><b>{k.active_flags}</b></div>
         </div>
         <ChallanSlaWidget />
+        {isICInv && (
+          <Card title={`Overdue Challan Deadlines (OVERDUE_CHALLAN — ${(d.overdueChallanFlags || []).length})`} action={<a className="link small" href="#/flags">All flags</a>}>
+            <Table rows={d.overdueChallanFlags || []} empty="No open cases past the Challan submission deadline." cols={[
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+              { h: 'Station', k: 'station_name' },
+              { h: 'Due Date', f: r => <Pill kind="red">{fmtDate(r.flagged_at)}</Pill> },
+              { h: 'Action Role', f: r => <Pill kind="amber">{r.action_designation}</Pill> },
+              { h: 'Advisory', k: 'message', cls: 'small' }
+            ]} />
+          </Card>
+        )}
         <div className="grid g2">
           <Card title="Complaints Waiting for SHO Review (Oldest & Urgent First)" action={<a className="link small" href="#/incidents">Open all</a>}>
             <Table rows={pendingRev.slice(0, 8)} empty="All complaints reviewed." cols={[
@@ -765,6 +776,17 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           />
         )}
         <ChallanSlaWidget />
+        {code === 'DSP_INV' && (
+          <Card title={`Circle Overdue Challan Deadlines (OVERDUE_CHALLAN — ${(d.overdueChallanFlags || []).length})`} action={<a className="link small" href="#/flags">All flags</a>}>
+            <Table rows={d.overdueChallanFlags || []} empty="No open circle cases past the Challan submission deadline." cols={[
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+              { h: 'Station', k: 'station_name' },
+              { h: 'Due Date', f: r => <Pill kind="red">{fmtDate(r.flagged_at)}</Pill> },
+              { h: 'Action Role', f: r => <Pill kind="amber">{r.action_designation}</Pill> },
+              { h: 'Advisory', k: 'message', cls: 'small' }
+            ]} />
+          </Card>
+        )}
         {!isOpsCmd && canActFR && (
           <Card title={isInvSP ? 'Final Reports Awaiting SP / DIG Investigation Approval or DSP Investigation Review' : 'Final Reports Waiting for DSP Investigation Review'}>
             <Table rows={isInvSP ? [...awaitingSP, ...awaitingDSP] : awaitingDSP} empty="No final reports pending action." cols={[

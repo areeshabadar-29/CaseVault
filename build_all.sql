@@ -42,6 +42,12 @@
 :r sql/01_schema/36_media_attachments.sql
 :r sql/01_schema/37_fyp_dual_wing_divisions.sql
 :r sql/01_schema/99_audit_logs.sql
+-- Member B FYP Schema
+:r sql/01_schema/38_citizen_etags.sql
+:r sql/01_schema/39_investigation_transfers.sql
+:r sql/01_schema/40_ai_section_keywords.sql
+:r sql/01_schema/41_phase2_security.sql
+:r sql/01_schema/42_phase3_schema.sql
 
 :r sql/02_seed/00_seed_ranks.sql
 :r sql/02_seed/01_seed_reference.sql
@@ -64,6 +70,10 @@
 :r sql/02_seed/18_seed_lahore_incidents.sql
 :r sql/02_seed/19_seed_roles_permissions.sql
 :r sql/02_seed/20_seed_fyp_dual_wing_lahore.sql
+-- Member B FYP Seed
+:r sql/02_seed/21_seed_fyp_b.sql
+:r sql/02_seed/22_seed_phase1_wing_officers.sql
+:r sql/02_seed/23_seed_phase3_settings_backfill.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -105,9 +115,18 @@
 :r sql/03_logic/procedures_app_b.sql
 :r sql/03_logic/views_analytics_a.sql
 :r sql/03_logic/triggers_a_after_merge.sql
+-- Member B FYP Logic
+:r sql/03_logic/views_fyp_b.sql
+:r sql/03_logic/views_phase1_permissions.sql
+:r sql/03_logic/views_phase2_security.sql
+:r sql/03_logic/procedures_fyp_b.sql
+:r sql/03_logic/triggers_fyp_b.sql
+:r sql/03_logic/triggers_phase1_permissions.sql
+:r sql/03_logic/triggers_phase3_schema.sql
 
 :r sql/04_queries/indexes_a.sql
 :r sql/04_queries/indexes_c.sql
 
 :r sql/05_security/users_a.sql
 :r sql/05_security/grants_app_b.sql
+:r sql/05_security/grants_cv_app.sql

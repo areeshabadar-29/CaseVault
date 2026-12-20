@@ -1,7 +1,7 @@
--- procedures_final_reports_b.sql  (Phase 6 & Phase 10)
+-- procedures_final_reports_b.sql  (Phase 6, Phase 10 & Phase 1 Permissions)
 -- sp_prepare_final_report: the Investigation Officer writes the s.173 conclusion of the case.
--- sp_forward_final_report (in procedures_pakistan_b.sql): SHO forwards it to SDPO.
--- sp_check_final_report: SDPO (DSP or above, a different officer) reviews it.
+-- sp_forward_final_report (in procedures_pakistan_b.sql): In-Charge Investigation forwards it to DSP Investigation.
+-- sp_check_final_report: DSP Investigation / SP Investigation (a different officer) reviews it.
 -- sp_record_magistrate_decision: records what the Magistrate decided (system never decides).
 CREATE OR ALTER PROCEDURE dbo.sp_prepare_final_report
   @case_id     INT,
@@ -44,7 +44,7 @@ BEGIN
     SET @report_id = SCOPE_IDENTITY();
 
     INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-    VALUES (@case_id, @prepared_by, NULL, NULL, CONCAT('Final report (', @report_type, ') prepared by IO for SHO forwarding and SDPO review.'));
+    VALUES (@case_id, @prepared_by, NULL, NULL, CONCAT('Final report (', @report_type, ') prepared by IO for In-Charge Investigation forwarding and DSP Investigation review.'));
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @prepared_by);
     EXEC dbo.sp_write_audit @user_id, 'PREPARE_FINAL_REPORT', 'final_reports', @report_id;
@@ -57,7 +57,7 @@ BEGIN
 END;
 GO
 
--- sp_check_final_report: an Active SDPO (rank DSP or above, a different officer) reviews the final report.
+-- sp_check_final_report: an Active DSP Investigation / SP Investigation (or DIG Investigation, a different officer) reviews the final report.
 CREATE OR ALTER PROCEDURE dbo.sp_check_final_report
   @report_id  INT,
   @checked_by INT
@@ -77,11 +77,11 @@ BEGIN
     IF @checked_by = @prep_by
       THROW 50313, 'The report must be reviewed by a different officer than the one who prepared it.', 1;
     IF @fwd_by IS NOT NULL AND @checked_by = @fwd_by
-      THROW 50359, 'The SDPO reviewing a final report must be a different officer than the SHO who forwarded it.', 1;
+      THROW 50359, 'The DSP Investigation / SP Investigation reviewing a final report must be a different officer than the In-Charge Investigation who forwarded it.', 1;
     IF dbo.fn_officer_can(@checked_by, 'finalreport.review') = 0
-      THROW 50312, 'A final report must be reviewed by an Active SDPO (rank DSP or above) or SP with finalreport.review permission.', 1;
+      THROW 50312, 'A final report must be reviewed by an Active DSP Investigation / SP Investigation (or DIG Investigation) with finalreport.review permission.', 1;
     IF dbo.fn_officer_can_in_station(@checked_by, 'finalreport.review', dbo.fn_case_station_id(@case_id)) = 0
-      THROW 50361, 'Scope denied: SDPO can only review final reports for stations in their own sub-division.', 1;
+      THROW 50361, 'Scope denied: DSP Investigation / SP Investigation can only review final reports within their own jurisdiction.', 1;
 
     DECLARE @now DATETIME2(0) = SYSDATETIME();
     UPDATE final_reports
@@ -90,7 +90,7 @@ BEGIN
     WHERE report_id = @report_id;
 
     INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-    VALUES (@case_id, @checked_by, NULL, NULL, 'Final report reviewed by SDPO (DSP or above).');
+    VALUES (@case_id, @checked_by, NULL, NULL, 'Final report reviewed by DSP Investigation / SP Investigation.');
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @checked_by);
     EXEC dbo.sp_write_audit @user_id, 'CHECK_FINAL_REPORT', 'final_reports', @report_id;
@@ -123,7 +123,7 @@ BEGIN
     IF dbo.fn_officer_can(@recorded_by, 'finalreport.forward') = 0
        AND dbo.fn_officer_can(@recorded_by, 'finalreport.review') = 0
        AND dbo.fn_officer_can(@recorded_by, 'finalreport.approve') = 0
-      THROW 50317, 'Only an Active SHO, SDPO, or SP can record the Magistrate''s decision.', 1;
+      THROW 50317, 'Only an Active In-Charge Investigation, DSP Investigation, SP Investigation, or DIG Investigation can record the Magistrate''s decision.', 1;
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
 
     BEGIN TRANSACTION;

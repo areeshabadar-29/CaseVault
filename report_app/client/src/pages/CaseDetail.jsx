@@ -2,16 +2,63 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
 import { MediaAttachModal, AttachmentViewer } from '../MediaTools';
+<<<<<<< HEAD
 import PfsaPanel from './PfsaPanel';
+=======
+import PrintDocuments from '../PrintDocuments';
+import CaseLinkGraph from '../CaseLinkGraph';
+>>>>>>> origin/main
 
 const opts = (list, v, l) => list.map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
-export default function CaseDetail({ id, user, perms }) {
-  const s = useData('/cases/' + id);
-  const lk = useData('/lookups');
+export default function CaseDetail({ id, user, perms, activeCode }) {
+  const isOpsCmd = ['SDPO', 'SP_OPS', 'DIG_OPS'].includes(activeCode);
+  const s = useData(isOpsCmd ? ('/cases/' + id + '/summary') : ('/cases/' + id));
+  const xfer = useData(isOpsCmd ? null : ('/cases/' + id + '/transfers'));
+  const lk = useData(isOpsCmd ? null : '/lookups');
   const [tab, setTab] = useState('Overview');
   const [modal, setModal] = useState(null);
+  const [printDoc, setPrintDoc] = useState(null);
   const [msg, setMsg] = useState('');
+
+  if (isOpsCmd || s.data?.summary_only) {
+    if (!s.data) return <Loading state={s} />;
+    const c = s.data.case;
+    return (
+      <Card
+        title={`Case ${c.case_id} — Summary View`}
+        action={<a className="btn sm ghost" href="#/cases">Back to Case Summaries</a>}
+      >
+        <p className="note" style={{ marginTop: 0 }}>
+          Operations Command ({user?.designation_name || activeCode}) has read-only summary visibility under Police Order 2002 dual-wing separation. Investigation diaries, s.161 statements, participant names, evidence, and final reports are restricted to the Investigation Wing.
+        </p>
+        <div className="grid g3" style={{ marginTop: 12 }}>
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="muted small">Case ID</div>
+            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>Case {c.case_id}</div>
+          </div>
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="muted small">Station</div>
+            <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>{c.station_name}</div>
+            {c.sub_division_name && <div className="muted small">{c.sub_division_name}</div>}
+          </div>
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="muted small">Status</div>
+            <div style={{ marginTop: 6 }}><Pill>{c.status_name}</Pill></div>
+          </div>
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="muted small">Offence / Category</div>
+            <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>{c.category_name}</div>
+          </div>
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="muted small">Opened Date</div>
+            <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4 }}>{fmtDT(c.opened_at)}</div>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
   if (!s.data || !lk.data) return <Loading state={s.error ? s : lk} />;
 
   const d = s.data, c = d.case, L = lk.data;
@@ -42,11 +89,18 @@ export default function CaseDetail({ id, user, perms }) {
   const canCollect   = has('evidence.collect');
   const canEvidAct   = hasAny('evidence.custody', 'evidence.collect');
   const canEvidXfer  = hasAny('evidence.custody', 'evidence.collect', 'case.assign');
+  const canReqXfer   = hasAny('case.assign', 'case.reassign', 'case.status', 'case.update_diary', 'finalreport.forward', 'finalreport.review', 'finalreport.approve');
+  const canPrintFir  = hasAny('fir.view', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read');
+  const canPrintSmn  = hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read');
+  const canPrintChl  = hasAny('case.update_diary', 'finalreport.prepare', 'finalreport.forward', 'finalreport.review', 'finalreport.approve', 'station.read', 'subdivision.read', 'district.read');
+  const canPrintCus  = hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read');
 
   const post = (path, body) => api(path, { method: 'POST', body });
   const open = m => setModal(m);
-  const close = ok => { setModal(null); if (ok) { setMsg('Saved.'); s.reload(); } };
+  const close = ok => { setModal(null); if (ok) { setMsg('Saved.'); s.reload(); xfer.reload(); } };
   const caseId = c.case_id;
+  const xferData = xfer.data || { transfers: [], approved_count: 0, has_pending: false, next_transfer_number: 1, next_board_level: 'SP Investigation' };
+  const xferList = xferData.transfers || [];
   const suspects = d.participants.filter(p => p.role_in_case === 'Suspect');
   const inCustody = d.custody.some(x => x.status === 'In Custody');
   const shosAndAbove = L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 4);
@@ -103,9 +157,18 @@ export default function CaseDetail({ id, user, perms }) {
       ]}
       onSubmit={v => post('/summons/' + m.summons_id + '/outcome', v)} />,
 
-    statement: <FormModal title="Record Statement (CrPC s.161)" sub="Assigned IO only. Statements are immutable once recorded; corrections are added as new rows." submit="Save statement" onClose={close}
+    statement: <FormModal title="Record Statement (CrPC s.161 / s.164)" sub="Assigned IO only. Statements are immutable once recorded; Confession-164 requires naming a Magistrate or Court." submit="Save statement" onClose={close}
+      initial={{ statement_type: 'Witness-161' }}
       fields={[
         { name: 'participant_id', label: 'Participant', type: 'select', required: true, options: opts(d.participants, 'participant_id', p => p.full_name + ' (' + p.role_in_case + ')') },
+        { name: 'statement_type', label: 'Statement Type', type: 'select', required: true, options: [
+          { value: 'Witness-161', label: 'Witness-161 (CrPC s.161)' },
+          { value: 'Suspect-161', label: 'Suspect-161 (CrPC s.161)' },
+          { value: 'Complainant-161', label: 'Complainant-161 (CrPC s.161)' },
+          { value: 'Confession-164', label: 'Confession-164 (CrPC s.164 — Magistrate/Court required)' }
+        ] },
+        { name: 'court_id', label: 'Court (required for Confession-164 unless Magistrate named)', type: 'select', options: opts(L.courts, 'court_id', x => `${x.court_name} (${x.court_type})`) },
+        { name: 'magistrate_name', label: 'Magistrate Name (required for Confession-164 unless Court selected)', placeholder: 'e.g. Judicial Magistrate Section 30, Lahore' },
         { name: 'statement_text', label: 'Statement text / summary', type: 'textarea', required: true }
       ]}
       onSubmit={v => post('/cases/' + caseId + '/statements', v)} />,
@@ -159,7 +222,7 @@ export default function CaseDetail({ id, user, perms }) {
       ]}
       initial={{ decided_on: today() }} onSubmit={v => post('/bail/' + m.bail_id + '/decision', v)} />,
 
-    report: <FormModal title="Prepare Final Report (CrPC s.173)" sub="Assigned IO prepares the report; SHO forwards it; SDPO (DSP) reviews it; SP approves; Magistrate decides." submit="Prepare report" onClose={close}
+    report: <FormModal title="Prepare Final Report (CrPC s.173)" sub="Assigned IO prepares the report; In-Charge Investigation forwards it; DSP Investigation reviews it; SP / DIG Investigation approves; Magistrate decides." submit="Prepare report" onClose={close}
       fields={[
         { name: 'report_type', label: 'Outcome Type', type: 'select', required: true,
           options: ['Challan', 'Untraced', 'Cancellation Recommended', 'Insufficient Evidence Against a Suspect'].map(x => ({ value: x, label: x })) },
@@ -167,9 +230,9 @@ export default function CaseDetail({ id, user, perms }) {
       ]}
       onSubmit={v => post('/cases/' + caseId + '/final-reports', v)} />,
 
-    forward: m => <Confirm title="Forward Final Report to SDPO" text={`Confirm SHO forwarding of ${m.report_type} report #${m.report_id} to the circle SDPO for review.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/forward', {})} />,
-    check:   m => <Confirm title="SDPO Review of Final Report" text={`Confirm SDPO (DSP) second-level review of ${m.report_type} report #${m.report_id}.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/check', {})} />,
-    approve: m => <Confirm title="SP Final Approval" text={`Confirm SP district approval of SDPO-reviewed ${m.report_type} report #${m.report_id}.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/approve', {})} />,
+    forward: m => <Confirm title="Forward Final Report to DSP Investigation" text={`Confirm In-Charge Investigation forwarding of ${m.report_type} report #${m.report_id} to DSP Investigation for review.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/forward', {})} />,
+    check:   m => <Confirm title="DSP Investigation Review of Final Report" text={`Confirm DSP Investigation / SP Investigation review of ${m.report_type} report #${m.report_id}.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/check', {})} />,
+    approve: m => <Confirm title="SP / DIG Investigation Final Approval" text={`Confirm SP Investigation / DIG Investigation district approval of reviewed ${m.report_type} report #${m.report_id}.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/approve', {})} />,
 
     decision: m => <FormModal title="Record Magistrate Decision" sub={m.report_type + ' report #' + m.report_id} submit="Save court decision" onClose={close}
       fields={[
@@ -241,7 +304,36 @@ export default function CaseDetail({ id, user, perms }) {
       targetLabel={`Evidence #${m.evidence_id}: ${m.description}`} defaultMode="upload" onClose={close} />,
 
     attachStmt: m => <MediaAttachModal caseId={caseId} targetKind="statement" targetId={m.statement_id}
-      targetLabel={`s.161 Statement #${m.statement_id} (${m.participant_name})`} defaultMode="record" onClose={close} />
+      targetLabel={`s.161 Statement #${m.statement_id} (${m.participant_name})`} defaultMode="record" onClose={close} />,
+
+    requestTransfer: <FormModal
+      title="Request Change of Investigation (Art. 18-A)"
+      sub={`Case ${caseId} · Transfer #${xferData.next_transfer_number || '-'} will be routed to ${xferData.next_board_level || 'Board'} Standing Board (max 3 transfers under Police Order 2002 Art. 18-A).`}
+      submit="Submit Art. 18-A Request"
+      onClose={close}
+      fields={[
+        { name: 'requested_by_party', label: 'Requested By Party', type: 'select', required: true,
+          options: ['Complainant', 'Accused', 'Officer'].map(x => ({ value: x, label: x })) },
+        { name: 'to_officer_id', label: 'Proposed Incoming Primary IO (optional; Board may choose)', type: 'select',
+          options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== c.primary_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
+        { name: 'reason', label: 'Grounds / Reason for Transfer Request', type: 'textarea', required: true, placeholder: 'State specific grounds alleging bias, delay, or need for impartial investigation...' }
+      ]}
+      onSubmit={v => post('/cases/' + caseId + '/transfers', v)} />,
+
+    decideTransfer: m => <FormModal
+      title={`Art. 18-A Standing Board Decision — Transfer #${m.transfer_number}`}
+      sub={`Board: ${m.board_level} · Case ${caseId} · Requested by ${m.requested_by_party} (${m.requested_by_name}). Self-approval is prohibited.`}
+      submit="Record Board Order"
+      onClose={close}
+      initial={{ decision: 'Approved', to_officer_id: m.to_officer_id || '' }}
+      fields={[
+        { name: 'decision', label: 'Board Order', type: 'select', required: true,
+          options: [{ value: 'Approved', label: 'Approved — Atomically Transfer Primary IO' }, { value: 'Rejected', label: 'Rejected — Retain Current IO' }] },
+        { name: 'to_officer_id', label: 'Incoming Primary IO (required if Approved; ASI+ / SI+ serious / Insp+ Murder)', type: 'select',
+          options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== m.from_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
+        { name: 'decision_note', label: 'Standing Board Order / Reason', type: 'textarea', required: true, placeholder: 'Enter official Standing Board order remarks...' }
+      ]}
+      onSubmit={v => post('/transfers/' + m.transfer_id + '/decide', v)} />
   };
 
   const form = modal && (typeof forms[modal.k] === 'function' ? forms[modal.k](modal.row) : forms[modal.k]);
@@ -260,7 +352,7 @@ export default function CaseDetail({ id, user, perms }) {
 
   const stages = [
     { idx: 0, title: 'FIR Registered',   sub: c.fir_label ? `FIR ${c.fir_label} (s.154)` : 'CrPC s.154',     target: 'FIR',              done: hasFir,     tabs: ['FIR'] },
-    { idx: 1, title: 'Investigation',    sub: c.primary_officer ? `IO: ${c.primary_officer}` : 'Unassigned', target: 'Statements (s.161)', done: hasInvWork && activeStage > 1, tabs: ['Overview', 'Participants & Summons', 'Statements (s.161)', 'Evidence', 'Related Cases', 'JIT / Team', 'Updates'] },
+    { idx: 1, title: 'Investigation',    sub: c.primary_officer ? `IO: ${c.primary_officer}` : 'Unassigned', target: 'Statements (s.161)', done: hasInvWork && activeStage > 1, tabs: ['Overview', 'Participants & Summons', 'Statements (s.161)', 'Evidence', 'Related Cases', 'JIT / Team', 'Change of Investigation (Art. 18-A)', 'Updates'] },
     { idx: 2, title: 'Arrest & Custody', sub: inCustody ? 'In Custody (24h/15d)' : `${d.custody?.length || 0} custody · ${d.bail?.length || 0} bail`, target: 'Custody & Remand', done: hasCustody && !inCustody && activeStage > 2, tabs: ['Custody & Remand', 'Bail Records'] },
     { idx: 3, title: 'Challan / s.173',  sub: hasReport ? `${d.reports[0].report_type} (${d.reports[0].magistrate_decision})` : 'Awaiting s.173', target: 'Final Report', done: hasReport && activeStage > 3, tabs: ['Final Report'] },
     { idx: 4, title: 'Court & Closure',  sub: isClosed ? `Closed (${c.closure_outcome || 'Done'})` : `${d.hearings?.length || 0} hearings`, target: 'Court', done: isClosed, tabs: ['Court'] }
@@ -282,7 +374,8 @@ export default function CaseDetail({ id, user, perms }) {
         { id: 'Statements (s.161)',     label: 'Statements (s.161)',     cnt: d.statements?.length || 0 },
         { id: 'Evidence',               label: 'Evidence & Media',       cnt: d.evidence?.length || 0 },
         { id: 'Related Cases',          label: 'Related Cases',          cnt: d.links?.length || 0 },
-        { id: 'JIT / Team',             label: 'JIT / Team',             cnt: d.teams?.length || 0 }
+        { id: 'JIT / Team',             label: 'JIT / Team',             cnt: d.teams?.length || 0 },
+        { id: 'Change of Investigation (Art. 18-A)', label: 'Change of Inv. (Art. 18-A)', cnt: xferList.length, alert: xferData.has_pending }
       ]
     },
     {
@@ -364,7 +457,7 @@ export default function CaseDetail({ id, user, perms }) {
           <div className="cv-dossier-panel" key={tab}>
 
       {tab === 'Overview' && (<>
-        <Card title="Case details" action={<div className="row-actions">{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
+        <Card title="Case details" action={<div className="row-actions">{c.fir_label && canPrintFir && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'fir', id: caseId })}>Print FIR</button>}{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
           <div className="kv">
             <div><small>Status</small><Pill>{c.status_name}</Pill></div>
             <div><small>Priority</small><Pill kind={c.priority === 'Critical' ? 'red' : c.priority === 'High' ? 'amber' : 'green'}>{c.priority}</Pill></div>
@@ -387,7 +480,10 @@ export default function CaseDetail({ id, user, perms }) {
       </>)}
 
       {tab === 'FIR' && (
-        <Card title={c.fir_label ? 'First Information Report ' + c.fir_label + ' (CrPC s.154)' : 'First Information Report'}>
+        <Card
+          title={c.fir_label ? 'First Information Report ' + c.fir_label + ' (CrPC s.154)' : 'First Information Report'}
+          action={c.fir_label && canPrintFir && <button className="btn sm gold" onClick={() => setPrintDoc({ type: 'fir', id: caseId })}>Print FIR</button>}
+        >
           {c.fir_label ? (<>
             <p>{c.narrative}</p>
             <Table rows={d.sections} empty="No sections recorded." cols={[
@@ -412,16 +508,28 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'Issued', f: r => fmtDate(r.issued_on) }, { h: 'Appear by', f: r => fmtDate(r.appear_by) },
             { h: 'By', k: 'issued_by_name' }, { h: 'Reason', k: 'reason', cls: 'small' },
             { h: 'Result', f: r => <Pill>{r.status}</Pill> },
-            { h: '', f: r => r.status === 'Issued' ? btn(canSummons, 'Record result', 'outcome', r) : '' }
+            { h: '', f: r => (
+              <div className="row-actions">
+                {canPrintSmn && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'summons', id: r.summons_id })}>Print Summons</button>}
+                {r.status === 'Issued' ? btn(canSummons, 'Record result', 'outcome', r) : ''}
+              </div>
+            ) }
           ]} />
         </Card>
       </>)}
 
       {tab === 'Statements (s.161)' && (
-        <Card title="Witness & Accused Statements (CrPC s.161)" action={btn(canStmt, 'Record s.161 Statement', 'statement')}>
-          <p className="note" style={{ marginTop: 0 }}>s.161 text statements and attached voice audio recordings are immutable once saved and protected with a SHA-256 integrity hash.</p>
-          <Table rows={d.statements} empty="No s.161 statements recorded yet." cols={[
-            { h: '#', k: 'statement_id' }, { h: 'Section', k: 'section_ref' },
+        <Card title="Statements (CrPC s.161 & s.164)" action={btn(canStmt, 'Record Statement', 'statement')}>
+          <p className="note" style={{ marginTop: 0 }}>s.161 / s.164 text statements and attached voice audio recordings are immutable once saved and protected with a SHA-256 integrity hash. CrPC s.164 confessions require a named Magistrate or Court.</p>
+          <Table rows={d.statements} empty="No statements recorded yet." cols={[
+            { h: '#', k: 'statement_id' },
+            { h: 'Type & Section', f: r => (
+              <div>
+                <Pill kind={r.statement_type === 'Confession-164' ? 'red' : 'blue'}>{r.statement_type || 'Witness-161'}</Pill>
+                <div className="muted small">{r.section_ref}</div>
+                {(r.magistrate_name || r.court_name) && <div className="small"><b>Magistrate/Court:</b> {[r.magistrate_name, r.court_name].filter(Boolean).join(' · ')}</div>}
+              </div>
+            ) },
             { h: 'Person', f: r => <span><b>{r.participant_name}</b> <span className="muted small">({r.role_in_case})</span></span> },
             { h: 'Recorded By (IO)', f: r => <span>{r.recorded_by_name} <span className="muted small">({r.recorded_by_rank})</span></span> },
             { h: 'Date', f: r => fmtDT(r.recorded_at) },
@@ -447,7 +555,16 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'Produced', f: r => r.produced_before_magistrate_at ? <span>{fmtDT(r.produced_before_magistrate_at)}<div className="muted small">{r.production_court}</div></span> : 'Not yet' },
             { h: 'State', f: r => <Pill>{r.deadline_state}</Pill> },
             { h: 'Status', f: r => <Pill>{r.status}</Pill> },
-            { h: '', f: r => r.status === 'In Custody' ? <div className="row-actions">{btn(canProd, 'Production', 'production', r, 'btn sm gold')}{btn(canRemand, 'Remand', 'remand', r)}{btn(canEndCust, 'End', 'endCustody', r, 'btn sm ghost')}</div> : '' }
+            { h: '', f: r => (
+              <div className="row-actions">
+                {canPrintCus && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'custody', id: r.custody_id })}>Print Custody Sheet</button>}
+                {r.status === 'In Custody' && <>
+                  {btn(canProd, 'Production', 'production', r, 'btn sm gold')}
+                  {btn(canRemand, 'Remand', 'remand', r)}
+                  {btn(canEndCust, 'End', 'endCustody', r, 'btn sm ghost')}
+                </>}
+              </div>
+            ) }
           ]} />
         </Card>
         <Card title="Magistrate Remand Orders">
@@ -473,21 +590,22 @@ export default function CaseDetail({ id, user, perms }) {
       {tab === 'Final Report' && (
         <Card title="Final Reports (CrPC s.173)" action={btn(canPrepFR, 'Prepare Final Report', 'report')}>
           <p className="note" style={{ marginTop: 0 }}>
-            Workflow: Assigned IO prepares final report → SHO forwards → SDPO (DSP) reviews → SP approves → Magistrate decision is recorded.
+            Workflow: Assigned IO prepares final report → In-Charge Investigation forwards → DSP Investigation reviews → SP / DIG Investigation approves → Magistrate decision is recorded.
             An officer cannot review or approve their own report.{inCustody ? ' Closing is blocked while a suspect is in custody.' : ''}
           </p>
           <Table rows={d.reports} empty="No final report yet." cols={[
             { h: '#', k: 'report_id' }, { h: 'Type', k: 'report_type' },
             { h: 'Prepared (IO)', f: r => <span>{fmtDate(r.prepared_at)}<div className="muted small">{r.prepared_by_name}</div></span> },
-            { h: 'Forwarded (SHO)', f: r => r.forwarded_at ? <span>{fmtDate(r.forwarded_at)}<div className="muted small">{r.forwarded_by_name}</div></span> : <Pill kind="amber">Not forwarded</Pill> },
-            { h: 'Reviewed (SDPO)', f: r => r.checked_at ? <span>{fmtDate(r.checked_at)}<div className="muted small">{r.checked_by_name}</div></span> : <Pill kind="amber">Awaiting SDPO</Pill> },
-            { h: 'Approved (SP)', f: r => r.approved_at ? <span>{fmtDate(r.approved_at)}<div className="muted small">{r.approved_by_name}</div></span> : <Pill kind="grey">Pending SP</Pill> },
+            { h: 'Forwarded (IC Inv)', f: r => r.forwarded_at ? <span>{fmtDate(r.forwarded_at)}<div className="muted small">{r.forwarded_by_name}</div></span> : <Pill kind="amber">Not forwarded</Pill> },
+            { h: 'Reviewed (DSP Inv)', f: r => r.checked_at ? <span>{fmtDate(r.checked_at)}<div className="muted small">{r.checked_by_name}</div></span> : <Pill kind="amber">Awaiting DSP Inv</Pill> },
+            { h: 'Approved (SP/DIG Inv)', f: r => r.approved_at ? <span>{fmtDate(r.approved_at)}<div className="muted small">{r.approved_by_name}</div></span> : <Pill kind="grey">Pending Approval</Pill> },
             { h: 'Magistrate', f: r => <span><Pill>{r.magistrate_decision}</Pill>{r.decided_on && <div className="muted small">{fmtDate(r.decided_on)}</div>}</span> },
             { h: '', f: r => (
               <div className="row-actions">
-                {!r.forwarded_at && !r.checked_at && btn(canFwdFR, 'Forward (SHO)', 'forward', r)}
-                {!r.checked_at && btn(canRevFR, 'Review (SDPO)', 'check', r)}
-                {r.checked_at && !r.approved_at && btn(canAppFR, 'Approve (SP)', 'approve', r, 'btn sm gold')}
+                {canPrintChl && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'challan', id: r.report_id })}>Print Challan</button>}
+                {!r.forwarded_at && !r.checked_at && btn(canFwdFR, 'Forward (IC Inv)', 'forward', r)}
+                {!r.checked_at && btn(canRevFR, 'Review (DSP Inv)', 'check', r)}
+                {r.checked_at && !r.approved_at && btn(canAppFR, 'Approve (SP/DIG Inv)', 'approve', r, 'btn sm gold')}
                 {r.checked_at && r.magistrate_decision === 'Pending' && btn(canMagDec, 'Magistrate Order', 'decision', r, 'btn sm ghost')}
               </div>
             ) }
@@ -503,7 +621,8 @@ export default function CaseDetail({ id, user, perms }) {
           ]} />
         </Card>)}
 
-      {tab === 'Related Cases' && (
+      {tab === 'Related Cases' && (<>
+        <CaseLinkGraph caseId={caseId} />
         <Card title="Linked Cases & IO Coordination (FIRs Never Merged)" action={btn(canLink, 'Link Related Case', 'link')}>
           <Table rows={d.links} empty="No linked cases." cols={[
             { h: 'Related Case', f: r => <a className="link" href={'#/case/' + r.related_case_id}><b>Case {r.related_case_id}</b></a> },
@@ -513,7 +632,8 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'Approved By', k: 'approved_by_name' },
             { h: 'Coordination Note', k: 'coordination_note', cls: 'small' }
           ]} />
-        </Card>)}
+        </Card>
+      </>)}
 
       {tab === 'JIT / Team' && (
         <Card title="Specialized Team / JIT (High & Critical Priority Only)" action={btn(canTeam && ['High', 'Critical'].includes(c.priority), 'Add JIT / Team Member', 'team')}>
@@ -555,7 +675,49 @@ export default function CaseDetail({ id, user, perms }) {
             ) }
           ]} />
         </Card>)}
+<<<<<<< HEAD
       {tab === 'Evidence' && <PfsaPanel caseId={caseId} evidence={d.evidence} perms={perms} />}
+=======
+
+      {tab === 'Change of Investigation (Art. 18-A)' && (
+        <Card
+          title="Change of Investigation Board (Police Order 2002, Article 18-A)"
+          action={
+            <div className="row-actions">
+              <Pill kind={xferData.approved_count >= 3 ? 'red' : 'blue'}>Approved Transfers: {xferData.approved_count} / 3</Pill>
+              {xferData.next_board_level && !xferData.has_pending && (
+                <Pill kind="amber">Next Board: {xferData.next_board_level}</Pill>
+              )}
+              {!isClosed && !xferData.has_pending && xferData.approved_count < 3 && btn(canReqXfer, '+ Request Change of Investigation', 'requestTransfer', null, 'btn sm gold')}
+            </div>
+          }
+        >
+          <p className="note" style={{ marginTop: 0 }}>
+            Under <b>Police Order 2002 Article 18-A</b>, investigation may be changed at most 3 times:
+            <b> 1st</b> by the District Standing Board (<b>SP Investigation</b>, rank ≥ 7),
+            <b> 2nd</b> by the Regional/Capital Board (<b>DIG Investigation</b>, rank ≥ 9), and
+            <b> 3rd</b> only by the Provincial Board (<b>IGP</b>, rank 11). Self-approval is blocked and serious-offence / Murder rank rules are enforced atomically.
+          </p>
+          <Table
+            rows={xferList}
+            empty="No Change of Investigation requests filed for this case."
+            cols={[
+              { h: 'Transfer #', f: r => <b>#{r.transfer_number}</b> },
+              { h: 'Standing Board', f: r => <Pill kind={r.transfer_number === 3 ? 'red' : r.transfer_number === 2 ? 'amber' : 'blue'}>{r.board_level}</Pill> },
+              { h: 'Requested By', f: r => <span><b>{r.requested_by_party}</b><div className="muted small">Logged by {r.requested_by_name} · {fmtDate(r.requested_at)}</div></span> },
+              { h: 'IO Change', f: r => <span>{r.from_officer_name || 'Unassigned'} → <b>{r.to_officer_name || 'Board to Assign'}</b></span> },
+              { h: 'Reason', k: 'reason', cls: 'small' },
+              { h: 'Status', f: r => <Pill kind={r.status === 'Approved' ? 'green' : r.status === 'Rejected' ? 'red' : 'amber'}>{r.status}</Pill> },
+              { h: 'Board Order', f: r => r.decided_by_name
+                ? <span><b>{r.decided_by_name}</b> ({r.decided_by_rank})<div className="muted small">{fmtDate(r.decided_at)}{r.decision_note ? ' · ' + r.decision_note : ''}</div></span>
+                : <span className="muted small">Awaiting {r.board_level}</span> },
+              { h: '', f: r => r.can_decide ? btn(true, 'Decide (Board)', 'decideTransfer', r, 'btn sm gold') : '' }
+            ]}
+          />
+        </Card>
+      )}
+
+>>>>>>> origin/main
       {tab === 'Updates' && (
         <Card title="Investigation Updates & Case Diary" action={btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}>
           <Table rows={d.updates} empty="No updates." cols={[
@@ -567,6 +729,7 @@ export default function CaseDetail({ id, user, perms }) {
       </div>
 
       {form}
+      {printDoc && <PrintDocuments docType={printDoc.type} docId={printDoc.id} query={printDoc.query || ''} onClose={() => setPrintDoc(null)} />}
     </>
   );
 }

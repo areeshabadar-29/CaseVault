@@ -317,6 +317,43 @@ INSERT @r VALUES (
   CONCAT('upd_err=', @e_upd, ', del_err=', @e_del)
 );
 
+-- ---------------------------------------------------------------------
+-- TASK B4: 14-Day Challan SLA Compliance Scorecard (CrPC s.173)
+-- ---------------------------------------------------------------------
+
+-- B4.1 v_challan_sla_scorecard covers FIR-linked cases across all 6 Lahore Divisions & 10 stations
+DECLARE @sla_total INT, @sla_divs INT, @sla_stns INT;
+SELECT @sla_total = COUNT(*), @sla_divs = COUNT(DISTINCT division_id), @sla_stns = COUNT(DISTINCT station_id)
+FROM dbo.v_challan_sla_scorecard;
+INSERT @r VALUES (
+  'B4.1 v_challan_sla_scorecard covers FIR cases across all 6 Lahore Divisions and 10 Police Stations',
+  CASE WHEN @sla_total >= 150 AND @sla_divs = 6 AND @sla_stns = 10 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('cases=', @sla_total, ', divs=', @sla_divs, ', stations=', @sla_stns)
+);
+
+-- B4.2 Every row has non-negative days_since_fir and exact CrPC s.173 SLA band classification (0 invalid rows)
+DECLARE @sla_bad INT;
+SELECT @sla_bad = COUNT(*)
+FROM dbo.v_challan_sla_scorecard
+WHERE days_since_fir < 0
+   OR sla_band NOT IN (
+     N'Submitted On Time (≤14d)',
+     N'Submitted Late (>14d)',
+     N'Open On Track (≤14d)',
+     N'Interim Window (15–17d)',
+     N'Overdue (>17d)'
+   )
+   OR (report_id IS NOT NULL AND days_since_fir <= 14 AND sla_code <> 'SUBMITTED_ON_TIME')
+   OR (report_id IS NOT NULL AND days_since_fir > 14  AND sla_code <> 'SUBMITTED_LATE')
+   OR (report_id IS NULL     AND days_since_fir <= 14 AND sla_code <> 'OPEN_ON_TRACK')
+   OR (report_id IS NULL     AND days_since_fir BETWEEN 15 AND 17 AND sla_code <> 'INTERIM_WINDOW')
+   OR (report_id IS NULL     AND days_since_fir > 17  AND sla_code <> 'OVERDUE');
+INSERT @r VALUES (
+  'B4.2 v_challan_sla_scorecard days_since_fir & 5 SLA bands match CrPC s.173 rules with 0 misclassifications',
+  CASE WHEN @sla_bad = 0 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('bad_rows=', @sla_bad)
+);
+
 SELECT * FROM @r ORDER BY n;
 
 IF EXISTS (SELECT 1 FROM @r WHERE result = 'FAIL')

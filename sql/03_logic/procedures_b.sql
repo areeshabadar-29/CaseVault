@@ -37,7 +37,7 @@ BEGIN
       THROW 50101, 'End date cannot be before the start date.', 1;
     IF dbo.fn_officer_can(@assigned_by, 'case.assign') = 0
        AND dbo.fn_officer_can(@assigned_by, 'case.reassign') = 0
-      THROW 50102, 'Only an Active SHO, SDPO, or SP with case.assign or case.reassign permission can assign officers to a case.', 1;
+      THROW 50102, 'Only an Active In-Charge Investigation, SHO, DSP Investigation, or SP Investigation with case.assign or case.reassign permission can assign officers to a case.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @officer_id)
       THROW 50103, 'Officer does not exist.', 1;
     IF NOT EXISTS (SELECT 1 FROM officers WHERE officer_id = @officer_id AND duty_status = 'Active')
@@ -145,7 +145,7 @@ BEGIN
       DECLARE @target_status INT = CASE WHEN @status_id = 1 THEN 2 ELSE 10 END;
       UPDATE cases SET status_id = @target_status WHERE case_id = @case_id;
       INSERT INTO investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-      VALUES (@case_id, @assigned_by, @status_id, @target_status, 'Primary Investigation Officer assigned by SHO.');
+      VALUES (@case_id, @assigned_by, @status_id, @target_status, 'Primary Investigation Officer assigned.');
     END
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @assigned_by);
@@ -511,11 +511,11 @@ BEGIN
     IF dbo.fn_officer_can(@identified_by, 'case.link') = 0
        AND dbo.fn_officer_can(@identified_by, 'case.status') = 0
        AND dbo.fn_officer_can(@identified_by, 'case.reassign') = 0
-      THROW 50164, 'Only an Active officer with case.link permission (IO, SHO, SDPO, or SP) can raise a relationship.', 1;
+      THROW 50164, 'Only an Active officer with case.link permission (IO, In-Charge Investigation, SHO, DSP Investigation, or SP Investigation) can raise a relationship.', 1;
     IF @relationship_status IN ('Confirmed', 'Disproved')
        AND (@approved_by IS NULL
             OR (dbo.fn_officer_can(@approved_by, 'case.status') = 0 AND dbo.fn_officer_can(@approved_by, 'case.reassign') = 0))
-      THROW 50165, 'Confirming or disproving a relationship needs an Active SHO, SDPO, or SP.', 1;
+      THROW 50165, 'Confirming or disproving a relationship needs an Active In-Charge Investigation, SHO, DSP Investigation, or SP Investigation.', 1;
 
     DECLARE @lo INT = (SELECT LEAST(@case_id_1, @case_id_2));
     DECLARE @hi INT = (SELECT GREATEST(@case_id_1, @case_id_2));
@@ -552,7 +552,7 @@ BEGIN
       IF @old_status = 'Disproved'
          AND dbo.fn_officer_can(ISNULL(@approved_by, -1), 'case.status') = 0
          AND dbo.fn_officer_can(ISNULL(@approved_by, -1), 'case.reassign') = 0
-        THROW 50169, 'Only an Active SHO, SDPO, or SP can revisit a disproved relationship.', 1;
+        THROW 50169, 'Only an Active In-Charge Investigation, SHO, DSP Investigation, or SP Investigation can revisit a disproved relationship.', 1;
 
       UPDATE case_relationships
       SET relationship_status = @relationship_status,
@@ -641,7 +641,7 @@ BEGIN
     IF @new_id IN (5, 6)
     BEGIN
       IF dbo.fn_officer_can(@changed_by, 'case.close') = 0
-        THROW 50186, 'Only an Active SHO, SDPO, or SP with case.close permission can close or reopen a case.', 1;
+        THROW 50186, 'Only an Active SHO, In-Charge Investigation, DSP Investigation, SP Investigation, or DIG Investigation with case.close permission can close or reopen a case.', 1;
       IF dbo.fn_officer_can_in_station(@changed_by, 'case.close', @chg_st) = 0
         THROW 50361, 'Scope denied: you cannot close or reopen a case outside your station or sub-division.', 1;
     END
@@ -670,7 +670,7 @@ BEGIN
       IF NOT EXISTS (SELECT 1 FROM final_reports
                      WHERE case_id = @case_id AND is_current = 1 AND checked_at IS NOT NULL
                        AND magistrate_decision <> 'Rejected')
-        THROW 50301, 'Case cannot be closed: it needs a final report reviewed by an SDPO (DSP or above).', 1;
+        THROW 50301, 'Case cannot be closed: it needs a final report reviewed by DSP Investigation / SP Investigation.', 1;
 
       -- Cancellation / Untraced recommendation does not close by itself: Magistrate decision must be Accepted
       IF (@old_id IN (18, 19)

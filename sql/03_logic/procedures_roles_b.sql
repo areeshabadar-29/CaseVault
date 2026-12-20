@@ -324,7 +324,7 @@ BEGIN
       SELECT TOP 1 od.area_id FROM dbo.officer_designations od
       JOIN dbo.designations d ON d.designation_id = od.designation_id
       WHERE od.officer_id = @officer_id AND od.is_current = 1 AND d.short_code = 'BEAT');
-    IF @assigned_area IS NOT NULL AND @assigned_area <> @area_id
+    IF @assigned_area IS NULL OR @assigned_area <> @area_id
       THROW 50361, 'Scope denied: Beat Officer can only submit field reports for their assigned beat area.', 1;
 
     IF @patrol_summary IS NULL OR LEN(LTRIM(RTRIM(@patrol_summary))) = 0
@@ -502,7 +502,7 @@ BEGIN
 END;
 GO
 
--- 11. sp_approve_final_report: SP-level final approval after SDPO review (cannot approve own or self-reviewed report)
+-- 11. sp_approve_final_report: SP Investigation / DIG Investigation final approval after DSP Investigation review
 CREATE OR ALTER PROCEDURE dbo.sp_approve_final_report
   @report_id   INT,
   @approved_by INT
@@ -512,7 +512,7 @@ BEGIN
   SET XACT_ABORT ON;
   BEGIN TRY
     IF dbo.fn_officer_can(@approved_by, 'finalreport.approve') = 0
-      THROW 50360, 'Permission denied: only an Active SP with finalreport.approve permission can give final district approval.', 1;
+      THROW 50360, 'Permission denied: only an Active SP Investigation / DIG Investigation with finalreport.approve permission can give final district approval.', 1;
 
     BEGIN TRANSACTION;
     DECLARE @case_id INT, @prep INT, @fwd INT, @chk INT, @chk_at DATETIME2(0), @app_at DATETIME2(0);
@@ -523,8 +523,8 @@ BEGIN
     IF @case_id IS NULL THROW 50310, 'The final report does not exist.', 1;
     IF dbo.fn_officer_can_in_station(@approved_by, 'finalreport.approve', dbo.fn_case_station_id(@case_id)) = 0
       THROW 50361, 'Scope denied: officer is outside this case''s district scope.', 1;
-    IF @chk_at IS NULL THROW 50369, 'The final report must be reviewed by the SDPO before SP approval.', 1;
-    IF @app_at IS NOT NULL THROW 50369, 'This final report has already been approved by the SP.', 1;
+    IF @chk_at IS NULL THROW 50369, 'The final report must be reviewed by DSP Investigation / SP Investigation before final approval.', 1;
+    IF @app_at IS NOT NULL THROW 50369, 'This final report has already been approved by SP Investigation / DIG Investigation.', 1;
     IF @approved_by IN (@prep, ISNULL(@fwd, -1), ISNULL(@chk, -1))
       THROW 50369, 'An officer cannot approve a final report they prepared, forwarded, or reviewed.', 1;
 
@@ -535,7 +535,7 @@ BEGIN
     WHERE report_id = @report_id;
 
     INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-    VALUES (@case_id, @approved_by, NULL, NULL, 'Final report approved at SP level.');
+    VALUES (@case_id, @approved_by, NULL, NULL, 'Final report approved by SP Investigation / DIG Investigation.');
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @approved_by);
     EXEC dbo.sp_write_audit @user_id, 'APPROVE_FINAL_REPORT', 'final_reports', @report_id;

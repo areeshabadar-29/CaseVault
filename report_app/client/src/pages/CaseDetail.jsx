@@ -428,6 +428,9 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
         </div>
       </Card>
       {msg && <div className="ok">{msg}</div>}
+
+      <div className="tabs">{TABS.map(t => <button key={t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => { setTab(t); setModal(null); }}>{t}</button>)}</div>
+
       <CasePoBanner caseId={caseId} />
 
       <div className="cv-dossier">

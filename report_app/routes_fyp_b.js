@@ -441,4 +441,137 @@ module.exports = function mountFypB(router, ctx) {
       res.json({ doc_type: 'custody', ...meta, custody: cust, remands });
     })
   );
+
+  // =====================================================================
+  // Task B4: 14-Day Challan SLA Compliance Scorecard (CrPC Section 173(1))
+  // Scoped by logged-in officer's Station / Sub-Division / District / Province.
+  // =====================================================================
+  router.get('/analytics/challan-sla', requireAuth,
+    canAny(
+      ['station.read', 'subdivision.read', 'district.read', 'analytics.station', 'analytics.subdivision', 'analytics.district'],
+      'Permission denied: 14-Day Challan SLA scorecard is restricted to station, circle, division, district, and provincial oversight designations.'
+    ),
+    hb(async (req, res) => {
+      const sc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
+      const all = await rows(`
+        SELECT case_id, fir_id, fir_label, fir_registered_at, case_status, priority, category_name,
+               station_id, station_name, sub_division_id, sub_division_name,
+               division_id, division_name, district_id,
+               primary_officer_id, primary_officer, primary_officer_rank,
+               report_id, report_type, challan_submitted_at, magistrate_decision,
+               days_since_fir, sla_band, sla_code
+        FROM v_challan_sla_scorecard
+        WHERE ${sc.sql}`, sc.params);
+
+      const initBucket = () => ({
+        total_cases: 0,
+        submitted_on_time: 0,
+        submitted_late: 0,
+        open_on_track: 0,
+        interim_window: 0,
+        overdue: 0
+      });
+
+      const addTo = (b, r) => {
+        b.total_cases += 1;
+        if (r.sla_code === 'SUBMITTED_ON_TIME') b.submitted_on_time += 1;
+        else if (r.sla_code === 'SUBMITTED_LATE') b.submitted_late += 1;
+        else if (r.sla_code === 'OPEN_ON_TRACK') b.open_on_track += 1;
+        else if (r.sla_code === 'INTERIM_WINDOW') b.interim_window += 1;
+        else b.overdue += 1;
+      };
+
+      const finishBucket = b => {
+        const submitted = b.submitted_on_time + b.submitted_late;
+        const compliant = b.submitted_on_time + b.open_on_track;
+        return {
+          ...b,
+          submitted_total: submitted,
+          submitted_on_time_pct: submitted > 0 ? Number(((100 * b.submitted_on_time) / submitted).toFixed(1)) : null,
+          compliance_pct: b.total_cases > 0 ? Number(((100 * compliant) / b.total_cases).toFixed(1)) : 0
+        };
+      };
+
+      const summaryRaw = initBucket();
+      const divMap = new Map();
+      const stnMap = new Map();
+      const ioMap = new Map();
+
+      for (const r of all) {
+        addTo(summaryRaw, r);
+
+        const dKey = r.division_id || 0;
+        if (!divMap.has(dKey)) {
+          divMap.set(dKey, { division_id: r.division_id, division_name: r.division_name || 'Lahore District', ...initBucket() });
+        }
+        addTo(divMap.get(dKey), r);
+
+        const sKey = r.station_id;
+        if (!stnMap.has(sKey)) {
+          stnMap.set(sKey, { station_id: r.station_id, station_name: r.station_name, division_name: r.division_name, ...initBucket() });
+        }
+        addTo(stnMap.get(sKey), r);
+
+        if (r.primary_officer_id) {
+          const oKey = r.primary_officer_id;
+          if (!ioMap.has(oKey)) {
+            ioMap.set(oKey, {
+              officer_id: r.primary_officer_id,
+              officer_name: r.primary_officer,
+              rank_code: r.primary_officer_rank,
+              station_name: r.station_name,
+              ...initBucket()
+            });
+          }
+          addTo(ioMap.get(oKey), r);
+        }
+      }
+
+      const by_division = [...divMap.values()]
+        .map(finishBucket)
+        .sort((a, b) => (b.overdue - a.overdue) || (a.compliance_pct - b.compliance_pct));
+
+      const by_station = [...stnMap.values()]
+        .map(finishBucket)
+        .sort((a, b) => (b.overdue - a.overdue) || (a.compliance_pct - b.compliance_pct));
+
+      const io_rates = [...ioMap.values()]
+        .map(b => {
+          const fin = finishBucket(b);
+          const onTimePct = fin.submitted_total > 0 ? fin.submitted_on_time_pct : fin.compliance_pct;
+          return { ...fin, on_time_rate_pct: onTimePct };
+        })
+        .sort((a, b) => (b.total_cases - a.total_cases) || (b.on_time_rate_pct - a.on_time_rate_pct))
+        .slice(0, 15);
+
+      const delayRank = code => (code === 'OVERDUE' ? 0 : code === 'INTERIM_WINDOW' ? 1 : code === 'SUBMITTED_LATE' ? 2 : 3);
+      const top_delayed_cases = all
+        .filter(r => r.sla_code === 'OVERDUE' || r.sla_code === 'INTERIM_WINDOW' || r.sla_code === 'SUBMITTED_LATE')
+        .sort((a, b) => (delayRank(a.sla_code) - delayRank(b.sla_code)) || (b.days_since_fir - a.days_since_fir))
+        .slice(0, 12)
+        .map(r => ({
+          case_id: r.case_id,
+          fir_label: r.fir_label,
+          fir_registered_at: r.fir_registered_at,
+          station_name: r.station_name,
+          division_name: r.division_name,
+          category_name: r.category_name,
+          priority: r.priority,
+          case_status: r.case_status,
+          primary_officer: r.primary_officer || 'Unassigned',
+          days_since_fir: r.days_since_fir,
+          sla_band: r.sla_band,
+          sla_code: r.sla_code
+        }));
+
+      res.json({
+        scope: req.user.visibility_scope || 'Station',
+        summary: finishBucket(summaryRaw),
+        by_division,
+        by_station,
+        top_delayed_cases,
+        io_rates
+      });
+    })
+  );
 };

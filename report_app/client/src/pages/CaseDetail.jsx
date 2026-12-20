@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
 import { MediaAttachModal, AttachmentViewer } from '../MediaTools';
+import PfsaPanel from './PfsaPanel';
 
 const opts = (list, v, l) => list.map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
@@ -554,7 +555,7 @@ export default function CaseDetail({ id, user, perms }) {
             ) }
           ]} />
         </Card>)}
-
+      {tab === 'Evidence' && <PfsaPanel caseId={caseId} evidence={d.evidence} perms={perms} />}
       {tab === 'Updates' && (
         <Card title="Investigation Updates & Case Diary" action={btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}>
           <Table rows={d.updates} empty="No updates." cols={[

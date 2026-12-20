@@ -1917,6 +1917,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     }
   });
 
+  require('./routes_fyp_c')(router, { rows, one, exec, canAny, h, me, num, scopeFilter, canReadMedia, INT, VC });
+
   app.use('/api', router);
   return { requireAuth, canReports, runScopedReport };
 };

@@ -23,3 +23,57 @@ BEGIN
   JOIN dbo.evidence e ON e.evidence_id = v.evidence_id;
 END;
 GO
+
+GO
+-- ===== C2: permissions =====
+INSERT INTO dbo.permissions (code, description)
+SELECT v.code, v.description
+FROM (VALUES
+  ('warrant.view',    'View arrest warrants and proclaimed offenders in my scope'),
+  ('warrant.record',  'Record arrest warrants issued by a court'),
+  ('po.record',       'Record proclaimed-offender declarations and status changes'),
+  ('watchlist.check', 'Check a CNIC against the active proclaimed-offender watch-list')
+) AS v(code, description)
+WHERE NOT EXISTS (SELECT 1 FROM dbo.permissions p WHERE p.code = v.code);
+GO
+WITH matrix(desig_code, perm_code) AS (
+  SELECT 'SHO','warrant.view' UNION ALL SELECT 'SHO','warrant.record' UNION ALL SELECT 'SHO','po.record' UNION ALL SELECT 'SHO','watchlist.check' UNION ALL
+  SELECT 'IC_INV','warrant.view' UNION ALL SELECT 'IC_INV','warrant.record' UNION ALL SELECT 'IC_INV','po.record' UNION ALL SELECT 'IC_INV','watchlist.check' UNION ALL
+  SELECT 'IO','warrant.view' UNION ALL SELECT 'IO','warrant.record' UNION ALL SELECT 'IO','po.record' UNION ALL SELECT 'IO','watchlist.check' UNION ALL
+  SELECT 'SDPO','warrant.view' UNION ALL SELECT 'SDPO','watchlist.check' UNION ALL
+  SELECT 'DSP_INV','warrant.view' UNION ALL SELECT 'DSP_INV','watchlist.check' UNION ALL
+  SELECT 'SP_INV','warrant.view' UNION ALL SELECT 'SP_INV','watchlist.check' UNION ALL
+  SELECT 'SP_OPS','warrant.view' UNION ALL SELECT 'SP_OPS','watchlist.check' UNION ALL
+  SELECT 'DIG_OPS','warrant.view' UNION ALL SELECT 'DIG_OPS','watchlist.check' UNION ALL
+  SELECT 'DIG_INV','warrant.view' UNION ALL SELECT 'DIG_INV','watchlist.check' UNION ALL
+  SELECT 'CPO','warrant.view' UNION ALL SELECT 'CPO','watchlist.check' UNION ALL
+  SELECT 'IGP','warrant.view' UNION ALL SELECT 'IGP','watchlist.check' UNION ALL
+  SELECT 'BEAT','watchlist.check'
+)
+INSERT INTO dbo.designation_permissions (designation_id, permission_id)
+SELECT d.designation_id, p.permission_id
+FROM matrix m
+JOIN dbo.designations d ON d.short_code = m.desig_code
+JOIN dbo.permissions  p ON p.code = m.perm_code
+WHERE NOT EXISTS (SELECT 1 FROM dbo.designation_permissions dp
+                  WHERE dp.designation_id = d.designation_id AND dp.permission_id = p.permission_id);
+GO
+-- ===== C2: 6 warrants + 4 Active POs =====
+IF NOT EXISTS (SELECT 1 FROM dbo.arrest_warrants)
+BEGIN
+  DECLARE @t DATE = CAST(SYSDATETIME() AS DATE);
+  INSERT INTO dbo.arrest_warrants (case_id, participant_id, court_id, warrant_type, issued_on, status, recorded_by, executed_by, executed_at, note) VALUES
+   (1,  3, 1, 'Non-Bailable', DATEADD(DAY, -40, @t), 'Active',   2, NULL, NULL, 'Suspect absconding after bail hearing notice'),
+   (4, 10, 2, 'Non-Bailable', DATEADD(DAY, -35, @t), 'Active',   2, NULL, NULL, 'Released earlier; failed to appear'),
+   (5, 12, 1, 'Non-Bailable', DATEADD(DAY, -30, @t), 'Active',   2, NULL, NULL, 'Charged suspect not traceable at known address'),
+   (7, 15, 2, 'Non-Bailable', DATEADD(DAY, -25, @t), 'Active',   2, NULL, NULL, 'Second case against same suspect'),
+   (2,  6, 1, 'Bailable',     DATEADD(DAY, -20, @t), 'Executed', 2, 2, DATEADD(DAY, -10, SYSDATETIME()), 'Arrested and bail bond furnished'),
+   (6, 14, 2, 'Non-Bailable', DATEADD(DAY, -15, @t), 'Recalled', 2, NULL, NULL, 'Court recalled warrant after suspect appeared');
+  INSERT INTO dbo.proclaimed_offenders (person_id, case_id, court_id, warrant_id, proclamation_date, section_88_note, recorded_by)
+  SELECT cp.person_id, w.case_id, w.court_id, w.warrant_id, DATEADD(DAY, 7, w.issued_on),
+         'Proclamation under CrPC s.87 published; attachment of property under s.88 pending.', 2
+  FROM dbo.arrest_warrants w
+  JOIN dbo.case_participants cp ON cp.participant_id = w.participant_id
+  WHERE w.warrant_type = 'Non-Bailable' AND w.status = 'Active';
+END;
+GO

@@ -33,44 +33,50 @@ INSERT @r VALUES (
   CONCAT('total_cols=', @n, ', forbidden_cols=', @n2)
 );
 
--- B1.3 sp_track_citizen_etag succeeds with E-Tag + CNIC last 4 digits (with or without dash)
+-- B1.3 Phase 2 security: CNIC last-4 path is REMOVED; only 6-digit receipt PIN is accepted
 DECLARE @track TABLE (
   etag_code VARCHAR(30), station_name VARCHAR(100), filing_date DATETIME2(0),
   incident_status VARCHAR(40), fir_no VARCHAR(30), case_status VARCHAR(40),
   assigned_io_name VARCHAR(100), assigned_io_rank VARCHAR(50), next_court_hearing_date DATE
 );
-INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '0011';
-SELECT @n = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001' AND fir_no = '1/2026' AND assigned_io_name IS NOT NULL AND next_court_hearing_date IS NOT NULL;
-DELETE FROM @track;
-INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'lhr-glb-2026-000001', '001-1';
-SELECT @n2 = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001';
+BEGIN TRANSACTION;
+  INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '0011';
+  SELECT @n = COUNT(*) FROM @track;
+  DELETE FROM @track;
+  INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'lhr-glb-2026-000001', '001-1';
+  SELECT @n2 = COUNT(*) FROM @track;
+ROLLBACK TRANSACTION;
 INSERT @r VALUES (
-  'B1.3 sp_track_citizen_etag matches valid E-Tag + complainant CNIC last 4 digits (plain & dashed)',
-  CASE WHEN @n = 1 AND @n2 = 1 THEN 'PASS' ELSE 'FAIL' END,
-  CONCAT('plain_match=', @n, ', dashed_match=', @n2)
+  'B1.3 sp_track_citizen_etag rejects CNIC last-4 path (PIN-only enforcement)',
+  CASE WHEN @n = 0 AND @n2 = 0 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('cnic4_rows=', @n, ', dashed_rows=', @n2)
 );
 
--- B1.4 sp_track_citizen_etag succeeds with 6-digit receipt PIN (including anonymous complaint #13)
-DELETE FROM @track;
-INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '100001';
-SELECT @n = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001';
-DELETE FROM @track;
-INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000013', '100013';
-SELECT @n2 = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000013' AND fir_no IS NULL;
+-- B1.4 sp_track_citizen_etag succeeds with 6-digit receipt PIN (including anonymous complaint #13) and lazily upgrades hash
+BEGIN TRANSACTION;
+  DELETE FROM @track;
+  INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '100001';
+  SELECT @n = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001' AND fir_no = '1/2026' AND assigned_io_name IS NOT NULL AND next_court_hearing_date IS NOT NULL;
+  DELETE FROM @track;
+  INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000013', '100013';
+  SELECT @n2 = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000013' AND fir_no IS NULL;
+ROLLBACK TRANSACTION;
 INSERT @r VALUES (
   'B1.4 sp_track_citizen_etag matches valid 6-digit PIN (named and anonymous complaints)',
   CASE WHEN @n = 1 AND @n2 = 1 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('named_pin=', @n, ', anon_pin=', @n2)
 );
 
--- B1.5 sp_track_citizen_etag returns 0 rows on invalid E-Tag OR wrong CNIC/PIN
-DELETE FROM @track;
-INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '9999';
-INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-999999', '0011';
-INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000013', '0011';
-SELECT @n = COUNT(*) FROM @track;
+-- B1.5 sp_track_citizen_etag returns 0 rows on invalid E-Tag OR wrong PIN
+BEGIN TRANSACTION;
+  DELETE FROM @track;
+  INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '999999';
+  INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-999999', '100001';
+  INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000013', '100001';
+  SELECT @n = COUNT(*) FROM @track;
+ROLLBACK TRANSACTION;
 INSERT @r VALUES (
-  'B1.5 sp_track_citizen_etag returns 0 rows for wrong PIN/CNIC or nonexistent E-Tag (no enumeration)',
+  'B1.5 sp_track_citizen_etag returns 0 rows for wrong PIN or nonexistent E-Tag (no enumeration)',
   CASE WHEN @n = 0 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('unexpected_rows=', @n)
 );
@@ -120,7 +126,7 @@ BEGIN TRANSACTION;
     SELECT 1 FROM dbo.complaint_etags
     WHERE incident_id = @new_inc
       AND etag_code = @new_etag
-      AND pin_hash = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @new_pin), 2)
+      AND pin_hash = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', CONCAT(@new_etag, @new_pin)), 2)
       AND pin_hash <> @new_pin
   ) SET @hash_ok = 1;
 
@@ -131,8 +137,8 @@ BEGIN TRANSACTION;
 ROLLBACK TRANSACTION;
 
 INSERT @r VALUES (
-  'B1.7 sp_issue_complaint_etag generates E-Tag + hashed 6-digit PIN right after Front Desk filing and tracks via PIN & CNIC',
-  CASE WHEN @new_etag LIKE 'LHR-GLB-%' AND LEN(@new_pin) = 6 AND @hash_ok = 1 AND @live_match = 2 THEN 'PASS' ELSE 'FAIL' END,
+  'B1.7 sp_issue_complaint_etag generates E-Tag + salted SHA2_256(etag+pin) right after Front Desk filing and tracks via PIN only',
+  CASE WHEN @new_etag LIKE 'LHR-GLB-%' AND LEN(@new_pin) = 6 AND @hash_ok = 1 AND @live_match = 1 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('etag=', ISNULL(@new_etag, 'NULL'), ', hash_ok=', @hash_ok, ', live_matches=', @live_match)
 );
 

@@ -355,7 +355,8 @@ INSERT @r VALUES ('6.3 Custody >24h flags CUSTODY_OVER_24H (SHO) and 15-day rema
 -- 7. LOGIN METADATA & VISIBILITY SCOPES
 -- =====================================================================
 DECLARE @login TABLE (
-  user_id INT, officer_id INT, role_id INT, role_name VARCHAR(50), full_name VARCHAR(100), badge_number VARCHAR(20),
+  user_id INT, username VARCHAR(50), officer_id INT, role_id INT, password_hash VARCHAR(255), password_algo VARCHAR(10),
+  role_name VARCHAR(50), full_name VARCHAR(100), badge_number VARCHAR(20),
   branch VARCHAR(20), wing VARCHAR(20), office_location VARCHAR(200), duty_status VARCHAR(20),
   rank_id INT, rank_name VARCHAR(50), rank_code VARCHAR(15), rank_level TINYINT, is_gazetted BIT,
   designation_id INT, designation_name VARCHAR(60), designation_code VARCHAR(20),
@@ -365,10 +366,10 @@ DECLARE @login TABLE (
   district_id INT, district_name VARCHAR(100), province_name VARCHAR(100),
   beat_area_id INT, beat_area_name VARCHAR(100), visibility_scope VARCHAR(20)
 );
-INSERT @login EXEC dbo.sp_app_login 'tariq.mahmood', 'Pass@1234';
-INSERT @login EXEC dbo.sp_app_login 'sdpo.cantt',    'Pass@1234';
-INSERT @login EXEC dbo.sp_app_login 'ccpo.lahore',   'Pass@1234';
-INSERT @login EXEC dbo.sp_app_login 'clerk.gulberg', 'Pass@1234';
+INSERT @login EXEC dbo.sp_app_login 'tariq.mahmood';
+INSERT @login EXEC dbo.sp_app_login 'sdpo.cantt';
+INSERT @login EXEC dbo.sp_app_login 'ccpo.lahore';
+INSERT @login EXEC dbo.sp_app_login 'clerk.gulberg';
 
 SELECT @n = COUNT(*) FROM @login
 WHERE (designation_code = 'SHO'      AND visibility_scope = 'Station'      AND district_name = 'Lahore')

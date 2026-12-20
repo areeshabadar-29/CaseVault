@@ -82,7 +82,7 @@ export default function Admin({ perms }) {
             { name: 'officer_id', label: 'Officer', type: 'select', required: true, options: opts(L.officers, 'officer_id', o => `${o.full_name} (${o.rank_code} - ${o.station_name})`) },
             { name: 'role_id', label: 'Role', type: 'select', required: true, options: opts(L.roles, 'role_id', 'role_name') },
             { name: 'username', label: 'Username', required: true },
-            { name: 'password', label: 'Password (min 6 chars)', required: true }
+            { name: 'password', label: 'Password (min 8 chars)', required: true }
           ]}
           onSubmit={v => api('/admin/users', { method: 'POST', body: v })} />
       )}

@@ -4,8 +4,17 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { AsyncLocalStorage } = require('async_hooks');
 const sql = require('mssql');
 const express = require('express');
+const bcrypt = require('bcryptjs');
+
+const reqContext = new AsyncLocalStorage();
+
+const BCRYPT_ROUNDS = 10;
+const MIN_PASSWORD_LEN = 8;
+const LOGIN_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const LOGIN_RATE_MAX_FAILS = 10;             // 10 attempts per 15 min per IP and per username
 
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB per forensic attachment
@@ -28,10 +37,18 @@ const MIME_ALLOW = {
 };
 
 module.exports = function mountApi(app, pool, connected, reports = {}) {
-  const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+  const SECRET = process.env.SESSION_SECRET;
+  if (!SECRET || String(SECRET).trim().length < 16) {
+    throw new Error('SESSION_SECRET environment variable is required (minimum 16 characters). Configure it in report_app/.env.');
+  }
 
   const router = express.Router();
-  router.use(express.json({ limit: '25mb' }));
+  const jsonDefault = express.json({ limit: '1mb' });
+  const jsonUpload  = express.json({ limit: '25mb' });
+  router.use((req, res, next) => {
+    const isAttachmentUpload = req.method === 'POST' && /^\/cases\/\d+\/attachments\/?$/.test(req.path);
+    return (isAttachmentUpload ? jsonUpload : jsonDefault)(req, res, next);
+  });
 
   // ---- session token: base64(payload).hmac ----
   const sign = p => {
@@ -47,7 +64,72 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     return p.exp > Date.now() ? p : null;
   };
 
-  // ---- SQL helpers ----
+  // ---- SQL helpers (with Option A single-batch SESSION_CONTEXT propagation on pooled connections) ----
+  const SAFE_IDENT = /^[a-zA-Z0-9_]+$/;
+  const sqlTypeToTsql = t => {
+    if (t === sql.Int) return 'INT';
+    if (t === sql.BigInt) return 'BIGINT';
+    if (t === sql.Bit) return 'BIT';
+    if (t === sql.TinyInt) return 'TINYINT';
+    if (t === sql.Date) return 'DATE';
+    if (t === sql.DateTime2) return 'DATETIME2(0)';
+    if (t && t.type === sql.VarChar) return `VARCHAR(${t.length === sql.MAX ? 'MAX' : (t.length || 255)})`;
+    if (t && t.type === sql.NVarChar) return `NVARCHAR(${t.length === sql.MAX ? 'MAX' : (t.length || 255)})`;
+    return 'NVARCHAR(MAX)';
+  };
+
+  const runProcBatch = async (proc, inputs = [], outputs = []) => {
+    if (!SAFE_IDENT.test(proc)) throw new Error('Invalid procedure name.');
+    await connected;
+    const ctx = reqContext.getStore();
+    const r = pool.request();
+    for (const [k, t, v] of inputs) {
+      if (!SAFE_IDENT.test(k)) throw new Error('Invalid parameter name.');
+      r.input(k, t, v === undefined || v === '' ? null : v);
+    }
+    if (!ctx || !ctx.officerId) {
+      for (const [k, t] of outputs) r.output(k, t);
+      const res = await r.execute('dbo.' + proc);
+      return { output: res.output || {}, recordset: res.recordset || [] };
+    }
+
+    r.input('_ctx_oid', sql.Int, ctx.officerId);
+    r.input('_ctx_uid', sql.Int, ctx.userId || null);
+
+    const decls = [];
+    const args = inputs.map(([k]) => `@${k} = @${k}`);
+    const outSelects = [];
+    for (const [k, t] of outputs) {
+      if (!SAFE_IDENT.test(k)) throw new Error('Invalid output parameter name.');
+      decls.push(`DECLARE @_out_${k} ${sqlTypeToTsql(t)};`);
+      args.push(`@${k} = @_out_${k} OUTPUT`);
+      outSelects.push(`@_out_${k} AS [${k}]`);
+    }
+
+    const batch = [
+      `EXEC sys.sp_set_session_context @key = N'officer_id', @value = @_ctx_oid;`,
+      `EXEC sys.sp_set_session_context @key = N'user_id', @value = @_ctx_uid;`,
+      ...decls,
+      `BEGIN TRY`,
+      `  EXEC dbo.${proc}${args.length ? ' ' + args.join(', ') : ''};`,
+      `END TRY`,
+      `BEGIN CATCH`,
+      `  EXEC sys.sp_set_session_context @key = N'officer_id', @value = NULL;`,
+      `  EXEC sys.sp_set_session_context @key = N'user_id', @value = NULL;`,
+      `  THROW;`,
+      `END CATCH;`,
+      `EXEC sys.sp_set_session_context @key = N'officer_id', @value = NULL;`,
+      `EXEC sys.sp_set_session_context @key = N'user_id', @value = NULL;`,
+      ...(outSelects.length ? [`SELECT ${outSelects.join(', ')};`] : [])
+    ].join('\n');
+
+    const res = await r.query(batch);
+    const sets = res.recordsets || [];
+    const outRow = outSelects.length && sets.length ? (sets[sets.length - 1][0] || {}) : {};
+    const rowsOut = outSelects.length ? (sets.length > 1 ? sets[0] : []) : (res.recordset || []);
+    return { output: outRow, recordset: rowsOut };
+  };
+
   const rows = async (text, params = {}) => {
     await connected;
     const r = pool.request();
@@ -55,19 +137,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     return (await r.query(text)).recordset;
   };
   const one = async (text, params) => (await rows(text, params))[0] || null;
-  const exec = async (proc, inputs = [], outputs = []) => {
-    await connected;
-    const r = pool.request();
-    for (const [k, t, v] of inputs) r.input(k, t, v === undefined || v === '' ? null : v);
-    for (const [k, t] of outputs) r.output(k, t);
-    return (await r.execute('dbo.' + proc)).output;
-  };
-  const execRows = async (proc, inputs = []) => {
-    await connected;
-    const r = pool.request();
-    for (const [k, t, v] of inputs) r.input(k, t, v === undefined || v === '' ? null : v);
-    return (await r.execute('dbo.' + proc)).recordset || [];
-  };
+  const exec = async (proc, inputs = [], outputs = []) => (await runProcBatch(proc, inputs, outputs)).output;
+  const execRows = async (proc, inputs = []) => (await runProcBatch(proc, inputs, [])).recordset;
   const h = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       const n = e.number || (e.originalError && e.originalError.info && e.originalError.info.number);
@@ -130,14 +201,49 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   };
 
   const me = req => req.user.officer_id;
-  const hasFullCaseRead = perms => Boolean(perms && (perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read')));
+  const OPS_SUMMARY_ONLY_CODES = new Set(['SDPO', 'SP_OPS', 'DIG_OPS']);
+
+  const getOfficerDesigCodes = async officerId => {
+    const list = await rows(`
+      SELECT DISTINCT d.short_code
+      FROM officer_designations od
+      JOIN designations d ON d.designation_id = od.designation_id
+      WHERE od.officer_id = @oid AND od.is_current = 1`, { oid: officerId });
+    return list.map(x => x.short_code);
+  };
+
+  // True when the officer holds ONLY Operations command posts (SDPO, SP_OPS, DIG_OPS)
+  const isOpsSummaryOnly = async req => {
+    if (req._opsSummaryOnly !== undefined) return req._opsSummaryOnly;
+    const codes = await getOfficerDesigCodes(req.user.officer_id);
+    req._opsSummaryOnly = codes.length > 0 && codes.every(c => OPS_SUMMARY_ONLY_CODES.has(c));
+    return req._opsSummaryOnly;
+  };
+
+  // Live Beat Officer area resolution from officer_designations.area_id (fails closed if NULL)
+  const getLiveBeatArea = async officerId => {
+    const row = await one(`
+      SELECT TOP 1 od.area_id, ar.area_name, od.station_id
+      FROM officer_designations od
+      JOIN designations d ON d.designation_id = od.designation_id
+      LEFT JOIN areas ar ON ar.area_id = od.area_id
+      WHERE od.officer_id = @oid AND od.is_current = 1 AND d.short_code = 'BEAT'
+      ORDER BY od.officer_designation_id DESC`, { oid: officerId });
+    return row || null;
+  };
+  const BEAT_AREA_SQL = col => `EXISTS (SELECT 1 FROM officer_designations od JOIN designations d ON d.designation_id = od.designation_id WHERE od.officer_id = @_beat_oid AND od.is_current = 1 AND d.short_code = 'BEAT' AND od.area_id = ${col})`;
+
+  const hasFullCaseRead = (perms, opsSummaryOnly = false) =>
+    !opsSummaryOnly && Boolean(perms && (perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read')));
   const ASSIGNED_SQL = `EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = co.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`;
 
-  // Verify a case ID is readable within the caller's geographic scope (and active assignment for IO-only callers)
+  // Verify a case ID is readable in full within the caller's geographic scope (and active assignment for IO-only callers).
+  // Operations command (SDPO, SP_OPS, DIG_OPS) gets case summaries only via v_case_summary and cannot read full case details.
   const canReadCase = async (req, caseId) => {
     if (!caseId) return false;
+    if (await isOpsSummaryOnly(req)) return false;
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
-    const mineClause = hasFullCaseRead(req.perms) ? '' : ` AND ${ASSIGNED_SQL}`;
+    const mineClause = hasFullCaseRead(req.perms, false) ? '' : ` AND ${ASSIGNED_SQL}`;
     const hit = await one(`SELECT 1 AS ok FROM v_case_overview co WHERE co.case_id = @id AND ${sc.sql}${mineClause}`,
       { id: caseId, my_off: me(req), ...sc.params });
     return Boolean(hit);
@@ -222,22 +328,108 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const p = verify((req.headers.authorization || '').replace(/^Bearer /, ''));
     if (!p) return res.status(401).json({ error: 'Please sign in again.' });
     req.user = p.u;
-    next();
+    reqContext.run({ officerId: p.u.officer_id, userId: p.u.user_id }, () => next());
+  };
+
+  // ---- Login rate limiting (10 failed attempts per 15 min per IP and per username) ----
+  const loginIpBuckets = new Map();
+  const loginUserBuckets = new Map();
+
+  const pruneWindow = (map, key, now) => {
+    const cutoff = now - LOGIN_RATE_WINDOW_MS;
+    const arr = map.get(key) || [];
+    while (arr.length && arr[0] <= cutoff) arr.shift();
+    if (arr.length) map.set(key, arr);
+    else map.delete(key);
+    return arr;
+  };
+
+  const checkLoginLimit = (ip, uname) => {
+    const now = Date.now();
+    const ipArr = pruneWindow(loginIpBuckets, ip, now);
+    const uArr = uname ? pruneWindow(loginUserBuckets, uname, now) : [];
+    const hitArr = ipArr.length >= LOGIN_RATE_MAX_FAILS ? ipArr : (uArr.length >= LOGIN_RATE_MAX_FAILS ? uArr : null);
+    if (!hitArr) return 0;
+    return Math.max(1, Math.ceil((hitArr[0] + LOGIN_RATE_WINDOW_MS - now) / 1000));
+  };
+
+  const recordLoginFailure = (ip, uname) => {
+    const now = Date.now();
+    const ipArr = pruneWindow(loginIpBuckets, ip, now);
+    ipArr.push(now);
+    loginIpBuckets.set(ip, ipArr);
+    if (uname) {
+      const uArr = pruneWindow(loginUserBuckets, uname, now);
+      uArr.push(now);
+      loginUserBuckets.set(uname, uArr);
+    }
+    if (loginIpBuckets.size > 1000) {
+      for (const k of loginIpBuckets.keys()) pruneWindow(loginIpBuckets, k, now);
+    }
+    if (loginUserBuckets.size > 1000) {
+      for (const k of loginUserBuckets.keys()) pruneWindow(loginUserBuckets, k, now);
+    }
+  };
+
+  const verifyStoredPassword = async (plain, storedHash, algo) => {
+    if (!storedHash || !plain) return false;
+    if (String(algo || '').toUpperCase() === 'BCRYPT') {
+      return bcrypt.compare(plain, storedHash);
+    }
+    const shaHex = crypto.createHash('sha256').update(plain, 'utf8').digest('hex').toUpperCase();
+    const storedUp = String(storedHash).toUpperCase();
+    if (shaHex.length !== storedUp.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(shaHex, 'utf8'), Buffer.from(storedUp, 'utf8'));
   };
 
   // ---- login (no token needed) ----
   router.post('/login', h(async (req, res) => {
     const { username, password } = req.body || {};
-    if (!username || !password) return res.status(400).json({ error: 'Enter your username and password.' });
+    const uname = String(username || '').trim();
+    const unameKey = uname.toLowerCase();
+    const pwd = String(password || '');
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+
+    const retrySec = checkLoginLimit(ip, unameKey);
+    if (retrySec > 0) {
+      res.setHeader('Retry-After', String(retrySec));
+      return res.status(429).json({
+        error: `Too many login attempts. Please wait ${retrySec} second(s) and try again.`
+      });
+    }
+
+    if (!uname || !pwd) return res.status(400).json({ error: 'Enter your username and password.' });
+
     await connected;
     const r = pool.request();
-    r.input('username', VC(50), String(username));
-    r.input('password', VC(100), String(password));
+    r.input('username', VC(50), uname);
     const u = (await r.execute('dbo.sp_app_login')).recordset[0];
-    if (!u) return res.status(401).json({ error: 'Wrong username or password.' });
-    const token = sign({ uid: u.user_id, exp: Date.now() + 8 * 3600 * 1000, u });
-    res.json({ token, user: u });
+    const ok = u ? await verifyStoredPassword(pwd, u.password_hash, u.password_algo) : false;
+
+    if (!ok) {
+      recordLoginFailure(ip, unameKey);
+      return res.status(401).json({ error: 'Wrong username or password.' });
+    }
+
+    // Lazy migration: re-hash legacy SHA256 password with bcrypt on successful login
+    if (String(u.password_algo || 'SHA256').toUpperCase() !== 'BCRYPT') {
+      const newHash = await bcrypt.hash(pwd, BCRYPT_ROUNDS);
+      await exec('sp_upgrade_user_password', [
+        ['user_id', INT, u.user_id],
+        ['password_hash', VC(255), newHash],
+        ['password_algo', VC(10), 'BCRYPT']
+      ]);
+    }
+
+    // Clear per-username failure bucket on success; strip hash/algo before signing or returning
+    loginUserBuckets.delete(unameKey);
+    const { password_hash: _ph, password_algo: _pa, ...safeUser } = u;
+    const token = sign({ uid: safeUser.user_id, exp: Date.now() + 8 * 3600 * 1000, u: safeUser });
+    res.json({ token, user: safeUser });
   }));
+
+  // ---- Member B FYP module (public read-only routes + authenticated endpoints) ----
+  require('./routes_fyp_b')(router, { sql, pool, connected, rows, one, exec, execRows, h, requireAuth, can, canAny, scopeFilter, me, canReadCase, isOpsSummaryOnly, num, date, stamp });
 
   // ---- everything below needs a valid token ----
   router.use(requireAuth);
@@ -293,7 +485,10 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- dashboard (position-aware, permission-scoped) ----
   router.get('/dashboard', h(async (req, res) => {
-    const perms = await getOfficerPermSet(req.user.officer_id);
+    const [perms, opsOnly] = await Promise.all([
+      getOfficerPermSet(req.user.officer_id),
+      isOpsSummaryOnly(req)
+    ]);
     const has = code => perms.has(code);
     const hasAny = (...codes) => codes.some(c => perms.has(c));
 
@@ -301,7 +496,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const scInc  = scopeFilter(req.user, 'i.station_id', 'sd.sub_division_id', 'sd.district_id');
     const scFlag = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
     const scOff  = scopeFilter(req.user, 'w.station_id', 'sd.sub_division_id', 'sd.district_id');
-    const scSt   = { _st: req.user.station_id, _me: req.user.officer_id };
+    const scSt   = { _st: req.user.station_id, _me: req.user.officer_id, _beat_oid: req.user.officer_id };
 
     const canReadCases = hasAny('station.read', 'subdivision.read', 'district.read', 'case.update_diary');
     const ioOnly = has('case.update_diary') && !hasAny('station.read', 'subdivision.read', 'district.read');
@@ -362,7 +557,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                 WHERE ${scInc.sql} GROUP BY cc.category_id, cc.category_name ORDER BY incident_count DESC`, scInc.params)
         : Promise.resolve([]),
 
-      summonsDue: hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
+      summonsDue: !opsOnly && hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
         ? rows(`SELECT TOP 8 s.summons_id, p.full_name, cp.role_in_case, cp.case_id, s.appear_by,
                        DATEDIFF(DAY, CAST(SYSDATETIME() AS DATE), s.appear_by) AS days_left,
                        (SELECT COUNT(*) FROM summons s2 WHERE s2.participant_id = s.participant_id) AS times_called
@@ -382,7 +577,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                 ORDER BY w.open_cases DESC, w.full_name`, scOff.params)
         : Promise.resolve([]),
 
-      custodyAlerts: hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
+      custodyAlerts: !opsOnly && hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
         ? (ioOnly && !hasAny('custody.view_board', 'custody.supervise')
           ? rows(`SELECT TOP 15 v.custody_id, v.case_id, p.full_name, v.station_name, v.arrested_at, v.must_release_by,
                          v.remand_days, v.current_deadline, v.hours_held, v.hours_left, v.deadline_state,
@@ -418,6 +613,13 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         ? rows(`SELECT TOP 15 flag_type, severity, station_name, sub_division_name, case_id, action_designation, message, flagged_at
                 FROM v_system_flags WHERE ${scFlag.sql}
                 ORDER BY CASE severity WHEN 'Critical' THEN 0 WHEN 'High' THEN 1 ELSE 2 END, flagged_at DESC`, scFlag.params)
+        : Promise.resolve([]),
+
+      overdueChallanFlags: hasAny('station.read', 'subdivision.read', 'district.read')
+        ? rows(`SELECT TOP 25 flag_type, severity, station_name, sub_division_name, case_id, action_designation, message, flagged_at
+                FROM v_system_flags
+                WHERE flag_type = 'OVERDUE_CHALLAN' AND ${scFlag.sql}
+                ORDER BY flagged_at ASC, case_id ASC`, scFlag.params)
         : Promise.resolve([]),
 
       // Position-specific workspaces
@@ -532,19 +734,19 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       beatReports: has('beat.report')
         ? rows(`SELECT TOP 15 br.report_id, br.area_id, ar.area_name, br.report_date, br.patrol_summary, br.risk_level, o.full_name AS officer_name
                 FROM beat_reports br JOIN areas ar ON ar.area_id = br.area_id JOIN officers o ON o.officer_id = br.officer_id
-                WHERE br.station_id = @_st ${req.user.beat_area_id ? 'AND br.area_id = @_area' : ''}
-                ORDER BY br.report_date DESC, br.report_id DESC`, { ...scSt, _area: req.user.beat_area_id })
+                WHERE br.station_id = @_st AND ${BEAT_AREA_SQL('br.area_id')}
+                ORDER BY br.report_date DESC, br.report_id DESC`, scSt)
         : Promise.resolve([]),
 
       beatAreaIncidents: hasAny('hotspots.area', 'beat.report')
-        ? rows(`SELECT TOP 20 i.incident_id, i.occurred_at, cc.category_name, l.address, ar.area_name, ist.status_name
+        ? rows(`SELECT TOP 20 i.incident_id, i.occurred_at, cc.category_name, l.address, l.area_id, ar.area_name, ist.status_name
                 FROM incidents i
                 JOIN crime_categories cc ON cc.category_id = i.category_id
                 JOIN locations l ON l.location_id = i.location_id
                 JOIN areas ar ON ar.area_id = l.area_id
                 JOIN incident_statuses ist ON ist.incident_status_id = i.incident_status_id
-                WHERE i.station_id = @_st ${req.user.beat_area_id ? 'AND l.area_id = @_area' : ''}
-                ORDER BY i.occurred_at DESC`, { ...scSt, _area: req.user.beat_area_id })
+                WHERE i.station_id = @_st AND ${BEAT_AREA_SQL('l.area_id')}
+                ORDER BY i.occurred_at DESC`, scSt)
         : Promise.resolve([]),
 
       stationComparison: hasAny('subdivision.read', 'district.read')
@@ -561,10 +763,18 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         : Promise.resolve([]),
 
       highPriorityCases: hasAny('subdivision.read', 'district.read')
-        ? rows(`SELECT TOP 15 co.case_id, co.fir_label, co.category_name, co.priority, co.status_name, co.station_name, co.primary_officer
-                FROM v_case_overview co
-                WHERE co.priority IN ('High', 'Critical') AND co.status_name <> 'Closed' AND ${scCase.sql}
-                ORDER BY CASE co.priority WHEN 'Critical' THEN 0 ELSE 1 END, co.opened_at DESC`, scCase.params)
+        ? (opsOnly
+          ? rows(`SELECT TOP 15 cs.case_id, cs.category_name, cs.status_name, cs.station_name, cs.opened_at
+                  FROM v_case_summary cs
+                  JOIN cases c ON c.case_id = cs.case_id
+                  WHERE c.priority IN ('High', 'Critical') AND cs.status_name <> 'Closed'
+                    AND ${scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id').sql}
+                  ORDER BY CASE c.priority WHEN 'Critical' THEN 0 ELSE 1 END, cs.opened_at DESC`,
+                  scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id').params)
+          : rows(`SELECT TOP 15 co.case_id, co.fir_label, co.category_name, co.priority, co.status_name, co.station_name, co.primary_officer
+                  FROM v_case_overview co
+                  WHERE co.priority IN ('High', 'Critical') AND co.status_name <> 'Closed' AND ${scCase.sql}
+                  ORDER BY CASE co.priority WHEN 'Critical' THEN 0 ELSE 1 END, co.opened_at DESC`, scCase.params))
         : Promise.resolve([]),
 
       evidenceQueue: has('evidence.custody')
@@ -626,11 +836,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
     const incConds = [scInc.sql];
     const caseConds = [scCase.sql];
-    const params = { ...scInc.params, ...scCase.params };
+    const params = { ...scInc.params, ...scCase.params, _beat_oid: me(req) };
+    let liveBeat = null;
 
-    if (beatOnly && req.user.beat_area_id) {
-      incConds.push('l.area_id = @_beat_area');
-      params._beat_area = req.user.beat_area_id;
+    if (beatOnly) {
+      liveBeat = await getLiveBeatArea(me(req));
+      incConds.push(BEAT_AREA_SQL('l.area_id'));
     }
 
     if (stParam && !beatOnly) {
@@ -758,7 +969,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         district: req.user.district_name,
         sub_division: req.user.sub_division_name,
         station: req.user.station_name,
-        area: beatOnly ? req.user.beat_area_name : null
+        area: beatOnly ? (liveBeat ? liveBeat.area_name : null) : null
       },
       filters: { station: stParam || null, category: catParam || null },
       kpis: {
@@ -788,11 +999,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
     const sc = scopeFilter(req.user, 'i.station_id', 'sd.sub_division_id', 'sd.district_id');
     const conds = [sc.sql, 'l.latitude IS NOT NULL', 'l.longitude IS NOT NULL'];
-    const params = { ...sc.params };
+    const params = { ...sc.params, _beat_oid: me(req) };
+    let liveBeat = null;
 
-    if (beatOnly && req.user.beat_area_id) {
-      conds.push('l.area_id = @_beat_area');
-      params._beat_area = req.user.beat_area_id;
+    if (beatOnly) {
+      liveBeat = await getLiveBeatArea(me(req));
+      conds.push(BEAT_AREA_SQL('l.area_id'));
     }
     if (stParam && !beatOnly) {
       if (/^\d+$/.test(stParam)) { conds.push('i.station_id = @f_st_id'); params.f_st_id = Number(stParam); }
@@ -880,12 +1092,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const enriched = points.map(p => ({ ...p, intensity: Number((p.incident_count / maxCnt).toFixed(2)) }));
 
     res.json({
-      scope: { level: beatOnly ? 'Beat Area' : req.user.visibility_scope, district: req.user.district_name, area: beatOnly ? req.user.beat_area_name : null },
+      scope: { level: beatOnly ? 'Beat Area' : req.user.visibility_scope, district: req.user.district_name, area: beatOnly ? (liveBeat ? liveBeat.area_name : null) : null },
       center: { lat: 31.5204, lng: 74.3587 },
       points: enriched,
       byArea,
       byHour,
-      stations: beatOnly ? stations.map(s => ({ ...s, open_cases: null, closed_cases: null, fir_count: null })) : stations,
+      stations: beatOnly ? stations.map(s => ({ ...s, incident_count: null, open_cases: null, closed_cases: null, fir_count: null })) : stations,
       divisions
     });
   }));
@@ -1050,7 +1262,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json(await rows(`
       SELECT TOP 400 i.incident_id, i.occurred_at, i.reported_at, i.incident_status_id, ist.status_name, cc.category_name,
              ps.station_name, i.station_id, sd.sub_division_name, l.address, ar.area_name, pc.full_name AS complainant,
-             f.fir_id, CONCAT(f.fir_no, '/', f.fir_year) AS fir_label, ci.case_id, i.review_reason,
+             ce.etag_code, f.fir_id, CONCAT(f.fir_no, '/', f.fir_year) AS fir_label, ci.case_id, i.review_reason,
              i.is_cognizable, i.referred_to_magistrate, i.daily_register_no, i.complaint_summary,
              i.is_urgent, i.urgent_note, i.urgent_marked_at, i.reported_by, rep.full_name AS reported_by_name
       FROM incidents i
@@ -1062,6 +1274,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       JOIN areas ar ON ar.area_id = l.area_id
       LEFT JOIN persons pc ON pc.person_id = i.complainant_id
       JOIN officers rep ON rep.officer_id = i.reported_by
+      LEFT JOIN v_incident_etags ce ON ce.incident_id = i.incident_id
       LEFT JOIN firs f ON f.incident_id = i.incident_id
       LEFT JOIN case_incidents ci ON ci.incident_id = i.incident_id AND ci.link_type = 'Original'
       WHERE ${conds.join(' AND ')}
@@ -1081,7 +1294,18 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         ['complainant_name', VC(100), b.complainant_name],
         ['national_id', VC(20), b.national_id]
       ], [['incident_id', INT]]);
-      return res.json({ ok: true, incident_id: out.incident_id });
+      const etagRows = await execRows('sp_issue_complaint_etag', [
+        ['incident_id', INT, out.incident_id],
+        ['issued_by', INT, me(req)]
+      ]);
+      const etag = etagRows[0] || {};
+      return res.json({
+        ok: true,
+        incident_id: out.incident_id,
+        etag_code: etag.etag_code || null,
+        etag_pin: etag.pin || null,
+        etag_issued_at: etag.issued_at || null
+      });
     }
     const ids = Array.isArray(b.section_ids) ? b.section_ids.join(',') : b.section_ids;
     const out = await exec('sp_record_complaint', [
@@ -1090,7 +1314,19 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ['complainant_id', INT, num(b.complainant_id)], ['occurred_at', DT2, stamp(b.occurred_at) || new Date()],
       ['complaint_summary', VC(1000), b.complaint_summary], ['section_ids', VC(200), ids]
     ], [['incident_id', INT], ['is_cognizable', BIT]]);
-    res.json({ ok: true, incident_id: out.incident_id, is_cognizable: out.is_cognizable });
+    const etagRows = await execRows('sp_issue_complaint_etag', [
+      ['incident_id', INT, out.incident_id],
+      ['issued_by', INT, me(req)]
+    ]);
+    const etag = etagRows[0] || {};
+    res.json({
+      ok: true,
+      incident_id: out.incident_id,
+      is_cognizable: out.is_cognizable,
+      etag_code: etag.etag_code || null,
+      etag_pin: etag.pin || null,
+      etag_issued_at: etag.issued_at || null
+    });
   }));
 
   // Duty Officer: mark incident urgent & notify SHO
@@ -1210,7 +1446,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const perms = req.perms;
     const sc = scopeFilter(req.user, 'br.station_id', 'sd.sub_division_id', 'sd.district_id');
     const beatOnly = perms.has('beat.report') && !perms.has('station.read') && !perms.has('subdivision.read') && !perms.has('district.read');
-    const extra = beatOnly && req.user.beat_area_id ? ' AND br.area_id = @_area' : '';
+    const extra = beatOnly ? ` AND ${BEAT_AREA_SQL('br.area_id')}` : '';
     res.json(await rows(`SELECT br.report_id, br.area_id, ar.area_name, ps.station_name, br.report_date,
                                 br.patrol_summary, br.risk_level, br.created_at, o.full_name AS officer_name
                          FROM beat_reports br
@@ -1219,13 +1455,14 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                          LEFT JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
                          JOIN officers o ON o.officer_id = br.officer_id
                          WHERE ${sc.sql}${extra}
-                         ORDER BY br.report_date DESC, br.report_id DESC`, { ...sc.params, _area: req.user.beat_area_id }));
+                         ORDER BY br.report_date DESC, br.report_id DESC`, { ...sc.params, _beat_oid: me(req) }));
   }));
 
   router.post('/beat-reports', can('beat.report'), h(async (req, res) => {
     const b = req.body || {};
+    const liveBeat = await getLiveBeatArea(me(req));
     const out = await exec('sp_record_beat_report', [
-      ['area_id', INT, num(b.area_id) || req.user.beat_area_id],
+      ['area_id', INT, num(b.area_id) || (liveBeat ? liveBeat.area_id : null)],
       ['officer_id', INT, me(req)],
       ['patrol_summary', VC(1000), b.patrol_summary],
       ['risk_level', VC(15), b.risk_level || 'Low']
@@ -1233,11 +1470,21 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json({ ok: true, report_id: out.report_id });
   }));
 
-  // ---- Cases (IO sees assigned cases; SHO sees station; SDPO sees sub-division; SP/CPO/Auditor see district) ----
+  // ---- Cases (IO sees assigned cases; Operations command SDPO/SP_OPS/DIG_OPS sees v_case_summary ONLY; Inv/SHO/CPO/IGP/Audit see full scope) ----
   router.get('/cases', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
     const perms = req.perms;
+    if (await isOpsSummaryOnly(req)) {
+      const sc = scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id');
+      const list = await rows(`
+        SELECT TOP 400 cs.case_id, cs.station_id, cs.station_name, cs.sub_division_id, cs.sub_division_name,
+               cs.district_id, cs.status_id, cs.status_name, cs.category_id, cs.category_name, cs.opened_at
+        FROM v_case_summary cs
+        WHERE ${sc.sql}
+        ORDER BY cs.case_id DESC`, sc.params);
+      return res.json(list.map(r => ({ ...r, summary_only: true })));
+    }
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
-    const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read');
+    const fullRead = hasFullCaseRead(perms, false);
     const forceMine = req.query.mine === '1' || !fullRead;
     const mine = forceMine
       ? ` AND EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = co.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`
@@ -1253,10 +1500,40 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ORDER BY co.case_id DESC`, { ...sc.params, my_off: me(req) }));
   }));
 
+  // Summary-only case endpoint (backed by dbo.v_case_summary; used by SDPO, SP_OPS, DIG_OPS)
+  router.get('/cases/:id/summary', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    const perms = req.perms;
+    const sc = scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id');
+    const opsOnly = await isOpsSummaryOnly(req);
+    const fullGeo = opsOnly || hasFullCaseRead(perms, false);
+    const mineClause = fullGeo
+      ? ''
+      : ` AND EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = cs.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`;
+    const c = await one(`
+      SELECT cs.case_id, cs.station_id, cs.station_name, cs.sub_division_id, cs.sub_division_name,
+             cs.district_id, cs.status_id, cs.status_name, cs.category_id, cs.category_name, cs.opened_at
+      FROM v_case_summary cs
+      WHERE cs.case_id = @id AND ${sc.sql}${mineClause}`,
+      { id: num(req.params.id), my_off: me(req), ...sc.params });
+    if (!c) return res.status(404).json({ error: 'Case not found within your authority scope.' });
+    res.json({ summary_only: true, case: c });
+  }));
+
   router.get('/cases/:id', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
     const perms = req.perms;
+    if (await isOpsSummaryOnly(req)) {
+      const sc = scopeFilter(req.user, 'cs.station_id', 'cs.sub_division_id', 'cs.district_id');
+      const c = await one(`
+        SELECT cs.case_id, cs.station_id, cs.station_name, cs.sub_division_id, cs.sub_division_name,
+               cs.district_id, cs.status_id, cs.status_name, cs.category_id, cs.category_name, cs.opened_at
+        FROM v_case_summary cs
+        WHERE cs.case_id = @id AND ${sc.sql}`,
+        { id: num(req.params.id), ...sc.params });
+      if (!c) return res.status(404).json({ error: 'Case not found within your authority scope.' });
+      return res.json({ summary_only: true, case: c });
+    }
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
-    const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read');
+    const fullRead = hasFullCaseRead(perms, false);
     const mineClause = fullRead ? '' : ` AND EXISTS (SELECT 1 FROM case_assignments a WHERE a.case_id = co.case_id AND a.officer_id = @my_off AND (a.end_date IS NULL OR a.end_date >= CAST(SYSDATETIME() AS DATE)))`;
     const p = { id: num(req.params.id), my_off: me(req), ...sc.params };
     const c = await one(`SELECT co.* FROM v_case_overview co WHERE co.case_id = @id AND ${sc.sql}${mineClause}`, p);
@@ -1313,6 +1590,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                    application_date, decision, decided_on, conditions_note, recorded_by_name, recorded_at
             FROM v_bail_register WHERE case_id = @id ORDER BY bail_id DESC`, cp),
       rows(`SELECT statement_id, case_id, participant_id, participant_name, role_in_case, section_ref,
+                   statement_type, court_id, court_name, magistrate_name,
                    recorded_by_name, recorded_by_rank, recorded_at, summary, statement_text
             FROM v_statements_s161 WHERE case_id = @id ORDER BY recorded_at DESC, statement_id DESC`, cp),
       rows(`SELECT cl.link_id, cl.case_id_1, cl.case_id_2,
@@ -1359,6 +1637,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- Bail, Statements, Case Links, Case Teams ----
   router.get('/bail', canAny(['bail.record', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const extra = hasFullCaseRead(req.perms) ? '' : ` AND ${ASSIGNED_SQL}`;
     res.json(await rows(`
@@ -1368,6 +1647,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/cases/:id/bail', canAny(['bail.record', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows('SELECT * FROM v_bail_register WHERE case_id = @id ORDER BY bail_id DESC', { id: cid }));
@@ -1395,6 +1675,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/cases/:id/statements', canAny(['statement.record', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows('SELECT * FROM v_statements_s161 WHERE case_id = @id ORDER BY recorded_at DESC', { id: cid }));
@@ -1405,13 +1686,18 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const own = await one('SELECT 1 AS ok FROM case_participants WHERE participant_id = @p AND case_id = @c', { p: num(b.participant_id), c: num(req.params.id) });
     if (!own) return res.status(400).json({ error: 'That person is not a participant of this case.' });
     const out = await exec('sp_record_statement', [
-      ['participant_id', INT, num(b.participant_id)], ['officer_id', INT, me(req)],
-      ['statement_text', NVC(sql.MAX), b.statement_text]
+      ['participant_id', INT, num(b.participant_id)],
+      ['officer_id', INT, me(req)],
+      ['statement_text', NVC(sql.MAX), b.statement_text],
+      ['statement_type', VC(25), b.statement_type || 'Witness-161'],
+      ['court_id', INT, num(b.court_id)],
+      ['magistrate_name', VC(100), b.magistrate_name]
     ], [['statement_id', INT]]);
     res.json({ ok: true, statement_id: out.statement_id });
   }));
 
   router.get('/case-links', canAny(['case.link', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const extra = hasFullCaseRead(req.perms) ? '' : ` AND ${ASSIGNED_SQL}`;
     res.json(await rows(`
@@ -1426,6 +1712,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/cases/:id/links', canAny(['case.link', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows(`
@@ -1452,11 +1739,13 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/case-teams', canAny(['team.create', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
     res.json(await rows(`SELECT * FROM v_case_teams WHERE ${sc.sql} ORDER BY team_member_id DESC`, sc.params));
   }));
 
   router.get('/cases/:id/teams', canAny(['team.create', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadCase(req, cid))) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     res.json(await rows('SELECT * FROM v_case_teams WHERE case_id = @id ORDER BY team_member_id', { id: cid }));
@@ -1475,6 +1764,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- Summons, Custody, Court, Evidence, Officers, Audit ----
   router.get('/summons', canAny(['summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const perms = req.perms;
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read');
@@ -1520,6 +1810,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/evidence', canAny(['evidence.custody', 'evidence.collect', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const perms = req.perms;
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const extra = (hasFullCaseRead(perms) || perms.has('evidence.custody')) ? '' : ` AND ${ASSIGNED_SQL}`;
@@ -1583,12 +1874,57 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   router.post('/admin/users', can('admin.users'), h(async (req, res) => {
     const b = req.body || {};
+    const pwd = String(b.password || '');
+    if (pwd.length < MIN_PASSWORD_LEN) {
+      return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LEN} characters.` });
+    }
+    const hash = await bcrypt.hash(pwd, BCRYPT_ROUNDS);
     const out = await exec('sp_admin_create_user', [
       ['officer_id', INT, num(b.officer_id)], ['role_id', INT, num(b.role_id)],
-      ['username', VC(50), b.username], ['password', VC(100), b.password],
-      ['admin_by', INT, me(req)]
+      ['username', VC(50), b.username], ['password_hash', VC(255), hash],
+      ['admin_by', INT, me(req)], ['password_algo', VC(10), 'BCRYPT']
     ], [['user_id', INT]]);
     res.json({ ok: true, user_id: out.user_id });
+  }));
+
+  // Self-service password change (authenticated user verifies current password, sets bcrypt >= 8 chars)
+  router.post('/me/password', h(async (req, res) => {
+    const b = req.body || {};
+    const curPwd = String(b.current_password || '');
+    const newPwd = String(b.new_password || '');
+    if (!curPwd || !newPwd) return res.status(400).json({ error: 'Enter both current_password and new_password.' });
+    if (newPwd.length < MIN_PASSWORD_LEN) {
+      return res.status(400).json({ error: `New password must be at least ${MIN_PASSWORD_LEN} characters.` });
+    }
+    const loginRows = await execRows('sp_app_login', [['username', VC(50), req.user.username]]);
+    const u = loginRows[0];
+    const ok = u ? await verifyStoredPassword(curPwd, u.password_hash, u.password_algo) : false;
+    if (!ok) return res.status(401).json({ error: 'Current password is incorrect.' });
+    const hash = await bcrypt.hash(newPwd, BCRYPT_ROUNDS);
+    await exec('sp_change_user_password', [
+      ['target_user_id', INT, req.user.user_id],
+      ['password_hash', VC(255), hash],
+      ['changed_by_officer_id', INT, me(req)],
+      ['password_algo', VC(10), 'BCRYPT']
+    ]);
+    res.json({ ok: true });
+  }));
+
+  // Administrator password reset (sets bcrypt hash >= 8 chars)
+  router.post('/admin/users/:id/password', can('admin.users'), h(async (req, res) => {
+    const b = req.body || {};
+    const newPwd = String(b.password || b.new_password || '');
+    if (newPwd.length < MIN_PASSWORD_LEN) {
+      return res.status(400).json({ error: `New password must be at least ${MIN_PASSWORD_LEN} characters.` });
+    }
+    const hash = await bcrypt.hash(newPwd, BCRYPT_ROUNDS);
+    await exec('sp_change_user_password', [
+      ['target_user_id', INT, num(req.params.id)],
+      ['password_hash', VC(255), hash],
+      ['changed_by_officer_id', INT, me(req)],
+      ['password_algo', VC(10), 'BCRYPT']
+    ]);
+    res.json({ ok: true });
   }));
 
   router.patch('/admin/users/:id', can('admin.users'), h(async (req, res) => {
@@ -1624,7 +1960,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const b = req.body || {};
     if (b.new_status === 'Closed' || b.new_status === 'Reopened') {
       const okClose = await checkOfficerCan(me(req), 'case.close');
-      if (!okClose) return res.status(403).json({ error: 'Permission denied (case.close). Only an SHO, SDPO, or SP can close or reopen a case.' });
+      if (!okClose) return res.status(403).json({ error: 'Permission denied (case.close). Only an SHO, In-Charge Investigation, DSP Investigation, SP Investigation, or DIG Investigation can close or reopen a case.' });
     }
     await exec('sp_change_case_status', [
       ['case_id', INT, num(req.params.id)], ['new_status', VC(40), b.new_status], ['changed_by', INT, me(req)],
@@ -1779,6 +2115,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   // ---- Forensic Media Attachments (Photos, PDFs, CCTV & Live Audio for Evidence and s.161 Statements) ----
   router.get('/cases/:id/attachments', canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read', 'evidence.custody']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility; use GET /api/cases/:id/summary.' });
     const cid = num(req.params.id);
     if (!(await canReadMedia(req, cid))) return res.status(404).json({ error: 'Case not found or outside your visibility scope.' });
     res.json(await rows(`
@@ -1916,6 +2253,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       res.status(e.httpStatus || 500).json({ error: e.message });
     }
   });
+
+  require('./routes_fyp_c')(router, { rows, one, exec, canAny, h, me, num, scopeFilter, canReadMedia, INT, VC });
 
   app.use('/api', router);
   return { requireAuth, canReports, runScopedReport };

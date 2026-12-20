@@ -29,7 +29,7 @@ BEGIN TRY EXEC dbo.sp_assign_officer 8, 8, 'Support', NULL, NULL, 21; SET @msg =
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('4 The same ASI can be a Support officer', CASE WHEN @msg = 'assigned' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
--- prepare and check (Case 6 at Station 3: assigned IO 12 prepares; SDPO City 16 reviews; SHO Anarkali 23 records Magistrate decision)
+-- prepare and check (Case 6 at Station 3: assigned IO 12 prepares; DSP Investigation City 68 reviews; IC_INV Anarkali 70 records Magistrate decision)
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
 SELECT @st = report_state FROM v_final_reports WHERE report_id = @f;
@@ -38,7 +38,7 @@ INSERT @r (test, result, detail) VALUES ('5 A new report waits for checking', CA
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
-EXEC dbo.sp_check_final_report @f, 16;
+EXEC dbo.sp_check_final_report @f, 68;
 SELECT @st = report_state FROM v_final_reports WHERE report_id = @f;
 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('6 After the check it waits for the magistrate', CASE WHEN @st LIKE 'Checked, waiting%' THEN 'PASS' ELSE 'FAIL' END, @st);
@@ -80,13 +80,13 @@ BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
 BEGIN TRY EXEC dbo.sp_check_final_report @f, 10; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r (test, result, detail) VALUES ('12 A Sub-Inspector cannot review a final report (requires SDPO / DSP or above)', CASE WHEN @msg LIKE '%DSP or above%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+INSERT @r (test, result, detail) VALUES ('12 A Sub-Inspector cannot review a final report (requires DSP Investigation / SP Investigation)', CASE WHEN @msg LIKE '%DSP Investigation / SP Investigation%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
 SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
-EXEC dbo.sp_check_final_report @f, 16;
-BEGIN TRY EXEC dbo.sp_check_final_report @f, 16; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+EXEC dbo.sp_check_final_report @f, 68;
+BEGIN TRY EXEC dbo.sp_check_final_report @f, 68; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('13 A report cannot be checked twice', CASE WHEN @msg LIKE '%already been checked%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
@@ -94,14 +94,14 @@ INSERT @r (test, result, detail) VALUES ('13 A report cannot be checked twice', 
 SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
-BEGIN TRY EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 23; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+BEGIN TRY EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 70; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('14 The magistrate decides only after the check', CASE WHEN @msg LIKE '%checked first%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
-EXEC dbo.sp_check_final_report @f, 16;
-EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 23;
+EXEC dbo.sp_check_final_report @f, 68;
+EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 70;
 SELECT @st = report_state FROM v_final_reports WHERE report_id = @f;
 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('15 Accepted decision is recorded', CASE WHEN @st = 'Accepted by the magistrate' THEN 'PASS' ELSE 'FAIL' END, @st);
@@ -109,8 +109,8 @@ INSERT @r (test, result, detail) VALUES ('15 Accepted decision is recorded', CAS
 -- a rejected report lets the police submit a new one
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
-EXEC dbo.sp_check_final_report @f, 16;
-EXEC dbo.sp_record_magistrate_decision @f, 'Rejected', 23, NULL, 'More inquiry needed';
+EXEC dbo.sp_check_final_report @f, 68;
+EXEC dbo.sp_record_magistrate_decision @f, 'Rejected', 70, NULL, 'More inquiry needed';
 EXEC dbo.sp_prepare_final_report 6, 'Cancellation', 12, 'New report after more inquiry.', @f2 OUTPUT;
 SELECT @n = COUNT(*) FROM final_reports WHERE case_id = 6;
 ROLLBACK TRANSACTION;
@@ -145,7 +145,7 @@ BEGIN
                         ORDER BY ca.assignment_id);
   DECLARE @cc_st INT = dbo.fn_case_station_id(@cc);
   DECLARE @cc_sho INT = (SELECT sho_officer_id FROM police_stations WHERE station_id = @cc_st);
-  DECLARE @cc_sdpo INT = (SELECT sd.sdpo_officer_id FROM police_stations ps JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id WHERE ps.station_id = @cc_st);
+  DECLARE @cc_dsp_inv INT = (SELECT sd.dsp_inv_officer_id FROM police_stations ps JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id WHERE ps.station_id = @cc_st);
 
   SET @msg = 'no error';
   BEGIN TRANSACTION;
@@ -155,7 +155,7 @@ BEGIN
 
   BEGIN TRANSACTION;
   EXEC dbo.sp_prepare_final_report @cc, 'Untraced', @cc_io, 'Offender could not be traced.', @f OUTPUT;
-  EXEC dbo.sp_check_final_report @f, @cc_sdpo;
+  EXEC dbo.sp_check_final_report @f, @cc_dsp_inv;
   EXEC dbo.sp_change_case_status @cc, 'Closed', @cc_sho, 'Closed after the final report', 'Unsolved';
   SELECT @st = cs.status_name FROM cases c JOIN case_statuses cs ON cs.status_id = c.status_id WHERE c.case_id = @cc;
   ROLLBACK TRANSACTION;
@@ -171,7 +171,7 @@ BEGIN TRY EXEC dbo.sp_change_case_status 3, 'Closed', 21, 'Close again', 'Unsolv
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('20 A reopened case needs a new final report before it can close again', CASE WHEN @n = 0 AND @msg LIKE '%needs a final report%' THEN 'PASS' ELSE 'FAIL' END, CONCAT('live reports ', @n, '; ', @msg));
 
--- a suspect in custody blocks closing (Case 2 at Station 1: assigned IO 2 prepares; SDPO Cantt 15 reviews; SHO Gulberg 1 closes)
+-- a suspect in custody blocks closing (Case 2 at Station 1: assigned IO 2 prepares; DSP Inv Cantt 67 reviews; SHO Gulberg 1 closes)
 IF dbo.fn_case_has_open_evidence(2) = 1 OR NOT EXISTS (SELECT 1 FROM cases WHERE case_id = 2 AND status_id IN (3, 4))
    OR NOT EXISTS (SELECT 1 FROM investigation_updates WHERE case_id = 2)
   INSERT @r (test, result, detail) VALUES ('21 A suspect in custody blocks closing the case', 'SKIP', 'case 2 cannot reach that check in the seed');
@@ -180,11 +180,26 @@ BEGIN
   SET @msg = 'no error';
   BEGIN TRANSACTION;
   EXEC dbo.sp_prepare_final_report 2, 'Untraced', 2, 'Offender could not be traced.', @f OUTPUT;
-  EXEC dbo.sp_check_final_report @f, 15;
+  EXEC dbo.sp_check_final_report @f, 67;
   BEGIN TRY EXEC dbo.sp_change_case_status 2, 'Closed', 1, 'Close with suspect in custody', 'Unsolved'; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
   IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
   INSERT @r (test, result, detail) VALUES ('21 A suspect in custody blocks closing the case', CASE WHEN @msg LIKE '%still in custody%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 END
+
+-- NEGATIVE: Operations command (SDPO 16, SP_OPS 56) refused finalreport.review
+SET @msg = 'no error';
+BEGIN TRANSACTION;
+EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
+BEGIN TRY EXEC dbo.sp_check_final_report @f, 16; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+INSERT @r (test, result, detail) VALUES ('22 NEGATIVE: SDPO Operations (16) is refused finalreport.review', CASE WHEN @msg LIKE '%DSP Investigation / SP Investigation%' THEN 'PASS' ELSE 'FAIL' END, @msg);
+
+SET @msg = 'no error';
+BEGIN TRANSACTION;
+EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
+BEGIN TRY EXEC dbo.sp_check_final_report @f, 56; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+INSERT @r (test, result, detail) VALUES ('23 NEGATIVE: SP Operations (56) is refused finalreport.review', CASE WHEN @msg LIKE '%DSP Investigation / SP Investigation%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
 SELECT n, test, result, detail FROM @r ORDER BY n;
 GO

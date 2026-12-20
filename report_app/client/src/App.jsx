@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, getToken, setToken, setExpiredHandler } from './api';
 import Login from './pages/Login';
+import CitizenTrack from './pages/CitizenTrack';
 import Dashboard from './pages/Dashboard';
 import Analytics from './pages/Analytics';
 import Hierarchy from './pages/Hierarchy';
@@ -11,6 +12,7 @@ import Cases from './pages/Cases';
 import CaseDetail from './pages/CaseDetail';
 import { Register, Summons, Custody, Court, Evidence, Officers, Audit, Bail, Flags } from './pages/Lists';
 import Reports from './pages/Reports';
+import WarrantsPO from './pages/WarrantsPO';
 
 const Shield = () => (
   <svg viewBox="0 0 34 38" aria-hidden="true"><path d="M17 1 32 6v11c0 10-6.5 17-15 20C8.5 34 2 27 2 17V6z" fill="#C8963E"/><path d="M17 8l8 3v6c0 5.5-3.4 9.4-8 11-4.6-1.6-8-5.5-8-11v-6z" fill="#112B4F"/></svg>
@@ -22,7 +24,8 @@ const TITLES = {
   summons: 'Summons', custody: 'Custody & Remand', bail: 'Bail Records',
   court: 'Court Calendar', evidence: 'Evidence', register: 'Daily Register (s.155)',
   officers: 'Officers, Ranks & Designations', reports: 'Reports', audit: 'Audit Log',
-  admin: 'Administration'
+  admin: 'Administration',
+  warrants: 'Warrants & Proclaimed Offenders'
 };
 
 const POS_DASH_TITLES = {
@@ -48,8 +51,11 @@ const POS_DASH_TITLES = {
 };
 
 const route = () => {
-  const [page = 'dashboard', id] = (window.location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
-  return { page, id };
+  const raw = window.location.hash.replace(/^#\/?/, '') || 'dashboard';
+  const [pathPart, qsPart] = raw.split('?');
+  const [page = 'dashboard', id] = pathPart.split('/');
+  const params = new URLSearchParams(qsPart || '');
+  return { page, id, etag: id || params.get('etag') || '' };
 };
 
 export default function App() {
@@ -76,6 +82,9 @@ export default function App() {
   }, []);
 
   if (!ready) return null;
+  if (r.page === 'track') {
+    return <CitizenTrack initialEtag={r.etag} onBackToLogin={() => { window.location.hash = user ? '#/dashboard' : '#/'; }} />;
+  }
   if (!user) {
     return <Login onLogin={async u => {
       setUser(u);
@@ -100,6 +109,7 @@ export default function App() {
   const positions = permInfo.positions || [];
   const activePosition = positions.find(x => x.officer_designation_id === Number(activePosId)) || positions[0] || null;
   const activeCode = activePosition?.short_code || user.designation_code || '';
+  const isOpsSummaryOnly = ['SDPO', 'SP_OPS', 'DIG_OPS'].includes(activeCode);
 
   // Permission-driven merged sidebar (shows ONLY pages the signed-in officer is authorized to use)
   const opsItems = [
@@ -114,16 +124,18 @@ export default function App() {
     ...(hasAny('register.daily', 'fir.view', 'station.read', 'subdivision.read', 'district.read')
       ? [['register', 'Daily Register (s.155)']] : []),
     ...(hasAny('case.update_diary', 'station.read', 'subdivision.read', 'district.read')
-      ? [['cases', 'Cases']] : []),
-    ...(hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
+      ? [['cases', isOpsSummaryOnly ? 'Case Summaries' : 'Cases']] : []),
+    ...(!isOpsSummaryOnly && hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
       ? [['summons', 'Summons']] : []),
-    ...(hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
+    ...(!isOpsSummaryOnly && hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['custody', 'Custody & Remand']] : []),
-    ...(hasAny('bail.record', 'station.read', 'subdivision.read', 'district.read')
+          ...(hasAny('warrant.view', 'watchlist.check')
+      ? [['warrants', 'Warrants & POs']] : []),
+    ...(!isOpsSummaryOnly && hasAny('bail.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['bail', 'Bail Records']] : []),
-    ...(hasAny('hearing.record', 'station.read', 'subdivision.read', 'district.read')
+    ...(!isOpsSummaryOnly && hasAny('hearing.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['court', 'Court Calendar']] : []),
-    ...(hasAny('evidence.custody', 'evidence.collect', 'station.read', 'subdivision.read', 'district.read')
+    ...(!isOpsSummaryOnly && hasAny('evidence.custody', 'evidence.collect', 'station.read', 'subdivision.read', 'district.read')
       ? [['evidence', 'Evidence']] : [])
   ];
 
@@ -149,19 +161,20 @@ export default function App() {
   const p = r.page === 'case' ? 'cases' : r.page;
   const dashTitle = POS_DASH_TITLES[activeCode] || 'Dashboard';
   const title = r.page === 'case' ? 'Case ' + r.id : (p === 'dashboard' ? dashTitle : TITLES[p] || 'CaseVault');
-  const isReadOnly = ['AUDIT', 'CPO', 'DIG_OPS', 'IGP'].includes(activeCode);
+  const isReadOnly = ['AUDIT', 'CPO', 'DIG_OPS', 'SDPO', 'SP_OPS', 'IGP'].includes(activeCode);
 
   let body;
-  if (r.page === 'case' && allowedPages.has('cases')) body = <CaseDetail id={r.id} user={user} perms={perms} />;
+  if (r.page === 'case' && allowedPages.has('cases')) body = <CaseDetail id={r.id} user={user} perms={perms} activeCode={activeCode} />;
   else if (p === 'dashboard') body = <Dashboard user={user} perms={perms} activePosition={activePosition} positions={positions} />;
   else if (p === 'analytics' && allowedPages.has('analytics')) body = <Analytics user={user} perms={perms} />;
   else if (p === 'hierarchy' && allowedPages.has('hierarchy')) body = <Hierarchy user={user} />;
   else if (p === 'flags' && allowedPages.has('flags')) body = <Flags />;
   else if (p === 'fir' && allowedPages.has('fir')) body = <Firs perms={perms} />;
   else if (p === 'incidents' && allowedPages.has('incidents')) body = <Incidents user={user} perms={perms} />;
-  else if (p === 'cases' && allowedPages.has('cases')) body = <Cases user={user} perms={perms} />;
-  else if (p === 'summons' && allowedPages.has('summons')) body = <Summons />;
-  else if (p === 'custody' && allowedPages.has('custody')) body = <Custody />;
+  else if (p === 'cases' && allowedPages.has('cases')) body = <Cases user={user} perms={perms} activeCode={activeCode} />;
+  else if (p === 'summons' && allowedPages.has('summons')) body = <Summons perms={perms} />;
+  else if (p === 'custody' && allowedPages.has('custody')) body = <Custody perms={perms} />;
+  else if (p === 'warrants' && allowedPages.has('warrants')) body = <WarrantsPO user={user} perms={perms} />;
   else if (p === 'bail' && allowedPages.has('bail')) body = <Bail />;
   else if (p === 'court' && allowedPages.has('court')) body = <Court />;
   else if (p === 'evidence' && allowedPages.has('evidence')) body = <Evidence user={user} perms={perms} />;

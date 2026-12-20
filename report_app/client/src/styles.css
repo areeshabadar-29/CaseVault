@@ -111,3 +111,158 @@ textarea{min-height:90px;resize:vertical}
 .cv-div-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(17,43,79,.10)}
 .cv-station-pin{background:transparent;border:none}
 .cv-map-host .leaflet-popup-content-wrapper{border-radius:10px;box-shadow:0 10px 26px rgba(17,43,79,.18)}
+
+/* Case Detail: 5-Stage Lifecycle Stepper + Vertical Case Dossier Rail */
+.cv-stepper{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid #E5ECF5;position:relative}
+.cv-step{position:relative;display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;border:1px solid #E2E9F2;background:#F9FBFD;cursor:pointer;text-align:left;font:inherit;transition:all .18s ease}
+.cv-step:hover{border-color:#B5C6DF;background:#F1F6FC;transform:translateY(-1px)}
+.cv-step.done{border-color:#B7E1C4;background:#F3FBF6}
+.cv-step.active{border-color:var(--gold);background:#FFFBF2;box-shadow:0 4px 14px rgba(200,150,62,.16)}
+.cv-step.selected{outline:2px solid var(--navy);outline-offset:1px}
+.cv-step-dot{flex:0 0 28px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:#E6EDF6;color:var(--muted);transition:all .18s ease}
+.cv-step.done .cv-step-dot{background:#16794B;color:#fff}
+.cv-step.active .cv-step-dot{background:var(--navy);color:#fff;box-shadow:0 0 0 3px rgba(200,150,62,.32)}
+.cv-step-txt{min-width:0}
+.cv-step-title{display:block;font-size:12.5px;font-weight:700;color:var(--navy);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-step-sub{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+
+.cv-dossier{display:grid;grid-template-columns:236px minmax(0,1fr);gap:18px;align-items:start}
+.cv-dossier-rail{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 10px;position:sticky;top:74px;box-shadow:0 2px 10px rgba(17,43,79,.04)}
+.cv-dossier-grp{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#74859E;font-weight:700;padding:10px 10px 5px}
+.cv-dossier-grp:first-child{padding-top:2px}
+.cv-dossier-btn{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-bottom:2px;border:none;border-left:3px solid transparent;border-radius:8px;background:transparent;font:inherit;font-size:13.5px;color:#334663;cursor:pointer;text-align:left;transition:all .15s ease}
+.cv-dossier-btn:hover{background:#F3F7FC;color:var(--navy)}
+.cv-dossier-btn.on{background:#EDF3FB;color:var(--navy);font-weight:700;border-left-color:var(--gold)}
+.cv-dossier-cnt{font-size:11px;font-weight:700;min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:#EEF3F9;color:#475467}
+.cv-dossier-btn.on .cv-dossier-cnt{background:var(--navy);color:#fff}
+.cv-dossier-cnt.alert{background:#FDE7E7;color:#B42318}
+.cv-dossier-main{min-width:0}
+@keyframes cvPanelSlide{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:translateX(0)}}
+.cv-dossier-panel{animation:cvPanelSlide .2s ease-out both}
+
+@media (max-width:1080px){.cv-stepper{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:860px){.cv-dossier{grid-template-columns:1fr}.cv-dossier-rail{position:static;display:flex;flex-wrap:wrap;gap:4px}.cv-dossier-grp{width:100%}.cv-dossier-btn{width:auto}}
+
+/* Citizen E-Tag Status Tracker (Task B1 — Navy/Gold Read-Only Portal) */
+.cv-citizen-shell{min-height:100vh;background:linear-gradient(180deg,#0E2342 0,#112B4F 240px,#F3F5F9 240px);padding-bottom:48px}
+.cv-citizen-header{max-width:1020px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.cv-citizen-brand{display:flex;align-items:center;gap:12px;color:#fff}
+.cv-citizen-title{font-size:20px;font-weight:700;letter-spacing:.01em}
+.cv-citizen-sub{font-size:12.5px;color:#C9D5E8}
+.cv-citizen-main{max-width:1020px;margin:0 auto;padding:8px 20px 0}
+.cv-citizen-hero{color:#fff;padding:14px 4px 26px}
+.cv-citizen-badge{display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(200,150,62,.22);border:1px solid rgba(200,150,62,.65);color:#F7DCA4;font-size:11px;font-weight:700;letter-spacing:.1em}
+.cv-citizen-hero h1{font-size:32px;margin:10px 0 8px;color:#fff}
+.cv-citizen-hero p{margin:0;max-width:680px;color:#D5E0F0;font-size:15px}
+.cv-citizen-form-card{border-top:4px solid var(--gold);box-shadow:0 12px 32px rgba(16,35,63,.10)}
+.cv-citizen-inputs{display:grid;grid-template-columns:1.2fr 1.2fr .75fr;gap:14px;align-items:end}
+.cv-citizen-submit-wrap{padding-bottom:1px}
+.cv-citizen-result{border-top:4px solid var(--navy);box-shadow:0 8px 24px rgba(16,35,63,.07)}
+.cv-timeline{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:20px}
+.cv-tl-step{position:relative;display:flex;flex-direction:column;gap:8px;padding:14px 12px;border-radius:10px;border:1px solid #DDE5F0;background:#F8FAFD;transition:transform .15s ease}
+.cv-tl-step.done{border-color:#B7DFC5;background:#F3FBF6}
+.cv-tl-step.active{border-color:var(--gold);background:#FFFBF0;box-shadow:0 6px 18px rgba(200,150,62,.18)}
+.cv-tl-step.na{border-style:dashed;opacity:.7;background:#F7F8FA}
+.cv-tl-dot{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:#E2E9F3;color:var(--muted)}
+.cv-tl-step.done .cv-tl-dot{background:var(--navy);color:#F7DCA4;border:2px solid var(--gold)}
+.cv-tl-step.active .cv-tl-dot{background:var(--gold);color:#fff;box-shadow:0 0 0 4px rgba(200,150,62,.28)}
+.cv-tl-title{font-size:13.5px;font-weight:700;color:var(--navy);line-height:1.25}
+.cv-tl-sub{font-size:12px;color:var(--muted);line-height:1.35;margin-top:2px}
+.cv-citizen-kv{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:16px;border-radius:10px;background:#F7F9FC;border:1px solid var(--line)}
+.cv-citizen-kv div small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.cv-citizen-kv div strong{font-size:14.5px;color:var(--navy)}
+.cv-privacy-shield{margin-top:16px;padding:11px 14px;border-radius:8px;background:#EEF4FC;border:1px solid #C8DBF4;color:#1A3A66;font-size:13.5px}
+.cv-citizen-demo{text-align:center;font-size:13px;color:var(--muted);margin-top:10px;line-height:1.6}
+.cv-citizen-demo code{background:#E8EEF7;color:var(--navy);padding:2px 6px;border-radius:5px;font-weight:600}
+.cv-etag-box{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px 16px;border-radius:10px;background:#FFFBF0;border:2px dashed var(--gold)}
+.cv-etag-box small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+@media (max-width:860px){.cv-citizen-inputs{grid-template-columns:1fr}.cv-timeline{grid-template-columns:1fr}.cv-citizen-kv{grid-template-columns:1fr 1fr}}
+@media (max-width:520px){.cv-citizen-kv,.cv-etag-box{grid-template-columns:1fr}}
+
+/* Official Printable Police Documents (Task B3 — A4 Portrait + @media print) */
+.cv-print-backdrop{position:fixed;inset:0;z-index:50;background:rgba(12,26,48,.78);overflow:auto;display:flex;flex-direction:column}
+.cv-print-toolbar{position:sticky;top:0;z-index:5;background:var(--navy);border-bottom:2px solid var(--gold);padding:10px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cv-print-canvas{padding:24px 16px 48px;flex:1}
+.cv-a4-sheet{width:210mm;max-width:100%;min-height:270mm;margin:0 auto;background:#fff;color:#111;padding:14mm 15mm;box-shadow:0 18px 50px rgba(0,0,0,.35);border:1px solid #CFD8E6;font-size:13px;line-height:1.45}
+.cv-doc-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:12px;border-bottom:3px double var(--navy);margin-bottom:14px}
+.cv-doc-header-left{display:flex;gap:12px;align-items:flex-start;flex:1}
+.cv-doc-dept{font-size:10.5px;letter-spacing:.14em;font-weight:700;color:var(--gold)}
+.cv-doc-title{font-size:19px;font-weight:700;color:var(--navy);margin:2px 0}
+.cv-doc-sub{font-size:12px;color:#334663;font-weight:600}
+.cv-doc-jurisdiction{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;font-size:11.5px;color:#1F2937}
+.cv-doc-addr{font-size:11px;color:#5E6B80;margin-top:3px}
+.cv-doc-qr{flex:0 0 auto;text-align:center;border:1px solid #CBD5E4;border-radius:8px;padding:6px 8px;background:#FAFBFD;min-width:116px}
+.cv-doc-qr img{display:block;margin:0 auto}
+.cv-doc-qr-ph{width:96px;height:96px;margin:0 auto;display:grid;place-items:center;background:#EEF2F7;color:var(--muted);font-weight:700}
+.cv-doc-qr-meta{font-size:10px;line-height:1.35;margin-top:4px;color:var(--navy)}
+.cv-doc-qr-url{color:#5E6B80;font-size:9.5px}
+.cv-doc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 12px;padding:10px 12px;border:1px solid #D4DCE8;border-radius:6px;background:#FAFBFD;margin-bottom:12px}
+.cv-doc-grid small{display:block;font-size:9.5px;letter-spacing:.07em;text-transform:uppercase;color:#5E6B80;margin-bottom:2px}
+.cv-doc-grid b{font-size:12.5px;color:#10233F}
+.cv-doc-section-title{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--navy);border-bottom:1.5px solid var(--gold);padding-bottom:3px;margin:14px 0 8px}
+.cv-doc-box{border:1px solid #CBD5E4;border-radius:6px;padding:10px 12px;margin-bottom:10px;background:#fff}
+.cv-doc-warn{border-color:#E5B85A;background:#FFFBF0}
+.cv-doc-highlight{border:1.5px solid var(--navy);background:#F8FAFE}
+.cv-doc-box-lbl{font-size:10.5px;font-weight:700;text-transform:uppercase;color:#8A5A00;margin-bottom:4px}
+.cv-doc-appear-banner{display:grid;grid-template-columns:1fr 1.6fr;gap:12px;padding:10px 12px;border-radius:6px;background:#112B4F;color:#fff}
+.cv-doc-appear-banner small{display:block;font-size:9.5px;letter-spacing:.1em;color:#F3D28B}
+.cv-doc-appear-banner strong{font-size:15px}
+.cv-doc-table{width:100%;border-collapse:collapse;margin-bottom:12px;font-size:12px}
+.cv-doc-table th{background:#EFF3F9;color:var(--navy);border:1px solid #C5D0E0;padding:6px 8px;font-size:10.5px}
+.cv-doc-table td{border:1px solid #D4DCE8;padding:6px 8px}
+.cv-doc-chain{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.cv-doc-chain-step{border:1px solid #C5D0E0;border-radius:6px;padding:8px 9px;background:#FAFBFD;font-size:11.5px}
+.cv-doc-chain-badge{font-size:10px;font-weight:700;text-transform:uppercase;color:var(--navy);border-bottom:1px solid var(--gold);padding-bottom:3px;margin-bottom:5px}
+.cv-doc-court-box{border:1.5px solid var(--navy);background:#FCFDFE}
+.cv-doc-sign-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+.cv-doc-sign-box{border:1px solid #C5D0E0;border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between;min-height:112px}
+.cv-doc-sign-role{font-size:10.5px;font-weight:700;text-transform:uppercase;color:var(--navy);margin-bottom:6px}
+.cv-doc-sign-meta{font-size:11.5px;color:#334663;line-height:1.45}
+.cv-doc-sign-line{margin-top:22px;padding-top:5px;border-top:1px solid #111;font-size:11px;font-weight:600;text-align:center;color:#111}
+
+@page{size:A4 portrait;margin:10mm}
+@media print{
+  body{background:#fff!important}
+  body.cv-printing-doc #root,.no-print{display:none!important}
+  .cv-print-backdrop{position:static!important;background:#fff!important;overflow:visible!important;display:block!important}
+  .cv-print-canvas{padding:0!important}
+  .cv-a4-sheet{width:100%!important;min-height:auto!important;margin:0!important;padding:0!important;border:none!important;box-shadow:none!important}
+  .cv-doc-appear-banner{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+/* 14-Day Challan SLA Scorecard Widget (Task B4) */
+.cv-sla-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+.cv-sla-box{border:1px solid var(--line);border-top:4px solid var(--navy);border-radius:10px;padding:10px 12px;background:#FAFBFD}
+.cv-sla-box small{display:block;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.cv-sla-box b{font-family:Georgia,serif;font-size:26px;color:var(--navy)}
+.cv-sla-box.sla-green{border-top-color:#17663A;background:#F3FBF6}
+.cv-sla-box.sla-green b{color:#17663A}
+.cv-sla-box.sla-blue{border-top-color:#1F4E8C;background:#F2F7FE}
+.cv-sla-box.sla-blue b{color:#1F4E8C}
+.cv-sla-box.sla-amber{border-top-color:#C8963E;background:#FFFBF0}
+.cv-sla-box.sla-amber b{color:#8A5A00}
+.cv-sla-box.sla-orange{border-top-color:#C2410C;background:#FFF7ED}
+.cv-sla-box.sla-orange b{color:#9A3412}
+.cv-sla-box.sla-red{border-top-color:#A52A2A;background:#FDF2F2}
+.cv-sla-box.sla-red b{color:#A52A2A}
+.cv-sla-bar-wrap{margin-bottom:14px}
+.cv-sla-bar{height:9px;border-radius:99px;background:#E6ECF5;overflow:hidden}
+.cv-sla-bar i{display:block;height:100%;border-radius:99px;transition:width .3s ease}
+.sla-fill-green{background:#17663A}
+.sla-fill-amber{background:#C8963E}
+.sla-fill-red{background:#A52A2A}
+@media (max-width:960px){.cv-sla-grid{grid-template-columns:repeat(2,1fr)}}
+
+/* Task B5: Human-in-the-Loop AI Section Assist & Interactive SVG Case-Link Graph */
+.cv-ai-box{border:1px solid #E5CFA3;background:#FFFDF6;border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.cv-ai-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid #E3E8F0;border-radius:8px;background:#fff;margin-bottom:6px}
+.cv-ai-item:last-child{margin-bottom:0}
+.cv-graph-wrap{border:1px solid var(--line);border-radius:10px;background:radial-gradient(circle at 50% 50%,#FFFFFF 0%,#F7FAFE 100%);overflow-x:auto;padding:8px}
+.cv-graph-svg{width:100%;min-width:640px;height:auto;display:block}
+.cv-graph-col-lbl{font-size:10px;font-weight:700;letter-spacing:.12em;fill:#74859E}
+.cv-graph-node{cursor:pointer;transition:opacity .15s ease}
+.cv-graph-node:hover{opacity:.88}
+.cv-graph-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12.5px;color:var(--muted)}
+.cv-graph-legend span{display:inline-flex;align-items:center;gap:6px}
+.cv-graph-legend i{display:inline-block;width:13px;height:13px;border-radius:4px;border:2px solid}
+.cv-graph-inspector{margin-top:12px;padding:12px 14px;border-radius:10px;background:#F7F9FC;border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}

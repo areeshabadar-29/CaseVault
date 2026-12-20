@@ -139,3 +139,48 @@ BEGIN
   RETURN 0;
 END;
 GO
+
+-- dbo.fn_beat_area_id(@officer_id)
+-- Returns the assigned beat area_id for an Active Beat Officer (NULL otherwise).
+CREATE OR ALTER FUNCTION dbo.fn_beat_area_id (@officer_id INT)
+RETURNS INT
+AS
+BEGIN
+  IF @officer_id IS NULL RETURN NULL;
+  DECLARE @area INT = NULL;
+  SELECT TOP 1 @area = od.area_id
+  FROM dbo.officers o
+  JOIN dbo.officer_designations od ON od.officer_id = o.officer_id AND od.is_current = 1
+  JOIN dbo.designations d          ON d.designation_id = od.designation_id
+  WHERE o.officer_id = @officer_id
+    AND o.duty_status = 'Active'
+    AND d.short_code = 'BEAT'
+  ORDER BY od.officer_designation_id DESC;
+  RETURN @area;
+END;
+GO
+
+-- dbo.fn_officer_in_beat_area(@officer_id, @area_id)
+-- Returns 1 only when the Active Beat Officer is explicitly assigned to @area_id (fails closed if area_id is NULL).
+CREATE OR ALTER FUNCTION dbo.fn_officer_in_beat_area (
+  @officer_id INT,
+  @area_id    INT
+)
+RETURNS BIT
+AS
+BEGIN
+  IF @officer_id IS NULL OR @area_id IS NULL RETURN 0;
+  IF EXISTS (
+    SELECT 1
+    FROM dbo.officers o
+    JOIN dbo.officer_designations od ON od.officer_id = o.officer_id AND od.is_current = 1
+    JOIN dbo.designations d          ON d.designation_id = od.designation_id
+    WHERE o.officer_id = @officer_id
+      AND o.duty_status = 'Active'
+      AND d.short_code = 'BEAT'
+      AND od.area_id = @area_id
+  )
+    RETURN 1;
+  RETURN 0;
+END;
+GO

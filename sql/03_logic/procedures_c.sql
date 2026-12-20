@@ -124,11 +124,16 @@ GO
 
 -- sp_record_statement: only an officer with an active assignment on the participant's case
 -- may record a statement (U46). Statements are never edited; a correction is a new row (U47).
+-- Phase 3: supports statement_type ('Witness-161','Suspect-161','Complainant-161','Confession-164');
+-- Confession-164 requires a named magistrate or court.
 CREATE OR ALTER PROCEDURE dbo.sp_record_statement
-  @participant_id INT,
-  @officer_id     INT,
-  @statement_text NVARCHAR(MAX),
-  @statement_id   INT OUTPUT
+  @participant_id  INT,
+  @officer_id      INT,
+  @statement_text  NVARCHAR(MAX),
+  @statement_id    INT = NULL OUTPUT,
+  @statement_type  VARCHAR(25)  = 'Witness-161',
+  @court_id        INT          = NULL,
+  @magistrate_name VARCHAR(100) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -139,6 +144,16 @@ BEGIN
     IF @statement_text IS NULL OR LEN(LTRIM(RTRIM(@statement_text))) = 0
       THROW 50321, 'A statement cannot be empty.', 1;
 
+    SET @statement_type = ISNULL(NULLIF(LTRIM(RTRIM(@statement_type)), ''), 'Witness-161');
+    IF @statement_type NOT IN ('Witness-161', 'Suspect-161', 'Complainant-161', 'Confession-164')
+      THROW 50510, 'Statement type must be Witness-161, Suspect-161, Complainant-161, or Confession-164.', 1;
+
+    DECLARE @clean_mag VARCHAR(100) = NULLIF(LTRIM(RTRIM(@magistrate_name)), '');
+    IF @court_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.courts WHERE court_id = @court_id)
+      THROW 50330, 'The court does not exist.', 1;
+    IF @statement_type = 'Confession-164' AND @court_id IS NULL AND @clean_mag IS NULL
+      THROW 50511, 'A CrPC s.164 confession may only be recorded when a magistrate or court is named.', 1;
+
     DECLARE @case_id INT = (SELECT case_id FROM case_participants WHERE participant_id = @participant_id);
     IF @case_id IS NULL
       THROW 50322, 'Participant not found.', 1;
@@ -147,10 +162,12 @@ BEGIN
     IF dbo.fn_has_active_assignment(@officer_id, @case_id) = 0
       THROW 50324, 'Only an officer assigned to the case may record a statement.', 1;
 
+    DECLARE @sec_ref VARCHAR(20) = CASE WHEN @statement_type = 'Confession-164' THEN 'CrPC s.164' ELSE 'CrPC s.161' END;
+
     BEGIN TRANSACTION;
 
-    INSERT INTO statements (participant_id, recorded_by, statement_text, recorded_at)
-    VALUES (@participant_id, @officer_id, @statement_text, SYSDATETIME());
+    INSERT INTO statements (participant_id, recorded_by, statement_text, recorded_at, section_ref, statement_type, court_id, magistrate_name)
+    VALUES (@participant_id, @officer_id, @statement_text, SYSDATETIME(), @sec_ref, @statement_type, @court_id, @clean_mag);
     SET @statement_id = SCOPE_IDENTITY();
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM user_accounts WHERE officer_id = @officer_id AND is_active = 1);

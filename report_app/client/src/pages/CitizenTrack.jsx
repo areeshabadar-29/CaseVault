@@ -131,7 +131,7 @@ export default function CitizenTrack({ initialEtag = '', onBackToLogin }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           etag_code: etag.trim().toUpperCase(),
-          cnic_last4_or_pin: cred.trim()
+          pin: cred.trim()
         })
       });
       let data = null;
@@ -177,8 +177,8 @@ export default function CitizenTrack({ initialEtag = '', onBackToLogin }) {
           <span className="cv-citizen-badge">READ-ONLY TRANSPARENCY PORTAL</span>
           <h1 className="serif">Track Your Police Complaint or FIR Progress</h1>
           <p>
-            Enter the <b>Complaint E-Tag</b> printed on your Front Desk receipt together with the{' '}
-            <b>last 4 digits of your CNIC</b> (or your <b>6-digit receipt PIN</b>) to view live progress.
+            Enter the <b>Complaint E-Tag</b> printed on your Front Desk receipt together with your{' '}
+            <b>6-digit receipt PIN</b> to view live progress.
           </p>
         </section>
 
@@ -198,12 +198,14 @@ export default function CitizenTrack({ initialEtag = '', onBackToLogin }) {
                 </span>
               </label>
               <label className="f" style={{ marginBottom: 0 }}>
-                CNIC Last 4 Digits or 6-Digit Receipt PIN *
+                6-Digit Receipt PIN *
                 <span className="ctl">
                   <input
                     required
                     type="password"
-                    placeholder="e.g. 0011 or 100001"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="e.g. 100001"
                     value={cred}
                     onChange={e => setCred(e.target.value)}
                   />
@@ -303,7 +305,7 @@ export default function CitizenTrack({ initialEtag = '', onBackToLogin }) {
 
         <div className="cv-citizen-demo">
           <b>Sample Lahore Demo E-Tags:</b>{' '}
-          <code>LHR-GLB-2026-000001</code> (CNIC last 4: <b>0011</b> or PIN: <b>100001</b> — Gulberg FIR 1/2026) ·{' '}
+          <code>LHR-GLB-2026-000001</code> (PIN: <b>100001</b> — Gulberg FIR 1/2026) ·{' '}
           <code>LHR-MDT-2026-000009</code> (PIN: <b>100009</b> — Under SHO Review) ·{' '}
           <code>LHR-GLB-2026-000013</code> (PIN: <b>100013</b> — Anonymous, Daily Register s.155)
         </div>

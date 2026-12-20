@@ -109,13 +109,14 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     },
     {
       username: 'tariq.mahmood', label: 'SHO Gulberg (Inspector)',
-      expectedPerms: ['incident.review', 'fir.register', 'case.assign', 'case.close', 'finalreport.forward', 'custody.supervise', 'station.read'],
+      expectedPerms: ['incident.review', 'fir.register', 'case.assign', 'case.reassign', 'case.close', 'custody.supervise', 'station.read'],
       allowGets: ['/dashboard', '/incidents', '/cases', '/fir', '/custody', '/analytics', '/hotspots', '/officers', '/leaves'],
       forbidGets: ['/audit', '/admin/users'],
       forbidPosts: [
         ['/cases/1/diary', { update_note: 'SHO not IO' }],
         ['/cases/1/evidence', { description: 'SHO not IO' }],
         ['/cases/1/final-reports', { report_type: 'Untraced', summary: 'x' }],
+        ['/final-reports/1/forward', {}],
         ['/final-reports/1/check', {}],
         ['/final-reports/1/approve', {}],
         ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 5 }]
@@ -179,19 +180,22 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       ]
     },
     {
-      username: 'sdpo.cantt', label: 'SDPO Cantt Circle (DSP)',
-      expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'analytics.subdivision', 'hotspots.subdivision'],
-      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/leaves'],
-      forbidGets: ['/audit', '/admin/users'],
+      username: 'sdpo.cantt', label: 'SDPO Cantt Circle (DSP Ops)',
+      expectedPerms: ['subdivision.read', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
+      allowGets: ['/dashboard', '/cases', '/cases/1/summary', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/leaves'],
+      forbidGets: ['/audit', '/admin/users', '/cases/1/statements', '/cases/1/bail', '/cases/1/links', '/cases/1/teams', '/cases/1/transfers', '/cases/1/graph', '/evidence', '/bail', '/summons'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }],
+        ['/final-reports/1/check', {}],
         ['/final-reports/1/approve', {}],
         ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 15 }]
       ]
     },
     {
       username: 'imran.sheikh', label: 'SP Investigation (SP)',
-      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'team.create', 'case.reassign', 'analytics.district', 'hotspots.district'],
+      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'team.create', 'case.reassign', 'case.close', 'analytics.district', 'hotspots.district'],
       allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers'],
       forbidGets: ['/audit', '/admin/users'],
       forbidPosts: [
@@ -200,12 +204,17 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       ]
     },
     {
-      username: 'sp.operations', label: 'SP Operations (SP)',
-      expectedPerms: ['district.read', 'finalreport.approve', 'team.create', 'analytics.district', 'hotspots.district'],
-      allowGets: ['/dashboard', '/cases', '/analytics', '/hotspots'],
-      forbidGets: ['/audit', '/admin/users'],
+      username: 'sp.operations', label: 'SP Operations (SP Ops)',
+      expectedPerms: ['district.read', 'subdivision.read', 'workload.view', 'fir.view', 'analytics.district', 'hotspots.district'],
+      allowGets: ['/dashboard', '/cases', '/cases/1/summary', '/analytics', '/hotspots'],
+      forbidGets: ['/audit', '/admin/users', '/cases/1/statements', '/cases/1/bail', '/evidence'],
       forbidPosts: [
-        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }]
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }],
+        ['/final-reports/1/check', {}],
+        ['/final-reports/1/approve', {}],
+        ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 56 }]
       ]
     },
     {
@@ -261,10 +270,10 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       ]
     },
     {
-      username: 'dig.ops.lahore', label: 'DIG Operations Lahore (Read-Only)',
+      username: 'dig.ops.lahore', label: 'DIG Operations Lahore (Summary-Only)',
       expectedPerms: ['district.read', 'analytics.district', 'hotspots.district', 'workload.view', 'fir.view', 'audit.view'],
-      allowGets: ['/dashboard', '/hierarchy', '/cases', '/analytics', '/hotspots', '/officers', '/audit'],
-      forbidGets: ['/admin/users'],
+      allowGets: ['/dashboard', '/hierarchy', '/cases', '/cases/1/summary', '/analytics', '/hotspots', '/officers', '/audit'],
+      forbidGets: ['/admin/users', '/cases/1/statements', '/cases/1/bail', '/evidence'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
@@ -273,7 +282,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     },
     {
       username: 'dig.inv.lahore', label: 'DIG Investigation Lahore',
-      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'case.reassign', 'team.create', 'analytics.district', 'hotspots.district', 'audit.view'],
+      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'case.reassign', 'case.close', 'team.create', 'analytics.district', 'hotspots.district', 'audit.view'],
       allowGets: ['/dashboard', '/hierarchy', '/cases', '/analytics', '/hotspots', '/officers', '/audit'],
       forbidGets: ['/admin/users'],
       forbidPosts: [
@@ -283,7 +292,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     },
     {
       username: 'dsp.inv.modeltown', label: 'DSP Investigation Model Town',
-      expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
+      expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'case.close', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
       allowGets: ['/dashboard', '/hierarchy', '/cases', '/fir', '/analytics', '/hotspots', '/officers'],
       forbidGets: ['/audit', '/admin/users'],
       forbidPosts: [
@@ -355,6 +364,39 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
   const dspInv = await login('dsp.inv.modeltown');
   const dspOut = await req('GET', '/cases/1/statements', dspInv.token);
   record('dsp.inv.modeltown', 'DSP Inv Model Town (Scope)', 'SCOPE GET /cases/1/statements', '404', String(dspOut.status), dspOut.status === 404);
+
+  // Phase 1 Item 3: Operations command (SDPO, SP_OPS, DIG_OPS) gets summary-only on GET /cases/:id (no names/statements/evidence/diary)
+  for (const opsUser of ['sdpo.cantt', 'sp.operations', 'dig.ops.lahore']) {
+    const auth = await login(opsUser);
+    const det = await req('GET', '/cases/1', auth.token);
+    const isSummaryOnly = det.status === 200 && det.data?.summary_only === true && Boolean(det.data?.case?.case_id) &&
+      !det.data.participants && !det.data.statements && !det.data.evidence && !det.data.updates && !det.data.case.primary_officer;
+    record(opsUser, 'Operations Summary-Only', 'SUMMARY GET /cases/1', 'summary', det.data?.summary_only ? 'summary' : 'full', isSummaryOnly);
+  }
+
+  // Phase 1 Item 5: Two Beat Officers in same station (Area 1 Gulberg vs Area 2 Garden Town) see strictly disjoint beat areas
+  const b1 = await login('beat.gulberg');
+  const b2 = await login('beat.gardentown');
+  const [b1Dash, b2Dash, b1Hot, b2Hot, b1Br, b2Br, b1An, b2An] = await Promise.all([
+    req('GET', '/dashboard', b1.token),
+    req('GET', '/dashboard', b2.token),
+    req('GET', '/hotspots', b1.token),
+    req('GET', '/hotspots', b2.token),
+    req('GET', '/beat-reports', b1.token),
+    req('GET', '/beat-reports', b2.token),
+    req('GET', '/analytics', b1.token),
+    req('GET', '/analytics', b2.token)
+  ]);
+  const b1OnlyA1 = b1Dash.status === 200 && b1Hot.status === 200 && b1Br.status === 200 && b1An.status === 200 &&
+    (b1Dash.data.beatAreaIncidents || []).length > 0 && (b1Dash.data.beatAreaIncidents || []).every(x => x.area_id === 1) &&
+    (b1Hot.data.byArea || []).every(x => x.area_id === 1) &&
+    (b1Br.data || []).length > 0 && (b1Br.data || []).every(x => x.area_id === 1);
+  const b2OnlyA2 = b2Dash.status === 200 && b2Hot.status === 200 && b2Br.status === 200 && b2An.status === 200 &&
+    (b2Dash.data.beatAreaIncidents || []).length > 0 && (b2Dash.data.beatAreaIncidents || []).every(x => x.area_id === 2) &&
+    (b2Hot.data.byArea || []).every(x => x.area_id === 2) &&
+    (b2Br.data || []).length > 0 && (b2Br.data || []).every(x => x.area_id === 2);
+  record('beat.gulberg', 'Beat Area 1 (Gulberg)', 'BEAT SCOPE dash/hot/br/an', 'Area 1', b1OnlyA1 ? 'Area 1' : 'LEAK', b1OnlyA1);
+  record('beat.gardentown', 'Beat Area 2 (Garden Town)', 'BEAT SCOPE dash/hot/br/an', 'Area 2', b2OnlyA2 ? 'Area 2' : 'LEAK', b2OnlyA2);
 
   // Print clean PASS/FAIL table
   const pad = (s, n) => String(s).slice(0, n).padEnd(n, ' ');

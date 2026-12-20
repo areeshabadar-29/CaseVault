@@ -113,8 +113,8 @@ INSERT @r (test, result, detail) VALUES ('16 A remand with an unknown court is r
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
-EXEC dbo.sp_check_final_report @f, 16;
-EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 23, NULL, 'Accepted', 1;
+EXEC dbo.sp_check_final_report @f, 68;
+EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 70, NULL, 'Accepted', 1;
 SELECT @n = COUNT(*) FROM final_reports WHERE report_id = @f AND court_id = 1;
 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('17 A magistrate decision stores the court', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows ', @n));

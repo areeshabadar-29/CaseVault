@@ -70,6 +70,7 @@
 :r sql/02_seed/20_seed_fyp_dual_wing_lahore.sql
 -- Member B FYP Seed
 :r sql/02_seed/21_seed_fyp_b.sql
+:r sql/02_seed/22_seed_phase1_wing_officers.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -113,8 +114,10 @@
 :r sql/03_logic/triggers_a_after_merge.sql
 -- Member B FYP Logic
 :r sql/03_logic/views_fyp_b.sql
+:r sql/03_logic/views_phase1_permissions.sql
 :r sql/03_logic/procedures_fyp_b.sql
 :r sql/03_logic/triggers_fyp_b.sql
+:r sql/03_logic/triggers_phase1_permissions.sql
 
 :r sql/04_queries/indexes_a.sql
 :r sql/04_queries/indexes_c.sql

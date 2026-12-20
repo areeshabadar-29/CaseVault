@@ -1,7 +1,7 @@
 -- procedures_pakistan_b.sql  (Phase 10, Member B)
 -- New stored procedures for Pakistani police procedure:
 --   sp_record_complaint           (Reporting Officer / Muharrir or Duty Officer records complaint & draft sections)
---   sp_forward_final_report       (SHO forwards IO's s.173 final report to SDPO for review)
+--   sp_forward_final_report       (In-Charge Investigation forwards IO's s.173 final report to DSP Investigation for review)
 --   sp_record_bail_application    (Record Pre-arrest / Post-arrest bail petition filed in court)
 --   sp_record_bail_decision       (Record court's bail outcome; system never grants bail)
 --   sp_link_cases_coordination    (Record related cases in case_links for IO coordination; never merges FIRs)
@@ -86,7 +86,7 @@ BEGIN
 END;
 GO
 
--- 2. sp_forward_final_report: SHO forwards IO's s.173 report to SDPO (DSP or above) for review
+-- 2. sp_forward_final_report: In-Charge Investigation forwards IO's s.173 report to DSP Investigation for review
 CREATE OR ALTER PROCEDURE dbo.sp_forward_final_report
   @report_id    INT,
   @forwarded_by INT
@@ -107,15 +107,15 @@ BEGIN
     IF @case_id IS NULL
       THROW 50310, 'The final report does not exist.', 1;
     IF @fwd_at IS NOT NULL
-      THROW 50358, 'This final report has already been forwarded by the SHO.', 1;
+      THROW 50358, 'This final report has already been forwarded by In-Charge Investigation.', 1;
     IF @chk_at IS NOT NULL
-      THROW 50311, 'This final report has already been reviewed by the SDPO.', 1;
+      THROW 50311, 'This final report has already been reviewed by DSP Investigation / SP Investigation.', 1;
     IF @forwarded_by = @prep_by
       THROW 50358, 'An officer cannot forward their own final report.', 1;
     IF dbo.fn_officer_can(@forwarded_by, 'finalreport.forward') = 0
-      THROW 50358, 'Only an Active SHO with finalreport.forward permission can forward a final report to the SDPO.', 1;
+      THROW 50358, 'Only an Active In-Charge Investigation with finalreport.forward permission can forward a final report to DSP Investigation.', 1;
     IF dbo.fn_officer_can_in_station(@forwarded_by, 'finalreport.forward', dbo.fn_case_station_id(@case_id)) = 0
-      THROW 50361, 'Scope denied: SHO can only forward final reports for cases at their own station.', 1;
+      THROW 50361, 'Scope denied: In-Charge Investigation can only forward final reports for cases at their own station.', 1;
 
     DECLARE @now DATETIME2(0) = SYSDATETIME();
     UPDATE dbo.final_reports
@@ -124,7 +124,7 @@ BEGIN
     WHERE report_id = @report_id;
 
     INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
-    VALUES (@case_id, @forwarded_by, NULL, NULL, 'Final report forwarded by SHO to SDPO for review.');
+    VALUES (@case_id, @forwarded_by, NULL, NULL, 'Final report forwarded by In-Charge Investigation to DSP Investigation for review.');
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @forwarded_by);
     EXEC dbo.sp_write_audit @user_id, 'FORWARD_FINAL_REPORT', 'final_reports', @report_id;
@@ -167,7 +167,7 @@ BEGIN
     IF NOT (dbo.fn_officer_can(@recorded_by, 'bail.record') = 1 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 1)
        AND dbo.fn_officer_can_in_station(@recorded_by, 'bail.record', @case_st) = 0
        AND dbo.fn_officer_can_in_station(@recorded_by, 'finalreport.review', @case_st) = 0
-      THROW 50372, 'Only an in-scope SHO, SDPO, SP, or an IO assigned to the case with bail.record permission can record a bail application.', 1;
+      THROW 50372, 'Only an in-scope SHO, In-Charge Investigation, DSP Investigation, SP Investigation, or an IO assigned to the case with bail.record permission can record a bail application.', 1;
 
     SET @application_date = ISNULL(@application_date, CAST(SYSDATETIME() AS DATE));
 
@@ -220,7 +220,7 @@ BEGIN
     IF NOT (dbo.fn_officer_can(@recorded_by, 'bail.record') = 1 AND dbo.fn_has_active_assignment(@recorded_by, @case_id) = 1)
        AND dbo.fn_officer_can_in_station(@recorded_by, 'bail.record', @case_st) = 0
        AND dbo.fn_officer_can_in_station(@recorded_by, 'finalreport.review', @case_st) = 0
-      THROW 50372, 'Only an in-scope SHO, SDPO, SP, or an IO assigned to the case with bail.record permission can record a court bail decision.', 1;
+      THROW 50372, 'Only an in-scope SHO, In-Charge Investigation, DSP Investigation, SP Investigation, or an IO assigned to the case with bail.record permission can record a court bail decision.', 1;
 
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
     IF @decided_on < @app_date
@@ -282,11 +282,11 @@ BEGIN
        AND dbo.fn_officer_can_in_station(@linked_by, 'case.status', @c2_st) = 0
        AND dbo.fn_officer_can_in_station(@linked_by, 'case.reassign', @c1_st) = 0
        AND dbo.fn_officer_can_in_station(@linked_by, 'case.reassign', @c2_st) = 0
-      THROW 50382, 'Only an IO assigned to one of these cases (case.link) or an in-scope SHO, SDPO, or SP can link related cases.', 1;
+      THROW 50382, 'Only an IO assigned to one of these cases (case.link) or an in-scope In-Charge Investigation, SHO, DSP Investigation, or SP Investigation can link related cases.', 1;
     IF @status IN ('Confirmed', 'Disproved')
        AND (@approved_by IS NULL
             OR (dbo.fn_officer_can(@approved_by, 'case.status') = 0 AND dbo.fn_officer_can(@approved_by, 'case.reassign') = 0))
-      THROW 50383, 'Confirming or disproving a case link requires Active SHO, SDPO, or SP approval.', 1;
+      THROW 50383, 'Confirming or disproving a case link requires Active In-Charge Investigation, SHO, DSP Investigation, or SP Investigation approval.', 1;
 
     DECLARE @lo INT = CASE WHEN @case_id_1 < @case_id_2 THEN @case_id_1 ELSE @case_id_2 END;
     DECLARE @hi INT = CASE WHEN @case_id_1 < @case_id_2 THEN @case_id_2 ELSE @case_id_1 END;
@@ -353,9 +353,9 @@ BEGIN
     DECLARE @team_st INT = dbo.fn_case_station_id(@case_id);
     IF dbo.fn_officer_can_in_station(@sho_approved_by, 'case.assign', @team_st) = 0
        AND dbo.fn_officer_can_in_station(@sho_approved_by, 'case.reassign', @team_st) = 0
-      THROW 50376, 'SHO approval must come from an Active in-scope SHO with case.assign permission.', 1;
+      THROW 50376, 'Station-level approval must come from an Active in-scope In-Charge Investigation or SHO with case.assign permission.', 1;
     IF dbo.fn_officer_can_in_station(@sp_approved_by, 'team.create', @team_st) = 0
-      THROW 50377, 'SP-level approval (team.create permission, rank SP or above) is required to constitute a Specialized Team or JIT.', 1;
+      THROW 50377, 'SP Investigation / DIG Investigation approval (team.create permission) is required to constitute a Specialized Team or JIT.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @officer_id AND duty_status = 'Active')
       THROW 50379, 'Only an Active officer can be added to a case team or JIT.', 1;
 

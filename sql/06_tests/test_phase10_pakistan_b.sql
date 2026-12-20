@@ -57,10 +57,10 @@ BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('2.4 NEGATIVE: Constable cannot be assigned SHO designation (50386)', CASE WHEN @err = 50386 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
--- Positive designation change preserves old row as is_current = 0
+-- Positive designation change preserves old row as is_current = 0 (Officer 26 is Investigation wing -> In-Charge Investigation designation 15)
 BEGIN TRANSACTION;
 DECLARE @od_before INT = (SELECT COUNT(*) FROM dbo.officer_designations WHERE officer_id = 26);
-EXEC dbo.sp_assign_officer_designation 26, 2, 4, 2, 1, 9, 'Temporary Duty Officer rotation';
+EXEC dbo.sp_assign_officer_designation 26, 15, 4, 2, 1, 9, 'Temporary In-Charge Investigation rotation';
 SELECT @n = COUNT(*) FROM dbo.officer_designations WHERE officer_id = 26;
 SELECT @n2 = COUNT(*) FROM dbo.officer_designations WHERE officer_id = 26 AND is_current = 1;
 ROLLBACK TRANSACTION;
@@ -266,7 +266,7 @@ BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.7 NEGATIVE: IO cannot assign officers to a case; SHO authority required (50102)', CASE WHEN @err = 50102 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
--- 5.8 Final report chain: assigned IO (officer 12) prepares -> SHO Anarkali (23) forwards -> SDPO City (16) reviews; self-forward & Inspector review blocked!
+-- 5.8 Final report chain: assigned IO (officer 12) prepares -> IC_INV Anarkali (70) forwards -> DSP_INV City (68) reviews; self-forward & Inspector review blocked!
 DECLARE @err_self_fwd INT = 0, @err_insp_chk INT = 0;
 
 BEGIN TRANSACTION;
@@ -276,17 +276,17 @@ IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Challan', 12, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
-EXEC dbo.sp_forward_final_report @fr, 23;
+EXEC dbo.sp_forward_final_report @fr, 70;
 BEGIN TRY EXEC dbo.sp_check_final_report @fr, 1; END TRY BEGIN CATCH SET @err_insp_chk = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Challan', 12, 'Challan prepared by IO with recovered evidence.', @fr OUTPUT;
-EXEC dbo.sp_forward_final_report @fr, 23;
-EXEC dbo.sp_check_final_report @fr, 16;
-SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 23 AND checked_by = 16;
+EXEC dbo.sp_forward_final_report @fr, 70;
+EXEC dbo.sp_check_final_report @fr, 68;
+SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 70 AND checked_by = 68;
 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('5.8 Final report chain: IO prepares, SHO forwards, SDPO (DSP+) reviews; Inspector review rejected (50312)',
+INSERT @r VALUES ('5.8 Final report chain: IO prepares, IC_INV forwards, DSP_INV reviews; Inspector review rejected (50312)',
   CASE WHEN @err_self_fwd = 50358 AND @err_insp_chk = 50312 AND @n = 1 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('self_fwd=', @err_self_fwd, ', insp_chk=', @err_insp_chk, ', completed=', @n));
 
@@ -299,27 +299,27 @@ BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.9 NEGATIVE: An officer cannot review or approve their own final report (50313)', CASE WHEN @err = 50313 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
--- 5.10 Cancellation / Untraced does NOT auto-close; requires Magistrate Accepted before SHO/SDPO/SP closes; Untraced stays reopenable
+-- 5.10 Cancellation / Untraced does NOT auto-close; requires Magistrate Accepted before IC_INV/DSP_INV/SP_INV closes; Untraced stays reopenable
 DECLARE @err_no_mag INT = 0, @st_closed INT = 0, @st_reopen INT = 0;
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_set_evidence_disposition 10, 'Returned', 11;
 EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
-EXEC dbo.sp_forward_final_report @fr, 23;
-EXEC dbo.sp_check_final_report @fr, 16;
-BEGIN TRY EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'Try closing before Magistrate order', 'Withdrawn'; END TRY
+EXEC dbo.sp_forward_final_report @fr, 70;
+EXEC dbo.sp_check_final_report @fr, 68;
+BEGIN TRY EXEC dbo.sp_change_case_status 6, 'Closed', 70, 'Try closing before Magistrate order', 'Withdrawn'; END TRY
 BEGIN CATCH SET @err_no_mag = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_set_evidence_disposition 10, 'Returned', 11;
 EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
-EXEC dbo.sp_forward_final_report @fr, 23;
-EXEC dbo.sp_check_final_report @fr, 16;
-EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 23, NULL, 'Magistrate approved cancellation', 1;
-EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'Closed after Magistrate order', 'Withdrawn';
+EXEC dbo.sp_forward_final_report @fr, 70;
+EXEC dbo.sp_check_final_report @fr, 68;
+EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 70, NULL, 'Magistrate approved cancellation', 1;
+EXEC dbo.sp_change_case_status 6, 'Closed', 70, 'Closed after Magistrate order', 'Withdrawn';
 SELECT @st_closed = status_id FROM dbo.cases WHERE case_id = 6;
-EXEC dbo.sp_change_case_status 6, 'Reopened', 16, 'Reopened on fresh evidence';
+EXEC dbo.sp_change_case_status 6, 'Reopened', 68, 'Reopened on fresh evidence';
 SELECT @st_reopen = status_id FROM dbo.cases WHERE case_id = 6;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.10 Cancellation requires Magistrate Accepted before closing (50365), then closes and stays reopenable',

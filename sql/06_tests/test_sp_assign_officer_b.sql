@@ -12,7 +12,7 @@ DECLARE @msg VARCHAR(200);
 
 -- ---------- error tests (Cases 3 & 8 = Station 2 -> SHO Model Town 21; Case 1 & 7 = Station 1 -> SHO Gulberg 1) ----------
 BEGIN TRY EXEC dbo.sp_assign_officer 8, 6, 'Primary', NULL, NULL, 2; SET @msg = 'no error'; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
-INSERT @r VALUES ('IO without SHO/SP authority rejected (U14)', 'Only an Active SHO...', @msg, CASE WHEN @msg LIKE 'Only an Active SHO, SDPO, or SP%' THEN 'PASS' ELSE 'FAIL' END);
+INSERT @r VALUES ('IO without SHO/IC_INV authority rejected (U14)', 'Only an Active In-Charge...', @msg, CASE WHEN @msg LIKE 'Only an Active In-Charge Investigation, SHO, DSP Investigation%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_assign_officer 8, 4, 'Primary', NULL, NULL, 21; SET @msg = 'no error'; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('Officer on leave rejected (U24)', 'Only an Active officer...', @msg, CASE WHEN @msg LIKE 'Only an Active officer%' THEN 'PASS' ELSE 'FAIL' END);

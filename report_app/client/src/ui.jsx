@@ -41,10 +41,11 @@ export function Table({ cols, rows, empty = 'Nothing to show yet.', onRow }) {
   );
 }
 
-// Loads data from the API and re-loads on demand.
+// Loads data from the API and re-loads on demand. Pass null/falsy path to skip fetching.
 export function useData(path, deps = []) {
-  const [state, set] = useState({ data: null, error: '', loading: true });
+  const [state, set] = useState({ data: null, error: '', loading: Boolean(path) });
   const load = useCallback(() => {
+    if (!path) { set({ data: null, error: '', loading: false }); return; }
     set(s => ({ ...s, loading: true }));
     api(path).then(d => set({ data: d, error: '', loading: false })).catch(e => set({ data: null, error: e.message, loading: false }));
   }, [path]);

@@ -129,7 +129,7 @@ GO
   SELECT 'DO', 'incident.view_today' UNION ALL
   SELECT 'DO', 'shift.handover' UNION ALL
 
-  -- SHO (SI or above, normally Inspector)
+  -- SHO (SI or above, normally Inspector) - keeps case.assign/reassign as override; IC_INV owns finalreport.forward
   SELECT 'SHO', 'incident.review' UNION ALL
   SELECT 'SHO', 'fir.register' UNION ALL
   SELECT 'SHO', 'case.assign' UNION ALL
@@ -137,7 +137,6 @@ GO
   SELECT 'SHO', 'case.status' UNION ALL
   SELECT 'SHO', 'case.close' UNION ALL
   SELECT 'SHO', 'summons.approve' UNION ALL
-  SELECT 'SHO', 'finalreport.forward' UNION ALL
   SELECT 'SHO', 'custody.supervise' UNION ALL
   SELECT 'SHO', 'workload.view' UNION ALL
   SELECT 'SHO', 'station.read' UNION ALL
@@ -174,17 +173,14 @@ GO
   -- Evidence Custodian (existing Member C procedures only)
   SELECT 'EC', 'evidence.custody' UNION ALL
 
-  -- SDPO (DSP) - sub-division scope
+  -- SDPO (DSP) - Operations Wing sub-division command (case summaries only; no investigation actions)
   SELECT 'SDPO', 'subdivision.read' UNION ALL
-  SELECT 'SDPO', 'finalreport.review' UNION ALL
-  SELECT 'SDPO', 'case.reassign' UNION ALL
-  SELECT 'SDPO', 'case.close' UNION ALL
   SELECT 'SDPO', 'workload.view' UNION ALL
   SELECT 'SDPO', 'fir.view' UNION ALL
   SELECT 'SDPO', 'analytics.subdivision' UNION ALL
   SELECT 'SDPO', 'hotspots.subdivision' UNION ALL
 
-  -- SP Investigation (SP) - district scope + SDPO powers + finalreport.approve + team.create
+  -- SP Investigation (SP) - Investigation Wing command: finalreport.review, finalreport.approve, case.reassign, case.close, team.create
   SELECT 'SP_INV', 'district.read' UNION ALL
   SELECT 'SP_INV', 'subdivision.read' UNION ALL
   SELECT 'SP_INV', 'finalreport.review' UNION ALL
@@ -197,14 +193,9 @@ GO
   SELECT 'SP_INV', 'analytics.district' UNION ALL
   SELECT 'SP_INV', 'hotspots.district' UNION ALL
 
-  -- SP Operations (SP) - district scope + SDPO powers + finalreport.approve + team.create
+  -- SP Operations (SP) - Operations Wing command (case summaries only; no investigation actions)
   SELECT 'SP_OPS', 'district.read' UNION ALL
   SELECT 'SP_OPS', 'subdivision.read' UNION ALL
-  SELECT 'SP_OPS', 'finalreport.review' UNION ALL
-  SELECT 'SP_OPS', 'finalreport.approve' UNION ALL
-  SELECT 'SP_OPS', 'case.reassign' UNION ALL
-  SELECT 'SP_OPS', 'case.close' UNION ALL
-  SELECT 'SP_OPS', 'team.create' UNION ALL
   SELECT 'SP_OPS', 'workload.view' UNION ALL
   SELECT 'SP_OPS', 'fir.view' UNION ALL
   SELECT 'SP_OPS', 'analytics.district' UNION ALL
@@ -243,6 +234,15 @@ JOIN dbo.permissions  p ON p.code = m.perm_code
 WHERE NOT EXISTS (
   SELECT 1 FROM dbo.designation_permissions dp
   WHERE dp.designation_id = d.designation_id AND dp.permission_id = p.permission_id);
+
+-- Idempotent cleanup: ensure Operations command & SHO do not retain revoked investigation permissions on re-runs
+DELETE dp
+FROM dbo.designation_permissions dp
+JOIN dbo.designations d ON d.designation_id = dp.designation_id
+JOIN dbo.permissions  p ON p.permission_id  = dp.permission_id
+WHERE (d.short_code = 'SDPO'   AND p.code IN ('finalreport.review', 'case.reassign', 'case.close'))
+   OR (d.short_code = 'SP_OPS' AND p.code IN ('finalreport.review', 'finalreport.approve', 'team.create', 'case.reassign', 'case.close'))
+   OR (d.short_code = 'SHO'    AND p.code IN ('finalreport.forward'));
 GO
 
 -- 4. Fix ranks to fit real Punjab Police positions (an SHO is an Inspector, NOT an SP!)

@@ -574,4 +574,320 @@ module.exports = function mountFypB(router, ctx) {
       });
     })
   );
+
+  // =====================================================================
+  // Task B5: Human-in-the-Loop AI PPC Legal Section Recommender & Gang Link Graph
+  // Works 100% offline via deterministic keyword scoring; optionally refines
+  // explanations if GEMINI_API_KEY is present in .env. SHO remains 100% in charge.
+  // =====================================================================
+  const escapeRx = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  router.post('/ai/suggest-sections', requireAuth,
+    canAny(['incident.review', 'incident.report', 'station.read', 'subdivision.read', 'district.read']),
+    hb(async (req, res) => {
+      const b = req.body || {};
+      const rawText = String(b.text ?? b.narrative ?? b.complaint_summary ?? '').trim();
+      const catHint = String(b.category_name ?? '').trim().toLowerCase();
+
+      if (!rawText && !catHint) {
+        return res.status(400).json({ error: 'Enter incident narrative or complaint text to suggest applicable legal sections.' });
+      }
+
+      const normText = (' ' + rawText.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ') + ' ');
+      const kwRows = await rows(`
+        SELECT ls.section_id, ls.law, ls.section_no, ls.offence_title, ls.is_cognizable, ls.is_bailable,
+               k.keyword_term, k.language_tag, CAST(k.weight AS FLOAT) AS weight
+        FROM legal_sections ls
+        LEFT JOIN legal_section_keywords k ON k.section_id = ls.section_id
+        ORDER BY ls.section_id, k.weight DESC`);
+
+      const bySec = new Map();
+      for (const r of kwRows) {
+        if (!bySec.has(r.section_id)) {
+          bySec.set(r.section_id, {
+            section_id: r.section_id,
+            law: r.law,
+            section_no: r.section_no,
+            section_code: `${r.law} ${r.section_no}`,
+            offence_title: r.offence_title,
+            is_cognizable: Boolean(r.is_cognizable),
+            is_bailable: Boolean(r.is_bailable),
+            score: 0,
+            matched_terms: []
+          });
+        }
+        const entry = bySec.get(r.section_id);
+        if (!r.keyword_term) continue;
+        const term = String(r.keyword_term).toLowerCase().trim();
+        if (!term) continue;
+
+        const exactRx = new RegExp(`(?:^|[\\s-])${escapeRx(term)}(?:$|[\\s-])`, 'i');
+        if (exactRx.test(normText)) {
+          entry.score += Number(r.weight || 1) * 1.25;
+          entry.matched_terms.push(r.keyword_term);
+        } else if (term.length >= 4 && normText.includes(term)) {
+          entry.score += Number(r.weight || 1) * 0.9;
+          entry.matched_terms.push(r.keyword_term);
+        }
+      }
+
+      // Mild category affinity boost when SHO modal passes category_name
+      if (catHint) {
+        const catTokens = catHint.split(/\s+/).filter(w => w.length >= 4);
+        for (const entry of bySec.values()) {
+          const titleLow = entry.offence_title.toLowerCase();
+          if (catTokens.some(w => titleLow.includes(w))) {
+            entry.score += 1.4;
+          }
+        }
+      }
+
+      const ranked = [...bySec.values()]
+        .filter(e => e.score > 0)
+        .sort((a, b2) => (b2.score - a.score) || (b2.matched_terms.length - a.matched_terms.length) || (Number(b2.is_cognizable) - Number(a.is_cognizable)) || (a.section_id - b2.section_id))
+        .slice(0, 3);
+
+      const topScore = ranked.length ? ranked[0].score : 1;
+      const suggestions = ranked.map(e => {
+        // Calibrated deterministic confidence between 0.35 and 0.96
+        const rawConf = Math.min(0.96, 0.32 + (e.score / Math.max(topScore, 7.5)) * 0.56 + Math.min(0.08, e.matched_terms.length * 0.025));
+        const terms = [...new Set(e.matched_terms)];
+        return {
+          section_id: e.section_id,
+          law: e.law,
+          section_no: e.section_no,
+          section_code: e.section_code,
+          offence_title: e.offence_title,
+          is_cognizable: e.is_cognizable,
+          is_bailable: e.is_bailable,
+          confidence: Number(rawConf.toFixed(2)),
+          matched_terms: terms,
+          explanation: terms.length
+            ? `Matched crime indicators (${terms.join(', ')}) aligned with ${e.section_code} (${e.offence_title}).`
+            : `Aligned with offence category "${catHint}" under ${e.section_code} (${e.offence_title}).`
+        };
+      });
+
+      let mode = 'deterministic-offline';
+
+      // Optional Gemini explanation refinement ONLY when GEMINI_API_KEY is explicitly configured
+      if (process.env.GEMINI_API_KEY && suggestions.length > 0 && typeof fetch === 'function') {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3500);
+          const prompt = `You are an advisory legal assistant for Punjab Police (Lahore). Return ONLY a JSON array of ${suggestions.length} concise one-sentence explanations matching these pre-selected Pakistani legal sections for the incident "${rawText.slice(0, 400)}": ${suggestions.map(s => `${s.section_code} (${s.offence_title})`).join('; ')}. Do not add new sections.`;
+          const gRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: ctrl.signal,
+              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            }
+          );
+          clearTimeout(timer);
+          if (gRes.ok) {
+            const gj = await gRes.json();
+            const txt = gj?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            const m = txt.match(/\[[\s\S]*\]/);
+            if (m) {
+              const arr = JSON.parse(m[0]);
+              if (Array.isArray(arr) && arr.length === suggestions.length) {
+                arr.forEach((line, idx) => {
+                  if (typeof line === 'string' && line.trim()) suggestions[idx].explanation = line.trim();
+                });
+                mode = 'hybrid-gemini-refined';
+              }
+            }
+          }
+        } catch {
+          // Graceful offline fallback — deterministic explanations remain intact
+        }
+      }
+
+      res.json({
+        mode,
+        disclaimer: 'Advisory only — SHO confirms legal classification.',
+        suggestions
+      });
+    })
+  );
+
+  // GET /api/cases/:id/graph — Interactive Gang / Case-Link & Shared-Suspect Graph Data
+  router.get('/cases/:id/graph', requireAuth,
+    canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']),
+    hb(async (req, res) => {
+      const caseId = num(req.params.id);
+      if (!(await canReadCase(req, caseId))) {
+        return res.status(404).json({ error: 'Case not found or outside your scope.' });
+      }
+
+      const [focal, directLinks, focalSuspects] = await Promise.all([
+        one(`SELECT case_id, fir_label, category_name, priority, status_name, station_id, station_name, sub_division_name
+             FROM v_case_overview WHERE case_id = @cid`, { cid: caseId }),
+        rows(`SELECT cl.link_id, cl.case_id_1, cl.case_id_2, cl.link_type, cl.status, cl.coordination_note
+              FROM case_links cl
+              WHERE (cl.case_id_1 = @cid OR cl.case_id_2 = @cid) AND cl.status <> 'Disproved'`, { cid: caseId }),
+        rows(`SELECT DISTINCT p.person_id, p.full_name, p.national_id
+              FROM case_participants cp
+              JOIN persons p ON p.person_id = cp.person_id
+              WHERE cp.case_id = @cid AND cp.role_in_case = 'Suspect' AND p.is_placeholder = 0`, { cid: caseId })
+      ]);
+
+      if (!focal) return res.status(404).json({ error: 'Case not found.' });
+
+      // Find all other cases sharing any focal suspect (by person_id OR normalized CNIC)
+      let sharedSuspectRows = [];
+      if (focalSuspects.length > 0) {
+        const pids = focalSuspects.map(s => s.person_id);
+        sharedSuspectRows = await rows(`
+          SELECT DISTINCT cp.case_id, p.person_id, p.full_name, p.national_id
+          FROM case_participants cp
+          JOIN persons p ON p.person_id = cp.person_id
+          WHERE cp.role_in_case = 'Suspect'
+            AND p.is_placeholder = 0
+            AND (
+              p.person_id IN (${pids.map((_, i) => '@p' + i).join(',')})
+              OR (p.national_id IS NOT NULL AND REPLACE(REPLACE(p.national_id, '-', ''), ' ', '') IN (
+                SELECT REPLACE(REPLACE(p2.national_id, '-', ''), ' ', '')
+                FROM persons p2
+                WHERE p2.person_id IN (${pids.map((_, i) => '@p' + i).join(',')}) AND p2.national_id IS NOT NULL
+              ))
+            )`, Object.fromEntries(pids.map((v, i) => ['p' + i, v])));
+      }
+
+      const relatedCaseIds = new Set([caseId]);
+      for (const l of directLinks) {
+        relatedCaseIds.add(l.case_id_1);
+        relatedCaseIds.add(l.case_id_2);
+      }
+      for (const sr of sharedSuspectRows) {
+        relatedCaseIds.add(sr.case_id);
+      }
+
+      const cidList = [...relatedCaseIds].slice(0, 18);
+      const caseMetaRows = await rows(`
+        SELECT co.case_id, co.fir_label, co.category_name, co.priority, co.status_name,
+               co.station_id, co.station_name, co.sub_division_name, dv.division_name
+        FROM v_case_overview co
+        JOIN police_stations ps ON ps.station_id = co.station_id
+        LEFT JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+        LEFT JOIN police_divisions dv ON dv.division_id = sd.division_id
+        WHERE co.case_id IN (${cidList.map((_, i) => '@c' + i).join(',')})`,
+        Object.fromEntries(cidList.map((v, i) => ['c' + i, v])));
+
+      const nodeMap = new Map();
+      const edges = [];
+      const edgeKeys = new Set();
+
+      const addEdge = e => {
+        const k = `${e.kind}|${e.source}|${e.target}|${e.label || ''}`;
+        if (!edgeKeys.has(k)) {
+          edgeKeys.add(k);
+          edges.push({ id: `e${edges.length + 1}`, ...e });
+        }
+      };
+
+      // Case nodes + involved Police Station nodes
+      for (const c of caseMetaRows) {
+        const cNodeId = `case-${c.case_id}`;
+        nodeMap.set(cNodeId, {
+          id: cNodeId,
+          kind: 'case',
+          is_focal: c.case_id === caseId,
+          case_id: c.case_id,
+          label: `Case ${c.case_id}`,
+          sublabel: c.fir_label ? `FIR ${c.fir_label} · ${c.category_name}` : c.category_name,
+          fir_label: c.fir_label,
+          category_name: c.category_name,
+          priority: c.priority,
+          status_name: c.status_name,
+          station_id: c.station_id,
+          station_name: c.station_name,
+          division_name: c.division_name
+        });
+
+        const stNodeId = `station-${c.station_id}`;
+        if (!nodeMap.has(stNodeId)) {
+          nodeMap.set(stNodeId, {
+            id: stNodeId,
+            kind: 'station',
+            station_id: c.station_id,
+            label: c.station_name.replace(/ Police Station$/i, ' PS'),
+            sublabel: c.division_name || c.sub_division_name || 'Lahore',
+            station_name: c.station_name,
+            division_name: c.division_name
+          });
+        }
+        addEdge({ kind: 'station', source: cNodeId, target: stNodeId, label: 'Jurisdiction' });
+      }
+
+      // Explicit case_links edges
+      for (const l of directLinks) {
+        const sId = `case-${l.case_id_1}`;
+        const tId = `case-${l.case_id_2}`;
+        if (nodeMap.has(sId) && nodeMap.has(tId)) {
+          addEdge({
+            kind: 'case_link',
+            source: sId,
+            target: tId,
+            label: l.link_type,
+            status: l.status,
+            note: l.coordination_note
+          });
+        }
+      }
+
+      // Shared Suspect nodes & edges (connects suspects present on focal case and any other case)
+      const suspectCases = new Map();
+      for (const sr of sharedSuspectRows) {
+        if (!nodeMap.has(`case-${sr.case_id}`)) continue;
+        const pKey = sr.person_id;
+        if (!suspectCases.has(pKey)) {
+          suspectCases.set(pKey, {
+            person_id: sr.person_id,
+            full_name: sr.full_name,
+            cnic: sr.national_id,
+            cases: new Set()
+          });
+        }
+        suspectCases.get(pKey).cases.add(sr.case_id);
+      }
+
+      for (const s of suspectCases.values()) {
+        const pNodeId = `suspect-${s.person_id}`;
+        const sharedCount = s.cases.size;
+        nodeMap.set(pNodeId, {
+          id: pNodeId,
+          kind: 'suspect',
+          person_id: s.person_id,
+          label: s.full_name,
+          sublabel: s.cnic ? `CNIC ${s.cnic}` : 'Suspect',
+          cnic: s.cnic,
+          shared_across_cases: sharedCount
+        });
+        for (const cid of s.cases) {
+          addEdge({
+            kind: 'shared_suspect',
+            source: pNodeId,
+            target: `case-${cid}`,
+            label: sharedCount > 1 ? 'Shared Suspect' : 'Suspect'
+          });
+        }
+      }
+
+      const nodes = [...nodeMap.values()];
+      res.json({
+        focal_case_id: caseId,
+        nodes,
+        edges,
+        stats: {
+          case_count: nodes.filter(n => n.kind === 'case').length,
+          suspect_count: nodes.filter(n => n.kind === 'suspect').length,
+          station_count: nodes.filter(n => n.kind === 'station').length,
+          link_count: directLinks.length
+        }
+      });
+    })
+  );
 };

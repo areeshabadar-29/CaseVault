@@ -155,3 +155,201 @@ BEGIN
   END;
 END;
 GO
+
+-- Task B5: Seed additional key Pakistani PPC sections (397 & 489-F) and map EVERY legal section
+-- to weighted English & Roman-Urdu crime phrases for deterministic offline AI section assistance.
+IF NOT EXISTS (SELECT 1 FROM dbo.legal_sections WHERE law = 'PPC' AND section_no = '397')
+  INSERT INTO dbo.legal_sections (law, section_no, offence_title, is_cognizable, is_bailable)
+  VALUES ('PPC', '397', 'Robbery or dacoity with deadly weapon / attempt to cause death or grievous hurt', 1, 0);
+IF NOT EXISTS (SELECT 1 FROM dbo.legal_sections WHERE law = 'PPC' AND section_no = '489-F')
+  INSERT INTO dbo.legal_sections (law, section_no, offence_title, is_cognizable, is_bailable)
+  VALUES ('PPC', '489-F', 'Dishonestly issuing a cheque (cheque dishonour)', 1, 0);
+GO
+
+DECLARE @kw TABLE (law VARCHAR(20), section_no VARCHAR(20), term VARCHAR(80), lang VARCHAR(20), wt DECIMAL(4,2));
+INSERT INTO @kw (law, section_no, term, lang, wt) VALUES
+  -- PPC 302: Murder (Qatl-e-amd)
+  ('PPC', '302', 'murder',              'English',    4.50),
+  ('PPC', '302', 'qatal',               'Roman-Urdu', 4.50),
+  ('PPC', '302', 'qatl',                'Roman-Urdu', 4.50),
+  ('PPC', '302', 'killed',              'English',    3.80),
+  ('PPC', '302', 'shot dead',           'English',    4.80),
+  ('PPC', '302', 'homicide',            'English',    4.50),
+  ('PPC', '302', 'dead body',           'English',    3.50),
+  ('PPC', '302', 'laash',               'Roman-Urdu', 3.80),
+  ('PPC', '302', 'fatal gunshot',       'English',    4.20),
+  ('PPC', '302', 'maut ke ghat',        'Roman-Urdu', 4.00),
+
+  -- PPC 324: Attempt to commit qatl-e-amd
+  ('PPC', '324', 'attempt to murder',   'English',    4.80),
+  ('PPC', '324', 'qatilana hamla',      'Roman-Urdu', 4.80),
+  ('PPC', '324', 'opened fire',         'English',    4.00),
+  ('PPC', '324', 'firing',              'Both',       3.20),
+  ('PPC', '324', 'goli mari',           'Roman-Urdu', 4.20),
+  ('PPC', '324', 'gunshot injury',      'English',    4.00),
+  ('PPC', '324', 'stabbed',             'English',    3.60),
+  ('PPC', '324', 'chaku',               'Roman-Urdu', 3.40),
+  ('PPC', '324', 'tried to kill',       'English',    4.40),
+
+  -- PPC 379: Theft
+  ('PPC', '379', 'theft',               'English',    3.80),
+  ('PPC', '379', 'chori',               'Roman-Urdu', 3.80),
+  ('PPC', '379', 'stolen',              'English',    3.20),
+  ('PPC', '379', 'pickpocket',          'English',    4.00),
+  ('PPC', '379', 'jaib katri',          'Roman-Urdu', 4.00),
+  ('PPC', '379', 'bag stolen',          'English',    3.60),
+  ('PPC', '379', 'mobile theft',        'English',    3.80),
+  ('PPC', '379', 'steal',               'English',    2.80),
+
+  -- PPC 381-A: Theft of a motor vehicle
+  ('PPC', '381-A', 'motorbike',         'English',    3.60),
+  ('PPC', '381-A', 'motorcycle',        'English',    3.80),
+  ('PPC', '381-A', 'motor vehicle',     'English',    4.20),
+  ('PPC', '381-A', 'car theft',         'English',    4.60),
+  ('PPC', '381-A', 'bike stolen',       'English',    4.60),
+  ('PPC', '381-A', 'gadi chori',        'Roman-Urdu', 4.60),
+  ('PPC', '381-A', 'vehicle stolen',    'English',    4.50),
+  ('PPC', '381-A', 'honda 125',         'Both',       3.50),
+  ('PPC', '381-A', 'cd 70',             'Both',       3.50),
+  ('PPC', '381-A', 'rickshaw',          'Both',       3.00),
+
+  -- PPC 392: Robbery
+  ('PPC', '392', 'robbery',             'English',    4.60),
+  ('PPC', '392', 'snatched',            'English',    4.20),
+  ('PPC', '392', 'snatching',           'English',    4.20),
+  ('PPC', '392', 'dacoity',             'English',    4.00),
+  ('PPC', '392', 'daketi',              'Roman-Urdu', 4.20),
+  ('PPC', '392', 'looted',              'English',    3.80),
+  ('PPC', '392', 'loot',                'Both',       3.50),
+  ('PPC', '392', 'gunpoint',            'English',    4.00),
+  ('PPC', '392', 'pistol',              'Both',       3.40),
+  ('PPC', '392', 'asla ke zor',         'Roman-Urdu', 4.40),
+  ('PPC', '392', 'street crime',        'English',    3.20),
+  ('PPC', '392', 'bandook',             'Roman-Urdu', 3.40),
+
+  -- PPC 397: Robbery or dacoity with deadly weapon / gunpoint
+  ('PPC', '397', 'gunpoint',            'English',    4.60),
+  ('PPC', '397', 'pistol',              'Both',       3.80),
+  ('PPC', '397', 'deadly weapon',       'English',    4.80),
+  ('PPC', '397', 'armed robbery',       'English',    4.80),
+  ('PPC', '397', 'dacoity',             'English',    4.20),
+  ('PPC', '397', 'daketi',              'Roman-Urdu', 4.20),
+  ('PPC', '397', 'asla',                'Roman-Urdu', 3.60),
+  ('PPC', '397', 'kalashnikov',         'Both',       4.20),
+  ('PPC', '397', 'snatched',            'English',    2.80),
+
+  -- PPC 420: Cheating and fraud
+  ('PPC', '420', 'fraud',               'English',    4.60),
+  ('PPC', '420', 'cheating',            'English',    4.60),
+  ('PPC', '420', 'dhoka',               'Roman-Urdu', 4.50),
+  ('PPC', '420', 'scam',                'English',    4.20),
+  ('PPC', '420', 'jaalsazi',            'Roman-Urdu', 4.40),
+  ('PPC', '420', 'forgery',             'English',    3.80),
+  ('PPC', '420', 'fake',                'English',    2.60),
+  ('PPC', '420', 'deceived',            'English',    3.50),
+  ('PPC', '420', 'ponzi',               'English',    4.00),
+
+  -- PPC 489-F: Cheque dishonour
+  ('PPC', '489-F', 'cheque dishonour',  'English',    5.00),
+  ('PPC', '489-F', 'dishonoured cheque','English',    5.00),
+  ('PPC', '489-F', 'bounced cheque',    'English',    4.80),
+  ('PPC', '489-F', 'cheque bounce',     'English',    4.80),
+  ('PPC', '489-F', 'bogus cheque',      'English',    4.50),
+  ('PPC', '489-F', 'cheque',            'Both',       3.80),
+  ('PPC', '489-F', 'bank cheque',       'English',    4.20),
+
+  -- PPC 457: Lurking house-trespass or house-breaking by night
+  ('PPC', '457', 'burglary',            'English',    4.60),
+  ('PPC', '457', 'house breaking',      'English',    4.80),
+  ('PPC', '457', 'nakab zani',          'Roman-Urdu', 4.80),
+  ('PPC', '457', 'broke locks',         'English',    4.20),
+  ('PPC', '457', 'taala tora',          'Roman-Urdu', 4.40),
+  ('PPC', '457', 'break-in',            'English',    4.20),
+  ('PPC', '457', 'trespass',            'English',    3.50),
+  ('PPC', '457', 'at night',            'English',    2.40),
+
+  -- PPC 504: Intentional insult
+  ('PPC', '504', 'insult',              'English',    4.40),
+  ('PPC', '504', 'gali galoch',         'Roman-Urdu', 4.60),
+  ('PPC', '504', 'verbal abuse',        'English',    4.40),
+  ('PPC', '504', 'abuse',               'English',    3.20),
+  ('PPC', '504', 'provocation',         'English',    3.80),
+  ('PPC', '504', 'badtameezi',          'Roman-Urdu', 4.00),
+
+  -- PPC 365: Kidnapping / Abduction
+  ('PPC', '365', 'kidnapping',          'English',    4.80),
+  ('PPC', '365', 'abduction',           'English',    4.80),
+  ('PPC', '365', 'aghwa',               'Roman-Urdu', 4.80),
+  ('PPC', '365', 'abducted',            'English',    4.60),
+  ('PPC', '365', 'kidnapped',           'English',    4.60),
+  ('PPC', '365', 'ransom',              'English',    4.20),
+  ('PPC', '365', 'tawan',               'Roman-Urdu', 4.20),
+  ('PPC', '365', 'forcibly taken',      'English',    4.00),
+  ('PPC', '365', 'missing child',       'English',    3.60),
+
+  -- PPC 376: Sexual offence / Rape
+  ('PPC', '376', 'rape',                'English',    5.00),
+  ('PPC', '376', 'sexual assault',      'English',    4.80),
+  ('PPC', '376', 'sexual offence',      'English',    4.60),
+  ('PPC', '376', 'ziadti',              'Roman-Urdu', 4.80),
+  ('PPC', '376', 'molestation',         'English',    4.20),
+
+  -- ATA-7: Terrorism
+  ('Other', 'ATA-7', 'terrorism',       'English',    5.00),
+  ('Other', 'ATA-7', 'dehshatgardi',    'Roman-Urdu', 5.00),
+  ('Other', 'ATA-7', 'bomb',            'English',    4.80),
+  ('Other', 'ATA-7', 'explosive',       'English',    4.80),
+  ('Other', 'ATA-7', 'blast',           'English',    4.60),
+  ('Other', 'ATA-7', 'dhamaka',         'Roman-Urdu', 4.60),
+  ('Other', 'ATA-7', 'bhatta',          'Roman-Urdu', 4.20),
+  ('Other', 'ATA-7', 'grenade',         'English',    4.60),
+  ('Other', 'ATA-7', 'terrorist',       'English',    4.80),
+
+  -- PPC 337-A: Shajjah / physical hurt during assault
+  ('PPC', '337-A', 'shajjah',           'Roman-Urdu', 4.80),
+  ('PPC', '337-A', 'assault',           'English',    4.00),
+  ('PPC', '337-A', 'head injury',       'English',    4.50),
+  ('PPC', '337-A', 'fracture',          'English',    4.20),
+  ('PPC', '337-A', 'bleeding',          'English',    3.60),
+  ('PPC', '337-A', 'zakhmi',            'Roman-Urdu', 4.20),
+  ('PPC', '337-A', 'danda',             'Roman-Urdu', 3.80),
+  ('PPC', '337-A', 'rod attack',        'English',    4.20),
+  ('PPC', '337-A', 'mlc',               'Both',       3.60),
+
+  -- PPC 380: Theft in dwelling house or shop
+  ('PPC', '380', 'house theft',         'English',    4.60),
+  ('PPC', '380', 'shop theft',          'English',    4.60),
+  ('PPC', '380', 'ghar mein chori',     'Roman-Urdu', 4.80),
+  ('PPC', '380', 'dukan mein chori',    'Roman-Urdu', 4.80),
+  ('PPC', '380', 'jewellery stolen',    'English',    4.20),
+  ('PPC', '380', 'gold stolen',         'English',    4.20),
+  ('PPC', '380', 'cash counter',        'English',    3.80),
+  ('PPC', '380', 'dwelling',            'English',    3.80),
+  ('PPC', '380', 'shop',                'English',    2.20),
+
+  -- PPC 506: Criminal intimidation
+  ('PPC', '506', 'criminal intimidation','English',   4.80),
+  ('PPC', '506', 'dhamki',              'Roman-Urdu', 4.60),
+  ('PPC', '506', 'threat',              'English',    4.20),
+  ('PPC', '506', 'threatened',          'English',    4.20),
+  ('PPC', '506', 'blackmail',           'English',    4.00),
+  ('PPC', '506', 'threatening',         'English',    4.00),
+
+  -- PPC 323: Voluntarily causing simple hurt
+  ('PPC', '323', 'simple hurt',         'English',    4.80),
+  ('PPC', '323', 'slap',                'English',    4.20),
+  ('PPC', '323', 'thappar',             'Roman-Urdu', 4.40),
+  ('PPC', '323', 'jhagra',              'Roman-Urdu', 4.20),
+  ('PPC', '323', 'scuffle',             'English',    4.00),
+  ('PPC', '323', 'fist fight',          'English',    4.00),
+  ('PPC', '323', 'maar peet',           'Roman-Urdu', 4.20);
+
+INSERT INTO dbo.legal_section_keywords (section_id, keyword_term, language_tag, weight)
+SELECT ls.section_id, k.term, k.lang, k.wt
+FROM @kw k
+JOIN dbo.legal_sections ls ON ls.law = k.law AND ls.section_no = k.section_no
+WHERE NOT EXISTS (
+  SELECT 1 FROM dbo.legal_section_keywords x
+  WHERE x.section_id = ls.section_id AND x.keyword_term = k.term
+);
+GO

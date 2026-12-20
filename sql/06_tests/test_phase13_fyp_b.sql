@@ -354,6 +354,35 @@ INSERT @r VALUES (
   CONCAT('bad_rows=', @sla_bad)
 );
 
+-- ---------------------------------------------------------------------
+-- TASK B5: Human-in-the-Loop AI PPC Legal Section Recommender & Case Graph
+-- ---------------------------------------------------------------------
+
+-- B5.1 Every row in dbo.legal_sections has weighted keywords mapped in dbo.legal_section_keywords
+DECLARE @ls_total INT, @ls_unmapped INT, @kw_total INT, @kw_urdu INT;
+SELECT @ls_total = COUNT(*) FROM dbo.legal_sections;
+SELECT @ls_unmapped = COUNT(*) FROM dbo.legal_sections ls
+WHERE NOT EXISTS (SELECT 1 FROM dbo.legal_section_keywords k WHERE k.section_id = ls.section_id);
+SELECT @kw_total = COUNT(*),
+       @kw_urdu = SUM(CASE WHEN language_tag IN ('Roman-Urdu', 'Both') THEN 1 ELSE 0 END)
+FROM dbo.legal_section_keywords;
+
+INSERT @r VALUES (
+  'B5.1 Every legal_sections row has English & Roman-Urdu crime keywords mapped in dbo.legal_section_keywords',
+  CASE WHEN @ls_total >= 17 AND @ls_unmapped = 0 AND @kw_total >= 100 AND @kw_urdu >= 20 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('sections=', @ls_total, ', unmapped=', @ls_unmapped, ', keywords=', @kw_total, ', roman_urdu=', @kw_urdu)
+);
+
+-- B5.2 Key Task Book terms (dacoity, snatching, pistol, chori, qatal, abduction, cheque dishonour) are mapped cleanly
+SELECT @n = COUNT(DISTINCT keyword_term)
+FROM dbo.legal_section_keywords
+WHERE keyword_term IN ('dacoity', 'snatching', 'pistol', 'chori', 'qatal', 'abduction', 'cheque dishonour');
+INSERT @r VALUES (
+  'B5.2 Core English & Roman-Urdu crime phrases (dacoity, snatching, pistol, chori, qatal, abduction, cheque dishonour) exist',
+  CASE WHEN @n = 7 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('matched_core_terms=', @n, '/7')
+);
+
 SELECT * FROM @r ORDER BY n;
 
 IF EXISTS (SELECT 1 FROM @r WHERE result = 'FAIL')

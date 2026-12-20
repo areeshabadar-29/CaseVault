@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT } from '../ui';
 import { ReportIncidentModal } from './Incidents';
+import PrintDocuments from '../PrintDocuments';
 
 const Bars = ({ items, label, value }) => {
   const max = Math.max(1, ...items.map(i => i[value] || 0));
@@ -70,6 +71,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
   const s = useData('/dashboard');
   const lk = useData('/lookups');
   const [modal, setModal] = useState(null);
+  const [printCustodyId, setPrintCustodyId] = useState(null);
   const [msg, setMsg] = useState('');
 
   if (!s.data || !lk.data) return <Loading state={s.error ? s : lk} />;
@@ -314,12 +316,14 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             { h: 'Magistrate Production', f: r => r.produced_before_magistrate_at ? <span>{fmtDT(r.produced_before_magistrate_at)}<div className="muted small">{r.production_court}</div></span> : <Pill kind="amber">Not produced</Pill> },
             { h: '', f: r => (
               <div className="row-actions">
+                <button className="btn sm ghost" onClick={() => setPrintCustodyId(r.custody_id)}>Print Custody Sheet</button>
                 {has('custody.record_production') && <button className="btn sm gold" onClick={() => setModal({ k: 'prod', row: r })}>Record Production</button>}
                 {has('custody.record_exit') && <button className="btn sm ghost" onClick={() => setModal({ k: 'exit', row: r })}>Record Exit</button>}
               </div>
             ) }
           ]} />
         </Card>
+        {printCustodyId && <PrintDocuments docType="custody" docId={printCustodyId} onClose={() => setPrintCustodyId(null)} />}
         {modal?.k === 'entry' && (
           <FormModal title="Record Lock-Up Entry" sub={`Station: ${user.station_name}. Starts the 24-hour CrPC s.61 clock.`} submit="Record Entry"
             fields={[

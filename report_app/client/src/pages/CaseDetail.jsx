@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
 import { MediaAttachModal, AttachmentViewer } from '../MediaTools';
+import PrintDocuments from '../PrintDocuments';
 
 const opts = (list, v, l) => list.map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
@@ -11,6 +12,7 @@ export default function CaseDetail({ id, user, perms }) {
   const lk = useData('/lookups');
   const [tab, setTab] = useState('Overview');
   const [modal, setModal] = useState(null);
+  const [printDoc, setPrintDoc] = useState(null);
   const [msg, setMsg] = useState('');
   if (!s.data || !lk.data) return <Loading state={s.error ? s : lk} />;
 
@@ -43,6 +45,10 @@ export default function CaseDetail({ id, user, perms }) {
   const canEvidAct   = hasAny('evidence.custody', 'evidence.collect');
   const canEvidXfer  = hasAny('evidence.custody', 'evidence.collect', 'case.assign');
   const canReqXfer   = hasAny('case.assign', 'case.reassign', 'case.status', 'case.update_diary', 'finalreport.forward', 'finalreport.review', 'finalreport.approve');
+  const canPrintFir  = hasAny('fir.view', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read');
+  const canPrintSmn  = hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read');
+  const canPrintChl  = hasAny('case.update_diary', 'finalreport.prepare', 'finalreport.forward', 'finalreport.review', 'finalreport.approve', 'station.read', 'subdivision.read', 'district.read');
+  const canPrintCus  = hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read');
 
   const post = (path, body) => api(path, { method: 'POST', body });
   const open = m => setModal(m);
@@ -397,7 +403,7 @@ export default function CaseDetail({ id, user, perms }) {
           <div className="cv-dossier-panel" key={tab}>
 
       {tab === 'Overview' && (<>
-        <Card title="Case details" action={<div className="row-actions">{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
+        <Card title="Case details" action={<div className="row-actions">{c.fir_label && canPrintFir && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'fir', id: caseId })}>Print FIR</button>}{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
           <div className="kv">
             <div><small>Status</small><Pill>{c.status_name}</Pill></div>
             <div><small>Priority</small><Pill kind={c.priority === 'Critical' ? 'red' : c.priority === 'High' ? 'amber' : 'green'}>{c.priority}</Pill></div>
@@ -420,7 +426,10 @@ export default function CaseDetail({ id, user, perms }) {
       </>)}
 
       {tab === 'FIR' && (
-        <Card title={c.fir_label ? 'First Information Report ' + c.fir_label + ' (CrPC s.154)' : 'First Information Report'}>
+        <Card
+          title={c.fir_label ? 'First Information Report ' + c.fir_label + ' (CrPC s.154)' : 'First Information Report'}
+          action={c.fir_label && canPrintFir && <button className="btn sm gold" onClick={() => setPrintDoc({ type: 'fir', id: caseId })}>Print FIR</button>}
+        >
           {c.fir_label ? (<>
             <p>{c.narrative}</p>
             <Table rows={d.sections} empty="No sections recorded." cols={[
@@ -445,7 +454,12 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'Issued', f: r => fmtDate(r.issued_on) }, { h: 'Appear by', f: r => fmtDate(r.appear_by) },
             { h: 'By', k: 'issued_by_name' }, { h: 'Reason', k: 'reason', cls: 'small' },
             { h: 'Result', f: r => <Pill>{r.status}</Pill> },
-            { h: '', f: r => r.status === 'Issued' ? btn(canSummons, 'Record result', 'outcome', r) : '' }
+            { h: '', f: r => (
+              <div className="row-actions">
+                {canPrintSmn && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'summons', id: r.summons_id })}>Print Summons</button>}
+                {r.status === 'Issued' ? btn(canSummons, 'Record result', 'outcome', r) : ''}
+              </div>
+            ) }
           ]} />
         </Card>
       </>)}
@@ -480,7 +494,16 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'Produced', f: r => r.produced_before_magistrate_at ? <span>{fmtDT(r.produced_before_magistrate_at)}<div className="muted small">{r.production_court}</div></span> : 'Not yet' },
             { h: 'State', f: r => <Pill>{r.deadline_state}</Pill> },
             { h: 'Status', f: r => <Pill>{r.status}</Pill> },
-            { h: '', f: r => r.status === 'In Custody' ? <div className="row-actions">{btn(canProd, 'Production', 'production', r, 'btn sm gold')}{btn(canRemand, 'Remand', 'remand', r)}{btn(canEndCust, 'End', 'endCustody', r, 'btn sm ghost')}</div> : '' }
+            { h: '', f: r => (
+              <div className="row-actions">
+                {canPrintCus && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'custody', id: r.custody_id })}>Print Custody Sheet</button>}
+                {r.status === 'In Custody' && <>
+                  {btn(canProd, 'Production', 'production', r, 'btn sm gold')}
+                  {btn(canRemand, 'Remand', 'remand', r)}
+                  {btn(canEndCust, 'End', 'endCustody', r, 'btn sm ghost')}
+                </>}
+              </div>
+            ) }
           ]} />
         </Card>
         <Card title="Magistrate Remand Orders">
@@ -518,6 +541,7 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'Magistrate', f: r => <span><Pill>{r.magistrate_decision}</Pill>{r.decided_on && <div className="muted small">{fmtDate(r.decided_on)}</div>}</span> },
             { h: '', f: r => (
               <div className="row-actions">
+                {canPrintChl && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'challan', id: r.report_id })}>Print Challan</button>}
                 {!r.forwarded_at && !r.checked_at && btn(canFwdFR, 'Forward (SHO)', 'forward', r)}
                 {!r.checked_at && btn(canRevFR, 'Review (SDPO)', 'check', r)}
                 {r.checked_at && !r.approved_at && btn(canAppFR, 'Approve (SP)', 'approve', r, 'btn sm gold')}
@@ -638,6 +662,7 @@ export default function CaseDetail({ id, user, perms }) {
       </div>
 
       {form}
+      {printDoc && <PrintDocuments docType={printDoc.type} docId={printDoc.id} query={printDoc.query || ''} onClose={() => setPrintDoc(null)} />}
     </>
   );
 }

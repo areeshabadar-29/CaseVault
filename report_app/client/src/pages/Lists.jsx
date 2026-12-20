@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
+import PrintDocuments from '../PrintDocuments';
 
 const caseLink = r => r.case_id ? <a className="link" href={'#/case/' + r.case_id}>Case {r.case_id}</a> : '';
 const opts = (list, v, l) => (list || []).map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
@@ -21,23 +22,51 @@ export const Register = () => <List path="/register" title="Daily Register — R
     { h: 'Reason', k: 'reason', cls: 'small' }
   ]} />;
 
-export const Summons = () => <List path="/summons" title="All Summons"
-  cols={[
-    { h: '#', k: 'summons_id' }, { h: 'Person', f: r => <span><b>{r.full_name}</b> <span className="muted small">({r.role_in_case})</span></span> },
-    { h: 'Case', f: caseLink }, { h: 'Station', k: 'station_name' },
-    { h: 'Issued', f: r => fmtDate(r.issued_on) }, { h: 'Appear by', f: r => fmtDate(r.appear_by) },
-    { h: 'Times called', f: r => r.times_called + '×' }, { h: 'Issued by', k: 'issued_by_name' },
-    { h: 'Result', f: r => <Pill>{r.status}</Pill> }
-  ]} />;
+export function Summons({ perms }) {
+  const s = useData('/summons');
+  const [printId, setPrintId] = useState(null);
+  if (!s.data) return <Loading state={s} />;
+  const canPrint = Boolean(perms && ['summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read'].some(c => perms.has(c)));
+  return (
+    <>
+      <Card title="All Summons">
+        <Table rows={s.data} cols={[
+          { h: '#', k: 'summons_id' }, { h: 'Person', f: r => <span><b>{r.full_name}</b> <span className="muted small">({r.role_in_case})</span></span> },
+          { h: 'Case', f: caseLink }, { h: 'Station', k: 'station_name' },
+          { h: 'Issued', f: r => fmtDate(r.issued_on) }, { h: 'Appear by', f: r => fmtDate(r.appear_by) },
+          { h: 'Times called', f: r => r.times_called + '×' }, { h: 'Issued by', k: 'issued_by_name' },
+          { h: 'Result', f: r => <Pill>{r.status}</Pill> },
+          ...(canPrint ? [{ h: '', f: r => <button className="btn sm ghost" onClick={() => setPrintId(r.summons_id)}>Print Summons</button> }] : [])
+        ]} />
+      </Card>
+      {printId && <PrintDocuments docType="summons" docId={printId} onClose={() => setPrintId(null)} />}
+    </>
+  );
+}
 
-export const Custody = () => <List path="/custody" title="Custody & Remand (24h s.61 / 15-Day Limit s.167)"
-  note="Police custody is limited to 24 hours. Only a Magistrate can grant physical remand (up to 15 days total). Overdue custody is flagged for the SHO and SDPO."
-  cols={[
-    { h: 'Person', f: r => <b>{r.full_name}</b> }, { h: 'Case', f: caseLink }, { h: 'Station', k: 'station_name' },
-    { h: 'Arrested', f: r => fmtDT(r.arrested_at) }, { h: 'Deadline', f: r => fmtDT(r.current_deadline) },
-    { h: 'Remand days', k: 'remand_days' }, { h: 'Held (h)', k: 'hours_held' },
-    { h: 'State', f: r => <Pill>{r.deadline_state}</Pill> }, { h: 'Status', f: r => <Pill>{r.status}</Pill> }
-  ]} />;
+export function Custody({ perms }) {
+  const s = useData('/custody');
+  const [printId, setPrintId] = useState(null);
+  if (!s.data) return <Loading state={s} />;
+  const canPrint = Boolean(perms && ['custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read'].some(c => perms.has(c)));
+  return (
+    <>
+      <Card title="Custody & Remand (24h s.61 / 15-Day Limit s.167)">
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Police custody is limited to 24 hours. Only a Magistrate can grant physical remand (up to 15 days total). Overdue custody is flagged for the SHO and SDPO.
+        </p>
+        <Table rows={s.data} cols={[
+          { h: 'Person', f: r => <b>{r.full_name}</b> }, { h: 'Case', f: caseLink }, { h: 'Station', k: 'station_name' },
+          { h: 'Arrested', f: r => fmtDT(r.arrested_at) }, { h: 'Deadline', f: r => fmtDT(r.current_deadline) },
+          { h: 'Remand days', k: 'remand_days' }, { h: 'Held (h)', k: 'hours_held' },
+          { h: 'State', f: r => <Pill>{r.deadline_state}</Pill> }, { h: 'Status', f: r => <Pill>{r.status}</Pill> },
+          ...(canPrint ? [{ h: '', f: r => <button className="btn sm ghost" onClick={() => setPrintId(r.custody_id)}>Print Custody Sheet</button> }] : [])
+        ]} />
+      </Card>
+      {printId && <PrintDocuments docType="custody" docId={printId} onClose={() => setPrintId(null)} />}
+    </>
+  );
+}
 
 export const Bail = () => <List path="/bail" title="Court Bail Register"
   note="Bail status is separate from investigation status. Only court decisions are recorded here; the system never grants bail."

@@ -1,0 +1,128 @@
+// Urdu dictionary: key = exact English text used in the UI, value = Urdu.
+// To translate more screens, add one line here. Anything missing stays English.
+export default {
+  // sidebar groups
+  'OPERATIONS': 'آپریشنز',
+  'HIERARCHY & ADMIN': 'درجہ بندی اور انتظامیہ',
+
+  // sidebar pages
+  'Dashboard': 'ڈیش بورڈ',
+  'Analytics & Hotspots': 'تجزیات اور حساس علاقے',
+  'System Flags': 'سسٹم انتباہات',
+  'Complaints & Incidents': 'شکایات اور واقعات',
+  'FIR Register (s.154)': 'ایف آئی آر رجسٹر (دفعہ 154)',
+  'Daily Register (s.155)': 'روزنامچہ (دفعہ 155)',
+  'Cases': 'مقدمات',
+  'Summons': 'سمن',
+  'Custody & Remand': 'حوالات اور ریمانڈ',
+  'Bail Records': 'ضمانت کا ریکارڈ',
+  'Court Calendar': 'عدالتی کیلنڈر',
+  'Evidence': 'شواہد',
+  'Warrants & POs': 'وارنٹ اور مشتہر ملزمان',
+  'Command Hierarchy (6 Divs)': 'کمانڈ ہائیرارکی (6 ڈویژن)',
+  'Officers & Designations': 'افسران اور عہدے',
+  'Reports': 'رپورٹس',
+  'Audit Log': 'آڈٹ لاگ',
+  'Admin Management': 'انتظامی نظم',
+
+  // top bar page titles
+  'Interactive Lahore Map & Analytics': 'لاہور کا انٹرایکٹو نقشہ اور تجزیات',
+  'Command Hierarchy & Dual Wings': 'کمانڈ ہائیرارکی اور دونوں ونگ',
+  'Officers, Ranks & Designations': 'افسران، رینک اور عہدے',
+  'Administration': 'انتظامیہ',
+  'Warrants & Proclaimed Offenders': 'وارنٹ اور مشتہر ملزمان',
+  'Front Desk Officer Dashboard': 'فرنٹ ڈیسک افسر ڈیش بورڈ',
+  'Station Clerk / Moharrir Workspace': 'محرر / تھانہ کلرک ورک اسپیس',
+  'Duty Officer Shift Dashboard': 'ڈیوٹی افسر شفٹ ڈیش بورڈ',
+  'SHO Operations Station Dashboard': 'ایس ایچ او تھانہ آپریشنز ڈیش بورڈ',
+  'In-Charge Investigation Wing Dashboard': 'انچارج انویسٹی گیشن ونگ ڈیش بورڈ',
+  'Investigation Officer Dashboard': 'تفتیشی افسر ڈیش بورڈ',
+  'Custody Duty Officer Lock-Up Board': 'ڈیوٹی افسر حوالات بورڈ',
+  'Beat Officer Area Dashboard': 'بیٹ افسر ایریا ڈیش بورڈ',
+  'Evidence Custodian Dashboard': 'محافظِ شواہد ڈیش بورڈ',
+
+  // shell
+  'Sign out': 'سائن آؤٹ',
+  'Position:': 'عہدہ:',
+
+    // login screen
+  'Sign in': 'سائن اِن',
+  'Use your Punjab Police officer account.': 'اپنا پنجاب پولیس افسر اکاؤنٹ استعمال کریں۔',
+  'Username': 'صارف نام',
+  'Password': 'پاس ورڈ',
+  'Signing in...': 'سائن اِن ہو رہا ہے...',
+  'Citizen looking up a complaint receipt?': 'کیا آپ شکایت کی رسید دیکھنا چاہتے ہیں؟',
+  'Track Complaint Status via E-Tag': 'ای ٹیگ کے ذریعے شکایت کی صورتحال دیکھیں',
+  'Punjab Police District Case Management (Lahore — Police Rules 1934, ch. 22): front desk intake, Moharrir registers, SHO FIR authorization, IO investigations, lock-up clocks, SDPO/SP review, and crime hotspots.': 'پنجاب پولیس ضلعی کیس مینجمنٹ (لاہور — پولیس رولز 1934، باب 22): فرنٹ ڈیسک انٹیک، محرر رجسٹر، ایس ایچ او کی ایف آئی آر منظوری، تفتیشی افسران کی تحقیقات، حوالات کی گھڑیاں، ایس ڈی پی او / ایس پی جائزہ اور جرائم کے حساس علاقے۔',
+
+  // KPI headers
+  'FIRs awaiting register book': 'رجسٹر میں اندراج کے منتظر ایف آئی آر',
+  'Total station FIRs': 'تھانے کے کل ایف آئی آر',
+  'Property items recorded': 'درج شدہ مالِ مقدمہ',
+  "Today's incidents": 'آج کے واقعات',
+  'Urgent flagged to SHO': 'ایس ایچ او کو بھیجے گئے فوری کیس',
+  'Recent handover notes': 'حالیہ ہینڈ اوور نوٹس',
+  'Suspects in lock-up': 'حوالات میں ملزمان',
+    'Station Flags': 'تھانے کے انتباہات',
+  'In Custody Now': 'اس وقت حوالات میں',
+  'Open Cases': 'کھلے مقدمات',
+  'Unassigned Cases': 'غیر تفویض شدہ مقدمات',
+  'Pending Review': 'زیرِ جائزہ',
+  'SLA Band': 'ایس ایل اے زمرہ',
+  'Days Since FIR': 'ایف آئی آر سے دن',
+  'Primary IO': 'بنیادی تفتیشی افسر',
+  'Offence': 'جرم',
+  'Case / FIR': 'مقدمہ / ایف آئی آر',
+
+  // buttons and dialogs
+  'Cancel': 'منسوخ کریں',
+  'Save': 'محفوظ کریں',
+  'Saving...': 'محفوظ ہو رہا ہے...',
+  'Confirm': 'تصدیق کریں',
+  'Nothing to show yet.': 'ابھی دکھانے کے لیے کچھ نہیں۔',
+
+  // common table headers and police terms
+  'Status': 'حالت',
+  'Court': 'عدالت',
+  'Station': 'تھانہ',
+  'Date': 'تاریخ',
+  'Officer': 'افسر',
+  'Type': 'قسم',
+  'Person': 'شخص',
+  'Role': 'کردار',
+  'Reason': 'وجہ',
+  'Suspect': 'ملزم',
+  'Accused': 'ملزم',
+  'Case': 'مقدمہ',
+  'Name': 'نام',
+  'CNIC': 'شناختی کارڈ نمبر',
+  'Issued': 'جاری کردہ',
+  'FIR': 'ایف آئی آر',
+  'Challan': 'چالان',
+  'Challan / s.173': 'چالان (دفعہ 173)',
+  'Remand': 'ریمانڈ',
+  'Lock-Up': 'حوالات',
+  'SHO': 'ایس ایچ او',
+  'Investigation Officer (IO)': 'تفتیشی افسر',
+  'Proclaimed Offenders': 'مشتہر ملزمان',
+
+  // status pills
+  'Active': 'فعال',
+  'Executed': 'تعمیل شدہ',
+  'Recalled': 'واپس لیا گیا',
+  'Cancelled': 'منسوخ',
+  'In Custody': 'زیرِ حوالات',
+  'Pending': 'زیرِ التوا',
+  'Approved': 'منظور',
+  'Rejected': 'مسترد',
+  'Closed': 'بند',
+
+  // warrants and PFSA screens
+  'CNIC Watch-List Check (Proclaimed Offenders)': 'شناختی کارڈ واچ لسٹ چیک (مشتہر ملزمان)',
+  'CNIC Watch-List Check (read-only)': 'شناختی کارڈ واچ لسٹ چیک (صرف مطالعہ)',
+  'Check CNIC': 'شناختی کارڈ چیک کریں',
+  'Active Proclaimed Offenders (PO / Ishtihari)': 'فعال مشتہر ملزمان (اشتہاری)',
+  'Arrest Warrants (your visibility scope)': 'گرفتاری کے وارنٹ',
+  'Arrest Warrants and Proclaimed Offenders': 'گرفتاری کے وارنٹ اور مشتہر ملزمان',
+  'PFSA Forensics (Punjab Forensic Science Agency)': 'پنجاب فرانزک سائنس ایجنسی (پی ایف ایس اے)'
+};

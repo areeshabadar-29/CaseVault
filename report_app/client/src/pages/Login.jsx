@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { api, setToken } from '../api';
+import { useT, LangToggle } from '../i18n';
+
+const ABOUT = 'Punjab Police District Case Management (Lahore — Police Rules 1934, ch. 22): front desk intake, Moharrir registers, SHO FIR authorization, IO investigations, lock-up clocks, SDPO/SP review, and crime hotspots.';
 
 export default function Login({ onLogin }) {
+  const tr = useT();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
@@ -13,23 +17,24 @@ export default function Login({ onLogin }) {
   }
   return (
     <div className="login">
+      <LangToggle className="login-lang" />
       <div className="login-art">
         <svg viewBox="0 0 34 38" width="56" aria-hidden="true"><path d="M17 1 32 6v11c0 10-6.5 17-15 20C8.5 34 2 27 2 17V6z" fill="#C8963E"/><path d="M17 8l8 3v6c0 5.5-3.4 9.4-8 11-4.6-1.6-8-5.5-8-11v-6z" fill="#112B4F"/></svg>
         <h1>CaseVault</h1>
-        <p>Punjab Police District Case Management (Lahore — Police Rules 1934, ch. 22): front desk intake, Moharrir registers, SHO FIR authorization, IO investigations, lock-up clocks, SDPO/SP review, and crime hotspots.</p>
+        <p>{tr(ABOUT)}</p>
       </div>
       <div className="login-box">
         <form onSubmit={go}>
-          <h2>Sign in</h2>
-          <p className="muted">Use your Punjab Police officer account.</p>
-          <label className="f">Username<span className="ctl"><input autoFocus value={username} onChange={e => setUsername(e.target.value)} /></span></label>
-          <label className="f">Password<span className="ctl"><input type="password" value={password} onChange={e => setPassword(e.target.value)} /></span></label>
+          <h2>{tr('Sign in')}</h2>
+          <p className="muted">{tr('Use your Punjab Police officer account.')}</p>
+          <label className="f">{tr('Username')}<span className="ctl"><input autoFocus value={username} onChange={e => setUsername(e.target.value)} /></span></label>
+          <label className="f">{tr('Password')}<span className="ctl"><input type="password" value={password} onChange={e => setPassword(e.target.value)} /></span></label>
           {err && <div className="err">{err}</div>}
-          <button className="btn" style={{ width: '100%' }} disabled={busy}>{busy ? 'Signing in...' : 'Sign in'}</button>
+          <button className="btn" style={{ width: '100%' }} disabled={busy}>{busy ? tr('Signing in...') : tr('Sign in')}</button>
           <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #E3E8F0', textAlign: 'center' }}>
-            <div className="small muted" style={{ marginBottom: 8 }}>Citizen looking up a complaint receipt?</div>
+            <div className="small muted" style={{ marginBottom: 8 }}>{tr('Citizen looking up a complaint receipt?')}</div>
             <a href="#/track" className="btn ghost" style={{ display: 'block', width: '100%', textDecoration: 'none', borderColor: '#C8963E', color: '#112B4F' }}>
-              Track Complaint Status via E-Tag
+              {tr('Track Complaint Status via E-Tag')}
             </a>
           </div>
           <div className="demo">

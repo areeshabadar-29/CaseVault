@@ -13,6 +13,7 @@ import CaseDetail from './pages/CaseDetail';
 import { Register, Summons, Custody, Court, Evidence, Officers, Audit, Bail, Flags } from './pages/Lists';
 import Reports from './pages/Reports';
 import WarrantsPO from './pages/WarrantsPO';
+import { useT, LangToggle } from './i18n';
 
 const Shield = () => (
   <svg viewBox="0 0 34 38" aria-hidden="true"><path d="M17 1 32 6v11c0 10-6.5 17-15 20C8.5 34 2 27 2 17V6z" fill="#C8963E"/><path d="M17 8l8 3v6c0 5.5-3.4 9.4-8 11-4.6-1.6-8-5.5-8-11v-6z" fill="#112B4F"/></svg>
@@ -59,6 +60,7 @@ const route = () => {
 };
 
 export default function App() {
+  const tr = useT();
   const [user, setUser] = useState(null);
   const [permInfo, setPermInfo] = useState({ permissions: [], positions: [] });
   const [activePosId, setActivePosId] = useState(null);
@@ -198,23 +200,24 @@ export default function App() {
         <nav className="nav">
           {navGroups.map(([label, items]) => (
             <div key={label}>
-              <div className="nav-label">{label}</div>
-              {items.map(([k, t]) => <a key={k} href={'#/' + k} className={p === k ? 'on' : ''}>{t}</a>)}
+              <div className="nav-label">{tr(label)}</div>
+              {items.map(([k, t]) => <a key={k} href={'#/' + k} className={p === k ? 'on' : ''}>{tr(t)}</a>)}
             </div>))}
         </nav>
         <div className="side-foot">
           <b>{positions.length > 1 ? positions.map(x => x.designation_name).join(' + ') : (activePosition?.designation_name || user.designation_name || user.role_name)}</b><br />
           <span className="small" style={{ opacity: 0.85 }}>{user.visibility_scope} Scope{isReadOnly ? ' (Read-Only)' : ''}</span><br />
-          <button className="link" style={{ color: '#C9D5E8', marginTop: 6 }} onClick={logout}>Sign out</button>
+          <button className="link" style={{ color: '#C9D5E8', marginTop: 6 }} onClick={logout}>{tr('Sign out')}</button>
         </div>
       </aside>
       <div className="main">
         <header className="top">
-          <h1>{title}</h1>
+          <h1>{tr(title)}</h1>
           <div className="who">
+          <LangToggle />
             {positions.length > 1 ? (
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                <span className="muted">Position:</span>
+                <span className="muted">{tr('Position:')}</span>
                 <select
                   aria-label="Active position"
                   style={{ width: 'auto', padding: '5px 10px', fontSize: 13, fontWeight: 600, borderColor: '#C8963E', background: '#FFFDF7' }}

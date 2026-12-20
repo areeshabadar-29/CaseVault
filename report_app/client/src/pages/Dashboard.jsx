@@ -1,3 +1,4 @@
+import { T } from '../i18n';
 import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT } from '../ui';
@@ -280,9 +281,9 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </>}
         />
         <div className="grid g3" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>FIRs awaiting register book</small><b>{pendingFirs.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Total station FIRs</small><b>{firs.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Property items recorded</small><b>{props.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>FIRs awaiting register book</T></small><b>{pendingFirs.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Total station FIRs</T></small><b>{firs.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Property items recorded</T></small><b>{props.length}</b></div>
         </div>
         <Card title="FIR Register Book Queue (Approved by SHO — Awaiting Moharrir Entry)" action={<a className="link small" href="#/fir">Full FIR Register</a>}>
           <Table rows={firs} empty="No station FIRs yet." cols={[
@@ -364,9 +365,9 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </>}
         />
         <div className="grid g3" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Today's incidents</small><b>{todayInc.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Urgent flagged to SHO</small><b>{urgentList.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Recent handover notes</small><b>{(d.handoverNotes || []).length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Today's incidents</T></small><b>{todayInc.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Urgent flagged to SHO</T></small><b>{urgentList.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Recent handover notes</T></small><b>{(d.handoverNotes || []).length}</b></div>
         </div>
         <div className="grid g2">
           <Card title="Today's Station Incidents">
@@ -425,9 +426,9 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           actions={has('custody.record_entry') && <button className="btn gold sm" onClick={() => setModal({ k: 'entry' })}>+ Record Lock-Up Entry</button>}
         />
         <div className="grid g3" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Suspects in lock-up</small><b>{board.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Deadlines &lt;= 6h / Overdue</small><b>{expiring.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Remands nearing 15d limit</small><b>{over15.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Suspects in lock-up</T></small><b>{board.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Deadlines &lt;= 6h / Overdue</T></small><b>{expiring.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Remands nearing 15d limit</T></small><b>{over15.length}</b></div>
         </div>
         <Card title="Station Lock-Up Board (24-Hour & 15-Day Clocks)">
           <Table rows={board} empty="No suspects currently in station lock-up." cols={[
@@ -590,11 +591,11 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Pending Review</small><b>{pendingRev.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Unassigned Cases</small><b>{k.unassigned}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Pending Review</T></small><b>{pendingRev.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Unassigned Cases</T></small><b>{k.unassigned}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>{has('finalreport.forward') ? 'Reports to Forward' : 'Open Cases'}</small><b>{has('finalreport.forward') ? toForward.length : k.open_cases}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody Now</small><b>{k.in_custody}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Station Flags</small><b>{k.active_flags}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>In Custody Now</T></small><b>{k.in_custody}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Station Flags</T></small><b>{k.active_flags}</b></div>
         </div>
         <ChallanSlaWidget />
         {isICInv && (
@@ -691,11 +692,11 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           actions={<a className="btn sm" href="#/cases">Open My Cases ({myCases.length})</a>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>My Open Cases</small><b>{myCases.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>My Summons Due</small><b>{(d.summonsDue || []).length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Custody / Remands</small><b>{(d.custodyAlerts || []).length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Need s.161 Statement</small><b>{needStmt.length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Reports to Prepare</small><b>{needReport.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>My Open Cases</T></small><b>{myCases.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>My Summons Due</T></small><b>{(d.summonsDue || []).length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Custody / Remands</T></small><b>{(d.custodyAlerts || []).length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Need s.161 Statement</T></small><b>{needStmt.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Reports to Prepare</T></small><b>{needReport.length}</b></div>
         </div>
         <Card title="My Assigned Cases (Priority & Next Deadline)">
           <Table rows={myCases} empty="You have no active case assignments." cols={[
@@ -759,14 +760,14 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>FIRs Registered</small><b>{k.firs}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Open Cases</small><b>{k.open_cases}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>FIRs Registered</T></small><b>{k.firs}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Open Cases</T></small><b>{k.open_cases}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}>
             <small>{isOpsCmd ? 'Closed Cases' : (isInvSP ? 'Awaiting SP/DIG Inv Approval' : 'Awaiting DSP Inv Review')}</small>
             <b>{isOpsCmd ? k.closed_cases : (isInvSP ? awaitingSP.length : awaitingDSP.length)}</b>
           </div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>High / Critical Open</small><b>{(d.highPriorityCases || []).length}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Flags</small><b>{k.active_flags}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>High / Critical Open</T></small><b>{(d.highPriorityCases || []).length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Active Flags</T></small><b>{k.active_flags}</b></div>
         </div>
         {['SP_INV', 'DIG_INV'].includes(code) && (
           <PendingTransfersCard
@@ -872,11 +873,11 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>District FIRs</small><b>{k.firs}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Open Cases</small><b>{k.open_cases}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Clearance Rate</small><b>{clearance}%</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody</small><b>{k.in_custody}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>District Flags</small><b>{k.active_flags}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>District FIRs</T></small><b>{k.firs}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Open Cases</T></small><b>{k.open_cases}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Clearance Rate</T></small><b>{clearance}%</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>In Custody</T></small><b>{k.in_custody}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>District Flags</T></small><b>{k.active_flags}</b></div>
         </div>
         {code === 'IGP' && (
           <PendingTransfersCard
@@ -923,11 +924,11 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Total Officers</small><b>{a.total_officers || 0}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Officers</small><b>{a.active_officers || 0}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Police Stations</small><b>{a.total_stations || 0}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Sub-Divisions</small><b>{a.total_sub_divisions || 0}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Postings</small><b>{a.active_postings || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Total Officers</T></small><b>{a.total_officers || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Active Officers</T></small><b>{a.active_officers || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Police Stations</T></small><b>{a.total_stations || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Sub-Divisions</T></small><b>{a.total_sub_divisions || 0}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Active Postings</T></small><b>{a.active_postings || 0}</b></div>
         </div>
         <Card title="Recent System Audit Activity" action={<a className="link small" href="#/audit">Open Audit Log</a>}>
           <Table rows={(d.auditRecent || []).slice(0, 15)} cols={[
@@ -950,11 +951,11 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
         </>}
       />
       <div className="grid g5" style={{ marginBottom: 18 }}>
-        <div className="card kpi" style={{ marginBottom: 0 }}><small>FIRs Registered</small><b>{k.firs}</b></div>
-        <div className="card kpi" style={{ marginBottom: 0 }}><small>Open Cases</small><b>{k.open_cases}</b></div>
-        <div className="card kpi" style={{ marginBottom: 0 }}><small>Closed Cases</small><b>{k.closed_cases}</b></div>
-        <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody</small><b>{k.in_custody}</b></div>
-        <div className="card kpi" style={{ marginBottom: 0 }}><small>System Flags</small><b>{k.active_flags}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small><T>FIRs Registered</T></small><b>{k.firs}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Open Cases</T></small><b>{k.open_cases}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Closed Cases</T></small><b>{k.closed_cases}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small><T>In Custody</T></small><b>{k.in_custody}</b></div>
+        <div className="card kpi" style={{ marginBottom: 0 }}><small><T>System Flags</T></small><b>{k.active_flags}</b></div>
       </div>
       <Card title="Immutable Audit Log (Latest 25)" action={<a className="link small" href="#/audit">View latest 300</a>}>
         <Table rows={d.auditRecent || []} cols={[

@@ -67,6 +67,130 @@ function PendingTransfersCard({ officers, boardLabel, onDecided }) {
   );
 }
 
+function ChallanSlaWidget() {
+  const s = useData('/analytics/challan-sla');
+  const [view, setView] = useState('delayed');
+  if (!s.data) return s.error ? null : <Card title="14-Day Challan SLA Compliance Scorecard (CrPC s.173)"><div className="empty">Loading SLA scorecard...</div></Card>;
+
+  const d = s.data;
+  const sm = d.summary || {};
+  const pct = sm.submitted_on_time_pct != null ? sm.submitted_on_time_pct : (sm.compliance_pct || 0);
+  const pctTone = pct >= 70 ? 'green' : pct >= 40 ? 'amber' : 'red';
+  const bandTone = code => (
+    code === 'SUBMITTED_ON_TIME' ? 'green'
+    : code === 'OPEN_ON_TRACK' ? 'blue'
+    : code === 'OVERDUE' ? 'red'
+    : 'amber'
+  );
+  const showDivs = d.scope === 'District' || d.scope === 'Province';
+  const unitRows = showDivs ? (d.by_division || []) : (d.by_station || []);
+
+  return (
+    <Card
+      title={`14-Day Challan SLA Compliance Scorecard (CrPC s.173 · ${d.scope} Scope)`}
+      action={
+        <div className="row-actions">
+          <Pill kind={pctTone}>
+            {sm.submitted_on_time_pct != null ? `Submitted On-Time: ${sm.submitted_on_time_pct}%` : `SLA Compliance: ${sm.compliance_pct}%`}
+          </Pill>
+          <button type="button" className={'btn sm ' + (view === 'delayed' ? '' : 'ghost')} onClick={() => setView('delayed')}>
+            Delayed ({(d.top_delayed_cases || []).length})
+          </button>
+          <button type="button" className={'btn sm ' + (view === 'units' ? '' : 'ghost')} onClick={() => setView('units')}>
+            {showDivs ? 'By Division' : 'By Station'} ({unitRows.length})
+          </button>
+          <button type="button" className={'btn sm ' + (view === 'ios' ? '' : 'ghost')} onClick={() => setView('ios')}>
+            Per-IO Rates ({(d.io_rates || []).length})
+          </button>
+        </div>
+      }
+    >
+      <div className="cv-sla-grid">
+        <div className="cv-sla-box sla-green">
+          <small>Submitted On Time (≤14d)</small>
+          <b>{sm.submitted_on_time || 0}</b>
+        </div>
+        <div className="cv-sla-box sla-blue">
+          <small>Open On Track (≤14d)</small>
+          <b>{sm.open_on_track || 0}</b>
+        </div>
+        <div className="cv-sla-box sla-amber">
+          <small>Interim Window (15–17d)</small>
+          <b>{sm.interim_window || 0}</b>
+        </div>
+        <div className="cv-sla-box sla-orange">
+          <small>Submitted Late (&gt;14d)</small>
+          <b>{sm.submitted_late || 0}</b>
+        </div>
+        <div className="cv-sla-box sla-red">
+          <small>Overdue (&gt;17d)</small>
+          <b>{sm.overdue || 0}</b>
+        </div>
+      </div>
+
+      <div className="cv-sla-bar-wrap">
+        <div className="small muted" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+          <span>Total FIR Cases Tracked: <b>{sm.total_cases || 0}</b> · Final Reports Submitted: <b>{sm.submitted_total || 0}</b></span>
+          <span>Overall On-Track + On-Time: <b>{sm.compliance_pct || 0}%</b></span>
+        </div>
+        <div className="cv-sla-bar">
+          <i className={`sla-fill-${pctTone}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+        </div>
+      </div>
+
+      {view === 'delayed' && (
+        <Table
+          rows={d.top_delayed_cases || []}
+          empty="Zero overdue or delayed FIR cases in this scope."
+          cols={[
+            { h: 'Case / FIR', f: r => <span><a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a><div className="muted small">FIR {r.fir_label}</div></span> },
+            { h: 'Station', f: r => <span>{r.station_name}<div className="muted small">{r.division_name}</div></span> },
+            { h: 'Offence', k: 'category_name' },
+            { h: 'Primary IO', k: 'primary_officer' },
+            { h: 'Days Since FIR', f: r => <Pill kind={r.days_since_fir > 17 ? 'red' : 'amber'}>{r.days_since_fir}d</Pill> },
+            { h: 'SLA Band', f: r => <Pill kind={bandTone(r.sla_code)}>{r.sla_band}</Pill> }
+          ]}
+        />
+      )}
+
+      {view === 'units' && (
+        <Table
+          rows={unitRows}
+          empty="No division or station SLA data yet."
+          cols={[
+            { h: showDivs ? 'Division' : 'Police Station', f: r => <b>{showDivs ? r.division_name : r.station_name}</b> },
+            { h: 'FIR Cases', k: 'total_cases' },
+            { h: 'On Time (≤14d)', f: r => <Pill kind="green">{r.submitted_on_time}</Pill> },
+            { h: 'Submitted Late', f: r => <Pill kind="amber">{r.submitted_late}</Pill> },
+            { h: 'Interim (15–17d)', k: 'interim_window' },
+            { h: 'Overdue (>17d)', f: r => <Pill kind={r.overdue > 0 ? 'red' : 'green'}>{r.overdue}</Pill> },
+            { h: 'Submitted On-Time %', f: r => {
+              const v = r.submitted_on_time_pct != null ? r.submitted_on_time_pct : r.compliance_pct;
+              return <Pill kind={v >= 70 ? 'green' : v >= 40 ? 'amber' : 'red'}>{v}%</Pill>;
+            } }
+          ]}
+        />
+      )}
+
+      {view === 'ios' && (
+        <Table
+          rows={d.io_rates || []}
+          empty="No Investigation Officer SLA records in scope."
+          cols={[
+            { h: 'Investigation Officer', f: r => <span><b>{r.officer_name}</b> <span className="muted small">({r.rank_code})</span></span> },
+            { h: 'Station', k: 'station_name' },
+            { h: 'FIR Cases', k: 'total_cases' },
+            { h: 'On Time (≤14d)', f: r => <Pill kind="green">{r.submitted_on_time}</Pill> },
+            { h: 'Late (>14d)', k: 'submitted_late' },
+            { h: 'Overdue Open', f: r => <Pill kind={r.overdue > 0 ? 'red' : 'green'}>{r.overdue}</Pill> },
+            { h: 'On-Time Rate', f: r => <Pill kind={r.on_time_rate_pct >= 70 ? 'green' : r.on_time_rate_pct >= 40 ? 'amber' : 'red'}>{r.on_time_rate_pct}%</Pill> }
+          ]}
+        />
+      )}
+    </Card>
+  );
+}
+
 export default function Dashboard({ user, perms, activePosition, positions }) {
   const s = useData('/dashboard');
   const lk = useData('/lookups');
@@ -472,6 +596,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody Now</small><b>{k.in_custody}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Station Flags</small><b>{k.active_flags}</b></div>
         </div>
+        <ChallanSlaWidget />
         <div className="grid g2">
           <Card title="Complaints Waiting for SHO Review (Oldest & Urgent First)" action={<a className="link small" href="#/incidents">Open all</a>}>
             <Table rows={pendingRev.slice(0, 8)} empty="All complaints reviewed." cols={[
@@ -618,6 +743,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             onDecided={() => { setMsg('Article 18-A Standing Board decision saved and Primary IO updated.'); s.reload(); }}
           />
         )}
+        <ChallanSlaWidget />
         <Card title={isSP ? 'Final Reports Awaiting SP Approval / SDPO Review' : 'Final Reports Waiting for SDPO (DSP) Review'}>
           <Table rows={isSP ? [...awaitingSP, ...awaitingSDPO] : awaitingSDPO} empty="No final reports pending action." cols={[
             { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
@@ -708,6 +834,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             onDecided={() => { setMsg('Provincial Board (IGP) Article 18-A decision recorded.'); s.reload(); }}
           />
         )}
+        <ChallanSlaWidget />
         <div className="grid g2">
           <Card title="Station Performance & Clearance">
             <Table rows={d.stationComparison || []} cols={[

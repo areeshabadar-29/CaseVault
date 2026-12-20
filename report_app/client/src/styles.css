@@ -229,3 +229,26 @@ textarea{min-height:90px;resize:vertical}
   .cv-a4-sheet{width:100%!important;min-height:auto!important;margin:0!important;padding:0!important;border:none!important;box-shadow:none!important}
   .cv-doc-appear-banner{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* 14-Day Challan SLA Scorecard Widget (Task B4) */
+.cv-sla-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+.cv-sla-box{border:1px solid var(--line);border-top:4px solid var(--navy);border-radius:10px;padding:10px 12px;background:#FAFBFD}
+.cv-sla-box small{display:block;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.cv-sla-box b{font-family:Georgia,serif;font-size:26px;color:var(--navy)}
+.cv-sla-box.sla-green{border-top-color:#17663A;background:#F3FBF6}
+.cv-sla-box.sla-green b{color:#17663A}
+.cv-sla-box.sla-blue{border-top-color:#1F4E8C;background:#F2F7FE}
+.cv-sla-box.sla-blue b{color:#1F4E8C}
+.cv-sla-box.sla-amber{border-top-color:#C8963E;background:#FFFBF0}
+.cv-sla-box.sla-amber b{color:#8A5A00}
+.cv-sla-box.sla-orange{border-top-color:#C2410C;background:#FFF7ED}
+.cv-sla-box.sla-orange b{color:#9A3412}
+.cv-sla-box.sla-red{border-top-color:#A52A2A;background:#FDF2F2}
+.cv-sla-box.sla-red b{color:#A52A2A}
+.cv-sla-bar-wrap{margin-bottom:14px}
+.cv-sla-bar{height:9px;border-radius:99px;background:#E6ECF5;overflow:hidden}
+.cv-sla-bar i{display:block;height:100%;border-radius:99px;transition:width .3s ease}
+.sla-fill-green{background:#17663A}
+.sla-fill-amber{background:#C8963E}
+.sla-fill-red{background:#A52A2A}
+@media (max-width:960px){.cv-sla-grid{grid-template-columns:repeat(2,1fr)}}

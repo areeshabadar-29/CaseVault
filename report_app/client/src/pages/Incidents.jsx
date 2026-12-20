@@ -72,11 +72,33 @@ function ReviewModal({ incident, incidents, lookups, onClose }) {
   const [dup, setDup] = useState('');
   const [secs, setSecs] = useState([]);
   const [narr, setNarr] = useState(incident.complaint_summary || '');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiRes, setAiRes] = useState(null);
+  const [aiErr, setAiErr] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const opening = outcome === 'Case Opened';
   const picked = lookups.sections.filter(s => secs.includes(s.section_id));
   const cognizable = picked.some(s => s.is_cognizable);
+
+  async function suggestSections() {
+    setAiErr('');
+    setAiBusy(true);
+    try {
+      const sampleText = (narr || '').trim() || `${incident.category_name || ''} at ${incident.address || ''}`.trim();
+      const res = await api('/ai/suggest-sections', {
+        method: 'POST',
+        body: { text: sampleText, category_name: incident.category_name }
+      });
+      setAiRes(res);
+    } catch (ex) {
+      setAiErr(ex.message);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  const toggleSec = id => setSecs(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
 
   async function go(e) {
     e.preventDefault(); setErr(''); setBusy(true);
@@ -102,15 +124,58 @@ function ReviewModal({ incident, incidents, lookups, onClose }) {
             <option>Invalid</option>
           </select></span></label>
         {opening ? (<>
+          <label className="f">FIR Narrative<span className="ctl"><textarea placeholder="Describe crime facts (English or Roman-Urdu, e.g. snatched motorbike at gunpoint)..." value={narr} onChange={e => setNarr(e.target.value)} /></span></label>
+          <div className="cv-ai-box">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div>
+                <b style={{ color: '#112B4F', fontSize: 13.5 }}>Human-in-the-Loop Legal Section Assistant</b>
+                <div className="small muted">Advisory only — SHO confirms legal classification.</div>
+              </div>
+              <button type="button" className="btn sm gold" disabled={aiBusy} onClick={suggestSections}>
+                {aiBusy ? 'Analyzing...' : 'Suggest PPC Sections (AI Assist)'}
+              </button>
+            </div>
+            {aiErr && <div className="err" style={{ marginTop: 8, marginBottom: 0 }}>{aiErr}</div>}
+            {aiRes && (
+              <div style={{ marginTop: 10 }}>
+                <div className="small" style={{ color: '#8A5A00', fontWeight: 600, marginBottom: 6 }}>
+                  {aiRes.disclaimer} ({aiRes.mode === 'hybrid-gemini-refined' ? 'Hybrid Gemini + Deterministic' : '100% Offline Deterministic Engine'})
+                </div>
+                {aiRes.suggestions?.length ? aiRes.suggestions.map(sg => {
+                  const chosen = secs.includes(sg.section_id);
+                  return (
+                    <div key={sg.section_id} className="cv-ai-item">
+                      <div style={{ flex: 1 }}>
+                        <div>
+                          <b>{sg.section_code}</b> — {sg.offence_title}{' '}
+                          <Pill kind={sg.is_cognizable ? 'green' : 'amber'}>{sg.is_cognizable ? 'Cognizable' : 'Non-cognizable'}</Pill>{' '}
+                          <Pill kind={sg.is_bailable ? 'green' : 'red'}>{sg.is_bailable ? 'Bailable' : 'Non-bailable'}</Pill>{' '}
+                          <Pill kind="blue">{Math.round((sg.confidence || 0) * 100)}% match</Pill>
+                        </div>
+                        <div className="small muted" style={{ marginTop: 3 }}>
+                          {sg.explanation}
+                          {sg.matched_terms?.length > 0 && <> · Terms: <b>{sg.matched_terms.join(', ')}</b></>}
+                        </div>
+                      </div>
+                      <button type="button" className={'btn sm ' + (chosen ? '' : 'ghost')} onClick={() => toggleSec(sg.section_id)}>
+                        {chosen ? '✓ Selected' : '+ Apply'}
+                      </button>
+                    </div>
+                  );
+                }) : (
+                  <div className="small muted">No keyword matches found in narrative. Try adding crime details (e.g. pistol, snatching, chori, qatal, abduction, cheque dishonour).</div>
+                )}
+              </div>
+            )}
+          </div>
           <label className="f">Sections of Law (FIR under CrPC s.154)<span className="ctl">
             {lookups.sections.map(s => (
               <span className="check" key={s.section_id}>
                 <input type="checkbox" checked={secs.includes(s.section_id)}
-                  onChange={e => setSecs(e.target.checked ? [...secs, s.section_id] : secs.filter(x => x !== s.section_id))} />
+                  onChange={() => toggleSec(s.section_id)} />
                 <span><b>{s.law} {s.section_no}</b> {s.offence_title} <Pill kind={s.is_cognizable ? 'green' : 'amber'}>{s.is_cognizable ? 'Cognizable' : 'Non-cognizable'}</Pill> <Pill kind={s.is_bailable ? 'green' : 'red'}>{s.is_bailable ? 'Bailable' : 'Non-bailable'}</Pill></span>
               </span>))}</span></label>
           {picked.length > 0 && <div className={cognizable ? 'ok' : 'err'}>{cognizable ? 'At least one cognizable offence: FIR can be registered under SHO authority.' : 'All chosen sections are non-cognizable: cannot register an FIR; use Non-Cognizable (s.155).'}</div>}
-          <label className="f">FIR Narrative<span className="ctl"><textarea value={narr} onChange={e => setNarr(e.target.value)} /></span></label>
         </>) : (<>
           {outcome === 'Duplicate' && (
             <label className="f">Duplicate of incident<span className="ctl">

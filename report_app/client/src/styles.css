@@ -252,3 +252,17 @@ textarea{min-height:90px;resize:vertical}
 .sla-fill-amber{background:#C8963E}
 .sla-fill-red{background:#A52A2A}
 @media (max-width:960px){.cv-sla-grid{grid-template-columns:repeat(2,1fr)}}
+
+/* Task B5: Human-in-the-Loop AI Section Assist & Interactive SVG Case-Link Graph */
+.cv-ai-box{border:1px solid #E5CFA3;background:#FFFDF6;border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.cv-ai-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid #E3E8F0;border-radius:8px;background:#fff;margin-bottom:6px}
+.cv-ai-item:last-child{margin-bottom:0}
+.cv-graph-wrap{border:1px solid var(--line);border-radius:10px;background:radial-gradient(circle at 50% 50%,#FFFFFF 0%,#F7FAFE 100%);overflow-x:auto;padding:8px}
+.cv-graph-svg{width:100%;min-width:640px;height:auto;display:block}
+.cv-graph-col-lbl{font-size:10px;font-weight:700;letter-spacing:.12em;fill:#74859E}
+.cv-graph-node{cursor:pointer;transition:opacity .15s ease}
+.cv-graph-node:hover{opacity:.88}
+.cv-graph-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12.5px;color:var(--muted)}
+.cv-graph-legend span{display:inline-flex;align-items:center;gap:6px}
+.cv-graph-legend i{display:inline-block;width:13px;height:13px;border-radius:4px;border:2px solid}
+.cv-graph-inspector{margin-top:12px;padding:12px 14px;border-radius:10px;background:#F7F9FC;border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}

@@ -3,6 +3,7 @@ import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
 import { MediaAttachModal, AttachmentViewer } from '../MediaTools';
 import PrintDocuments from '../PrintDocuments';
+import CaseLinkGraph from '../CaseLinkGraph';
 
 const opts = (list, v, l) => list.map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
@@ -560,7 +561,8 @@ export default function CaseDetail({ id, user, perms }) {
           ]} />
         </Card>)}
 
-      {tab === 'Related Cases' && (
+      {tab === 'Related Cases' && (<>
+        <CaseLinkGraph caseId={caseId} />
         <Card title="Linked Cases & IO Coordination (FIRs Never Merged)" action={btn(canLink, 'Link Related Case', 'link')}>
           <Table rows={d.links} empty="No linked cases." cols={[
             { h: 'Related Case', f: r => <a className="link" href={'#/case/' + r.related_case_id}><b>Case {r.related_case_id}</b></a> },
@@ -570,7 +572,8 @@ export default function CaseDetail({ id, user, perms }) {
             { h: 'Approved By', k: 'approved_by_name' },
             { h: 'Coordination Note', k: 'coordination_note', cls: 'small' }
           ]} />
-        </Card>)}
+        </Card>
+      </>)}
 
       {tab === 'JIT / Team' && (
         <Card title="Specialized Team / JIT (High & Critical Priority Only)" action={btn(canTeam && ['High', 'Critical'].includes(c.priority), 'Add JIT / Team Member', 'team')}>

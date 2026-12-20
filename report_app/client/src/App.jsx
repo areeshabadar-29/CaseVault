@@ -107,6 +107,7 @@ export default function App() {
   const positions = permInfo.positions || [];
   const activePosition = positions.find(x => x.officer_designation_id === Number(activePosId)) || positions[0] || null;
   const activeCode = activePosition?.short_code || user.designation_code || '';
+  const isOpsSummaryOnly = ['SDPO', 'SP_OPS', 'DIG_OPS'].includes(activeCode);
 
   // Permission-driven merged sidebar (shows ONLY pages the signed-in officer is authorized to use)
   const opsItems = [
@@ -121,16 +122,16 @@ export default function App() {
     ...(hasAny('register.daily', 'fir.view', 'station.read', 'subdivision.read', 'district.read')
       ? [['register', 'Daily Register (s.155)']] : []),
     ...(hasAny('case.update_diary', 'station.read', 'subdivision.read', 'district.read')
-      ? [['cases', 'Cases']] : []),
-    ...(hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
+      ? [['cases', isOpsSummaryOnly ? 'Case Summaries' : 'Cases']] : []),
+    ...(!isOpsSummaryOnly && hasAny('summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read')
       ? [['summons', 'Summons']] : []),
-    ...(hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
+    ...(!isOpsSummaryOnly && hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['custody', 'Custody & Remand']] : []),
-    ...(hasAny('bail.record', 'station.read', 'subdivision.read', 'district.read')
+    ...(!isOpsSummaryOnly && hasAny('bail.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['bail', 'Bail Records']] : []),
-    ...(hasAny('hearing.record', 'station.read', 'subdivision.read', 'district.read')
+    ...(!isOpsSummaryOnly && hasAny('hearing.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['court', 'Court Calendar']] : []),
-    ...(hasAny('evidence.custody', 'evidence.collect', 'station.read', 'subdivision.read', 'district.read')
+    ...(!isOpsSummaryOnly && hasAny('evidence.custody', 'evidence.collect', 'station.read', 'subdivision.read', 'district.read')
       ? [['evidence', 'Evidence']] : [])
   ];
 
@@ -156,17 +157,17 @@ export default function App() {
   const p = r.page === 'case' ? 'cases' : r.page;
   const dashTitle = POS_DASH_TITLES[activeCode] || 'Dashboard';
   const title = r.page === 'case' ? 'Case ' + r.id : (p === 'dashboard' ? dashTitle : TITLES[p] || 'CaseVault');
-  const isReadOnly = ['AUDIT', 'CPO', 'DIG_OPS', 'IGP'].includes(activeCode);
+  const isReadOnly = ['AUDIT', 'CPO', 'DIG_OPS', 'SDPO', 'SP_OPS', 'IGP'].includes(activeCode);
 
   let body;
-  if (r.page === 'case' && allowedPages.has('cases')) body = <CaseDetail id={r.id} user={user} perms={perms} />;
+  if (r.page === 'case' && allowedPages.has('cases')) body = <CaseDetail id={r.id} user={user} perms={perms} activeCode={activeCode} />;
   else if (p === 'dashboard') body = <Dashboard user={user} perms={perms} activePosition={activePosition} positions={positions} />;
   else if (p === 'analytics' && allowedPages.has('analytics')) body = <Analytics user={user} perms={perms} />;
   else if (p === 'hierarchy' && allowedPages.has('hierarchy')) body = <Hierarchy user={user} />;
   else if (p === 'flags' && allowedPages.has('flags')) body = <Flags />;
   else if (p === 'fir' && allowedPages.has('fir')) body = <Firs perms={perms} />;
   else if (p === 'incidents' && allowedPages.has('incidents')) body = <Incidents user={user} perms={perms} />;
-  else if (p === 'cases' && allowedPages.has('cases')) body = <Cases user={user} perms={perms} />;
+  else if (p === 'cases' && allowedPages.has('cases')) body = <Cases user={user} perms={perms} activeCode={activeCode} />;
   else if (p === 'summons' && allowedPages.has('summons')) body = <Summons perms={perms} />;
   else if (p === 'custody' && allowedPages.has('custody')) body = <Custody perms={perms} />;
   else if (p === 'bail' && allowedPages.has('bail')) body = <Bail />;

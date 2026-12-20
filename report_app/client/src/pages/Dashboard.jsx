@@ -592,7 +592,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
         <div className="grid g5" style={{ marginBottom: 18 }}>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Pending Review</small><b>{pendingRev.length}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Unassigned Cases</small><b>{k.unassigned}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>Reports to Forward</small><b>{toForward.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>{has('finalreport.forward') ? 'Reports to Forward' : 'Open Cases'}</small><b>{has('finalreport.forward') ? toForward.length : k.open_cases}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>In Custody Now</small><b>{k.in_custody}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Station Flags</small><b>{k.active_flags}</b></div>
         </div>
@@ -612,15 +612,26 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </Card>
         </div>
         <div className="grid g2">
-          <Card title="Final Reports Waiting to be Forwarded to SDPO">
-            <Table rows={toForward} empty="No reports awaiting SHO forwarding." cols={[
-              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
-              { h: 'Type', k: 'report_type' },
-              { h: 'Prepared By IO', k: 'prepared_by_name' },
-              { h: 'Prepared', f: r => fmtDate(r.prepared_at) },
-              { h: '', f: r => <button className="btn sm" onClick={() => setModal({ k: 'fwd', row: r })}>Forward to SDPO</button> }
-            ]} />
-          </Card>
+          {has('finalreport.forward') ? (
+            <Card title="Final Reports Waiting to be Forwarded to DSP Investigation">
+              <Table rows={toForward} empty="No reports awaiting In-Charge Investigation forwarding." cols={[
+                { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+                { h: 'Type', k: 'report_type' },
+                { h: 'Prepared By IO', k: 'prepared_by_name' },
+                { h: 'Prepared', f: r => fmtDate(r.prepared_at) },
+                { h: '', f: r => <button className="btn sm" onClick={() => setModal({ k: 'fwd', row: r })}>Forward to DSP Inv</button> }
+              ]} />
+            </Card>
+          ) : (
+            <Card title="Recent Station FIRs (s.154)">
+              <Table rows={(d.recentFirs || []).slice(0, 6)} empty="No recent FIRs." cols={[
+                { h: 'FIR', k: 'fir_label' },
+                { h: 'Offence', k: 'category_name' },
+                { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+                { h: 'Status', f: r => <Pill>{r.case_status}</Pill> }
+              ]} />
+            </Card>
+          )}
           <Card title="Unassigned Station Cases">
             <Table rows={unassigned} empty="Every open case has an assigned IO." cols={[
               { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
@@ -648,10 +659,10 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </Card>
         </div>
         {modal?.k === 'fwd' && (
-          <Confirm title={`Forward Report #${modal.row.report_id} to SDPO`}
-            text={`Forward Case ${modal.row.case_id} (${modal.row.report_type}) prepared by ${modal.row.prepared_by_name} to the circle SDPO for review?`}
+          <Confirm title={`Forward Report #${modal.row.report_id} to DSP Investigation`}
+            text={`Forward Case ${modal.row.case_id} (${modal.row.report_type}) prepared by ${modal.row.prepared_by_name} to DSP Investigation for review?`}
             onYes={() => api('/final-reports/' + modal.row.report_id + '/forward', { method: 'POST', body: {} })}
-            onClose={ok => done(ok, 'Final report forwarded to SDPO.')} />
+            onClose={ok => done(ok, 'Final report forwarded to DSP Investigation.')} />
         )}
       </>
     );
@@ -709,30 +720,40 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
     );
   }
 
-  // ---- 9. SDPO / DSP Investigation & SP / DIG Investigation ----
+  // ---- 9. SDPO / SP Operations (Summary-Only Command) & DSP / SP / DIG Investigation ----
   if (['SDPO', 'DSP_INV', 'SP_INV', 'SP_OPS', 'DIG_INV'].includes(code)) {
-    const isSP = code === 'SP_INV' || code === 'SP_OPS' || code === 'DIG_INV';
-    const awaitingSDPO = (d.reportsQueue || []).filter(r => !r.checked_at);
-    const awaitingSP   = (d.reportsQueue || []).filter(r => r.checked_at && !r.approved_at);
+    const isOpsCmd = code === 'SDPO' || code === 'SP_OPS';
+    const isInvSP = code === 'SP_INV' || code === 'DIG_INV';
+    const canActFR = hasAny('finalreport.review', 'finalreport.approve');
+    const awaitingDSP = (d.reportsQueue || []).filter(r => !r.checked_at);
+    const awaitingSP  = (d.reportsQueue || []).filter(r => r.checked_at && !r.approved_at);
+    const subtitle = code === 'DIG_INV'
+      ? `DIG Investigation Wing (${user.district_name} District · ${user.office_location || 'Investigation HQ'}): city-wide Investigation Wing command across all 6 Lahore Divisions, final challan approvals, and High/Critical JITs.`
+      : code === 'SP_INV'
+        ? `SP Investigation Command (${user.division_name || user.district_name} · Investigation Wing): oversight across Lahore Divisions, SP Investigation final report approvals, cross-station IO reassignment, and High/Critical JIT constitution.`
+        : code === 'DSP_INV'
+          ? `DSP Investigation Circle Command (${user.sub_division_name} · ${user.office_location || 'Circle Investigation Office'}): oversee circle investigation teams, perform DSP Investigation review of s.173 challans, and rebalance IOs.`
+          : code === 'SP_OPS'
+            ? `SP Operations Command (${user.division_name || user.district_name} · Operations Wing): Operations division oversight, crime hotspots, station workload, and read-only case summaries.`
+            : `SDPO Operations Circle Command (${user.sub_division_name} · ${user.sdpo_office_address || 'SDPO Circle Office'}): Operations circle oversight, station patrolling, crime analytics, and read-only case summaries.`;
     return (
       <>
         {msg && <div className="ok">{msg}</div>}
         <HeaderCard
-          subtitle={code === 'DIG_INV'
-            ? `DIG Investigation Wing (${user.district_name} District · ${user.office_location || 'Investigation HQ'}): city-wide Investigation Wing command across all 6 Lahore Divisions, final challan approvals, and High/Critical JITs.`
-            : (isSP
-              ? `SP Command (${user.division_name || user.district_name} · ${user.wing || 'Command'} Wing): oversight across Lahore Divisions, SP final report approvals, cross-station IO reassignment, and High/Critical JIT constitution.`
-              : `${code === 'DSP_INV' ? 'DSP Investigation' : 'SDPO Operations'} Circle Command (${user.sub_division_name} · ${user.sdpo_office_address || 'SDPO Circle Office'}): supervise circle police stations, perform DSP review of s.173 challans, and rebalance IOs.`)}
+          subtitle={subtitle}
           actions={<>
             <a className="btn gold sm" href="#/analytics">Interactive Lahore Map</a>
             <a className="btn sm" href="#/hierarchy">6-Division Hierarchy</a>
-            <a className="btn sm ghost" href="#/cases">Browse Cases</a>
+            <a className="btn sm ghost" href="#/cases">{isOpsCmd ? 'Case Summaries' : 'Browse Cases'}</a>
           </>}
         />
         <div className="grid g5" style={{ marginBottom: 18 }}>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>FIRs Registered</small><b>{k.firs}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Open Cases</small><b>{k.open_cases}</b></div>
-          <div className="card kpi" style={{ marginBottom: 0 }}><small>{isSP ? 'Awaiting SP Approval' : 'Awaiting SDPO Review'}</small><b>{isSP ? awaitingSP.length : awaitingSDPO.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}>
+            <small>{isOpsCmd ? 'Closed Cases' : (isInvSP ? 'Awaiting SP/DIG Inv Approval' : 'Awaiting DSP Inv Review')}</small>
+            <b>{isOpsCmd ? k.closed_cases : (isInvSP ? awaitingSP.length : awaitingDSP.length)}</b>
+          </div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>High / Critical Open</small><b>{(d.highPriorityCases || []).length}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small>Active Flags</small><b>{k.active_flags}</b></div>
         </div>
@@ -744,22 +765,24 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           />
         )}
         <ChallanSlaWidget />
-        <Card title={isSP ? 'Final Reports Awaiting SP Approval / SDPO Review' : 'Final Reports Waiting for SDPO (DSP) Review'}>
-          <Table rows={isSP ? [...awaitingSP, ...awaitingSDPO] : awaitingSDPO} empty="No final reports pending action." cols={[
-            { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
-            { h: 'Station', k: 'station_name' },
-            { h: 'Type', k: 'report_type' },
-            { h: 'Prepared (IO)', k: 'prepared_by_name' },
-            { h: 'Forwarded (SHO)', f: r => r.forwarded_by_name || <Pill kind="grey">Direct</Pill> },
-            { h: 'State', f: r => <Pill kind="amber">{r.report_state}</Pill> },
-            { h: '', f: r => (
-              <div className="row-actions">
-                {!r.checked_at && has('finalreport.review') && <button className="btn sm" onClick={() => setModal({ k: 'chk', row: r })}>Review (SDPO)</button>}
-                {r.checked_at && !r.approved_at && has('finalreport.approve') && <button className="btn sm gold" onClick={() => setModal({ k: 'app', row: r })}>Approve (SP)</button>}
-              </div>
-            ) }
-          ]} />
-        </Card>
+        {!isOpsCmd && canActFR && (
+          <Card title={isInvSP ? 'Final Reports Awaiting SP / DIG Investigation Approval or DSP Investigation Review' : 'Final Reports Waiting for DSP Investigation Review'}>
+            <Table rows={isInvSP ? [...awaitingSP, ...awaitingDSP] : awaitingDSP} empty="No final reports pending action." cols={[
+              { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+              { h: 'Station', k: 'station_name' },
+              { h: 'Type', k: 'report_type' },
+              { h: 'Prepared (IO)', k: 'prepared_by_name' },
+              { h: 'Forwarded (IC Inv)', f: r => r.forwarded_by_name || <Pill kind="grey">Direct</Pill> },
+              { h: 'State', f: r => <Pill kind="amber">{r.report_state}</Pill> },
+              { h: '', f: r => (
+                <div className="row-actions">
+                  {!r.checked_at && has('finalreport.review') && <button className="btn sm" onClick={() => setModal({ k: 'chk', row: r })}>Review (DSP Inv)</button>}
+                  {r.checked_at && !r.approved_at && has('finalreport.approve') && <button className="btn sm gold" onClick={() => setModal({ k: 'app', row: r })}>Approve (SP/DIG Inv)</button>}
+                </div>
+              ) }
+            ]} />
+          </Card>
+        )}
         <div className="grid g2">
           <Card title="Station Comparison">
             <Table rows={d.stationComparison || []} cols={[
@@ -774,8 +797,14 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             <Bars items={d.workload || []} label="full_name" value="open_cases" />
           </Card>
         </div>
-        <Card title="High & Critical Priority Cases">
-          <Table rows={d.highPriorityCases || []} empty="No open High/Critical cases." cols={[
+        <Card title={isOpsCmd ? 'High & Critical Priority Case Summaries' : 'High & Critical Priority Cases'}>
+          <Table rows={d.highPriorityCases || []} empty="No open High/Critical cases." cols={isOpsCmd ? [
+            { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
+            { h: 'Station', k: 'station_name' },
+            { h: 'Offence', k: 'category_name' },
+            { h: 'Opened', f: r => fmtDate(r.opened_at) },
+            { h: 'Status', f: r => <Pill>{r.status_name}</Pill> }
+          ] : [
             { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
             { h: 'FIR', k: 'fir_label' },
             { h: 'Station', k: 'station_name' },
@@ -786,16 +815,16 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           ]} />
         </Card>
         {modal?.k === 'chk' && (
-          <Confirm title={`SDPO Review — Report #${modal.row.report_id}`}
-            text={`Confirm DSP-level review of Case ${modal.row.case_id} (${modal.row.report_type})?`}
+          <Confirm title={`DSP Investigation Review — Report #${modal.row.report_id}`}
+            text={`Confirm DSP Investigation review of Case ${modal.row.case_id} (${modal.row.report_type})?`}
             onYes={() => api('/final-reports/' + modal.row.report_id + '/check', { method: 'POST', body: {} })}
-            onClose={ok => done(ok, 'Final report reviewed at SDPO level.')} />
+            onClose={ok => done(ok, 'Final report reviewed by DSP Investigation.')} />
         )}
         {modal?.k === 'app' && (
-          <Confirm title={`SP Final Approval — Report #${modal.row.report_id}`}
-            text={`Confirm SP district approval of Case ${modal.row.case_id} (${modal.row.report_type})?`}
+          <Confirm title={`SP / DIG Investigation Approval — Report #${modal.row.report_id}`}
+            text={`Confirm SP / DIG Investigation approval of Case ${modal.row.case_id} (${modal.row.report_type})?`}
             onYes={() => api('/final-reports/' + modal.row.report_id + '/approve', { method: 'POST', body: {} })}
-            onClose={ok => done(ok, 'Final report approved at SP level.')} />
+            onClose={ok => done(ok, 'Final report approved by SP / DIG Investigation.')} />
         )}
       </>
     );

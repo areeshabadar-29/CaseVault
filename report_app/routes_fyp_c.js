@@ -1,5 +1,7 @@
 // routes_fyp_c.js  (Member C API routes). C1 now; C2 and C3 add routes below.
 module.exports = function mountFypC(router, ctx) {
+  require('./routes_fyp_c_watchlist')(router, ctx);
+  require('./routes_fyp_c_integrity')(router, ctx);
   const { rows, one, exec, canAny, h, me, num, scopeFilter, canReadMedia, INT, VC } = ctx;
 
   const PFSA_READ  = ['evidence.custody', 'evidence.collect', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read'];

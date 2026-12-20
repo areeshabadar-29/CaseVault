@@ -14,18 +14,18 @@
 :r sql/01_schema/08_locations.sql
 :r sql/01_schema/09_user_accounts.sql
 :r sql/01_schema/10_officer_leaves.sql
-:r sql/01_schema/11_persons.sql                
+:r sql/01_schema/11_persons.sql
 :r sql/01_schema/12_incidents.sql
 :r sql/01_schema/13_cases.sql
 :r sql/01_schema/14_case_incidents.sql
 :r sql/01_schema/15_case_assignments.sql
 :r sql/01_schema/16_case_relationships.sql
 :r sql/01_schema/17_investigation_updates.sql
-:r sql/01_schema/18_incident_participants.sql   
-:r sql/01_schema/19_case_participants.sql     
-:r sql/01_schema/20_evidence.sql                
-:r sql/01_schema/21_suspect_details.sql        
-:r sql/01_schema/22_statements.sql              
+:r sql/01_schema/18_incident_participants.sql
+:r sql/01_schema/19_case_participants.sql
+:r sql/01_schema/20_evidence.sql
+:r sql/01_schema/21_suspect_details.sql
+:r sql/01_schema/22_statements.sql
 :r sql/01_schema/23_evidence_transfers.sql
 :r sql/01_schema/24_legal_sections.sql
 :r sql/01_schema/25_firs.sql
@@ -34,7 +34,7 @@
 :r sql/01_schema/28_custody_records.sql
 :r sql/01_schema/29_custody_remands.sql
 :r sql/01_schema/30_final_reports.sql
-:r sql/01_schema/31_courts.sql      
+:r sql/01_schema/31_courts.sql
 :r sql/01_schema/32_pakistan_police_structure.sql
 :r sql/01_schema/33_case_workflow_extensions.sql
 :r sql/01_schema/34_bail_links_teams.sql
@@ -48,6 +48,10 @@
 :r sql/01_schema/40_ai_section_keywords.sql
 :r sql/01_schema/41_phase2_security.sql
 :r sql/01_schema/42_phase3_schema.sql
+-- Member C FYP Schema
+:r sql/01_schema/43_pfsa_forensics.sql
+:r sql/01_schema/44_warrants_po.sql
+:r sql/01_schema/45_integrity_checks.sql
 
 :r sql/02_seed/00_seed_ranks.sql
 :r sql/02_seed/01_seed_reference.sql
@@ -74,6 +78,8 @@
 :r sql/02_seed/21_seed_fyp_b.sql
 :r sql/02_seed/22_seed_phase1_wing_officers.sql
 :r sql/02_seed/23_seed_phase3_settings_backfill.sql
+-- Member C FYP Seed
+:r sql/02_seed/24_seed_fyp_c.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -123,6 +129,10 @@
 :r sql/03_logic/triggers_fyp_b.sql
 :r sql/03_logic/triggers_phase1_permissions.sql
 :r sql/03_logic/triggers_phase3_schema.sql
+-- Member C FYP Logic
+:r sql/03_logic/views_fyp_c.sql
+:r sql/03_logic/procedures_fyp_c.sql
+:r sql/03_logic/triggers_fyp_c.sql
 
 :r sql/04_queries/indexes_a.sql
 :r sql/04_queries/indexes_c.sql
@@ -130,3 +140,4 @@
 :r sql/05_security/users_a.sql
 :r sql/05_security/grants_app_b.sql
 :r sql/05_security/grants_cv_app.sql
+:r sql/05_security/grants_cv_app_c.sql

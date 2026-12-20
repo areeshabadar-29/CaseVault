@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT } from '../ui';
 import { ReportIncidentModal } from './Incidents';
-import PrintDocuments from '../PrintDocuments';
 
 const Bars = ({ items, label, value }) => {
   const max = Math.max(1, ...items.map(i => i[value] || 0));
@@ -549,6 +548,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             ) : '' }
           ]} />
         </Card>
+        <PfsaQueue />
         {modal?.k === 'xfer' && (
           <FormModal title={`Transfer Evidence #${modal.row.evidence_id}`} sub={`${modal.row.description} (Current holder: ${modal.row.holder})`} submit="Record Handover"
             fields={[

@@ -194,8 +194,20 @@ export function AttachmentViewer({ item }) {
   const [url, setUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
+  const [integ, setInteg] = useState(null);
+  const [hist, setHist] = useState([]);
+  const [vBusy, setVBusy] = useState(false);
 
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+
+  async function verifyNow() {
+    setVBusy(true); setErr('');
+    try {
+      setInteg(await api(`/attachments/${item.attachment_id}/verify`, { method: 'POST', body: {} }));
+      setHist(await api(`/attachments/${item.attachment_id}/integrity`) || []);
+    } catch (e) { setErr(e.message); }
+    finally { setVBusy(false); }
+  }
 
   async function loadMedia() {
     if (url) {
@@ -225,6 +237,11 @@ export function AttachmentViewer({ item }) {
   }
 
   const kindColor = item.media_type === 'Audio' ? 'amber' : (item.media_type === 'Photo' ? 'green' : 'blue');
+  const badge = integ && (integ.status === 'Verified'
+    ? { bg: '#E7F6EC', bd: '#17663A', fg: '#17663A', text: 'Integrity Verified (Hash Match)' }
+    : integ.status === 'Tampered'
+      ? { bg: '#FDECEC', bd: '#B42318', fg: '#B42318', text: 'TAMPER ALERT: Hash Mismatch' }
+      : { bg: '#FFF4E0', bd: '#8A5A00', fg: '#8A5A00', text: 'FILE MISSING on storage' });
 
   return (
     <div style={{ padding: '6px 8px', background: '#F8FAFD', border: '1px solid #DCE5F2', borderRadius: 6, marginTop: 6 }}>
@@ -238,10 +255,31 @@ export function AttachmentViewer({ item }) {
             SHA-256: <code>{String(item.sha256_hash || '').slice(0, 16)}…</code> · {item.uploaded_by_rank} {item.uploaded_by_name} · {fmtDT(item.uploaded_at)}
           </div>
         </div>
-        <button type="button" className="btn sm ghost" disabled={loading} onClick={loadMedia}>
-          {loading ? 'Loading...' : (item.media_type === 'Audio' ? (url ? 'Loaded' : 'Play Audio') : (item.media_type === 'Document' ? 'Open PDF' : (url ? 'Loaded' : 'Preview')))}
-        </button>
+        <div className="row-actions">
+          <button type="button" className="btn sm ghost" disabled={loading} onClick={loadMedia}>
+            {loading ? 'Loading...' : (item.media_type === 'Audio' ? (url ? 'Loaded' : 'Play Audio') : (item.media_type === 'Document' ? 'Open PDF' : (url ? 'Loaded' : 'Preview')))}
+          </button>
+          <button type="button" className="btn sm gold" disabled={vBusy} onClick={verifyNow}>
+            {vBusy ? 'Verifying...' : 'Verify SHA-256 Integrity'}
+          </button>
+        </div>
       </div>
+      {badge && (
+        <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6, background: badge.bg, border: `1px solid ${badge.bd}`, color: badge.fg, fontWeight: 700 }}>
+          {badge.text}
+          <div className="small" style={{ fontWeight: 400, color: '#10233F' }}>
+            Stored: <code>{String(integ.expected_sha256).slice(0, 16)}…</code> · Now: <code>{integ.actual_sha256 ? String(integ.actual_sha256).slice(0, 16) + '…' : 'n/a'}</code> · {fmtDT(integ.checked_at)}
+          </div>
+        </div>
+      )}
+      {hist.length > 0 && (
+        <details style={{ marginTop: 4 }}>
+          <summary className="small muted">Verification history ({hist.length})</summary>
+          {hist.map(x => (
+            <div key={x.check_id} className="small muted">{fmtDT(x.checked_at)} · {x.status} · {x.checked_by_name}</div>
+          ))}
+        </details>
+      )}
       {err && <div className="err" style={{ marginTop: 4 }}>{err}</div>}
       {url && item.media_type === 'Audio' && <audio controls src={url} style={{ width: '100%', marginTop: 6 }} />}
       {url && item.media_type === 'Photo' && <img src={url} alt={item.original_filename} style={{ maxWidth: '100%', maxHeight: 260, marginTop: 6, borderRadius: 4, border: '1px solid #D8E2F0' }} />}

@@ -2,12 +2,10 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT, today } from '../ui';
 import { MediaAttachModal, AttachmentViewer } from '../MediaTools';
-<<<<<<< HEAD
 import PfsaPanel from './PfsaPanel';
-=======
 import PrintDocuments from '../PrintDocuments';
 import CaseLinkGraph from '../CaseLinkGraph';
->>>>>>> origin/main
+import { CasePoBanner } from './WarrantsPO';
 
 const opts = (list, v, l) => list.map(x => ({ value: x[v], label: typeof l === 'function' ? l(x) : x[l] }));
 
@@ -430,6 +428,7 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
         </div>
       </Card>
       {msg && <div className="ok">{msg}</div>}
+      <CasePoBanner caseId={caseId} />
 
       <div className="cv-dossier">
         <nav className="cv-dossier-rail" aria-label="Case dossier sections">
@@ -455,7 +454,7 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
 
         <div className="cv-dossier-main">
           <div className="cv-dossier-panel" key={tab}>
-
+      <CasePoBanner caseId={caseId} />
       {tab === 'Overview' && (<>
         <Card title="Case details" action={<div className="row-actions">{c.fir_label && canPrintFir && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'fir', id: caseId })}>Print FIR</button>}{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
           <div className="kv">
@@ -675,10 +674,8 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
             ) }
           ]} />
         </Card>)}
-<<<<<<< HEAD
-      {tab === 'Evidence' && <PfsaPanel caseId={caseId} evidence={d.evidence} perms={perms} />}
-=======
 
+      {tab === 'Evidence' && <PfsaPanel caseId={caseId} evidence={d.evidence} perms={perms} />}
       {tab === 'Change of Investigation (Art. 18-A)' && (
         <Card
           title="Change of Investigation Board (Police Order 2002, Article 18-A)"
@@ -717,7 +714,6 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
         </Card>
       )}
 
->>>>>>> origin/main
       {tab === 'Updates' && (
         <Card title="Investigation Updates & Case Diary" action={btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}>
           <Table rows={d.updates} empty="No updates." cols={[

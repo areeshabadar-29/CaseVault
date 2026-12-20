@@ -12,6 +12,7 @@ import Cases from './pages/Cases';
 import CaseDetail from './pages/CaseDetail';
 import { Register, Summons, Custody, Court, Evidence, Officers, Audit, Bail, Flags } from './pages/Lists';
 import Reports from './pages/Reports';
+import WarrantsPO from './pages/WarrantsPO';
 
 const Shield = () => (
   <svg viewBox="0 0 34 38" aria-hidden="true"><path d="M17 1 32 6v11c0 10-6.5 17-15 20C8.5 34 2 27 2 17V6z" fill="#C8963E"/><path d="M17 8l8 3v6c0 5.5-3.4 9.4-8 11-4.6-1.6-8-5.5-8-11v-6z" fill="#112B4F"/></svg>
@@ -23,7 +24,8 @@ const TITLES = {
   summons: 'Summons', custody: 'Custody & Remand', bail: 'Bail Records',
   court: 'Court Calendar', evidence: 'Evidence', register: 'Daily Register (s.155)',
   officers: 'Officers, Ranks & Designations', reports: 'Reports', audit: 'Audit Log',
-  admin: 'Administration'
+  admin: 'Administration',
+  warrants: 'Warrants & Proclaimed Offenders'
 };
 
 const POS_DASH_TITLES = {
@@ -127,6 +129,8 @@ export default function App() {
       ? [['summons', 'Summons']] : []),
     ...(!isOpsSummaryOnly && hasAny('custody.view_board', 'custody.supervise', 'arrest.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['custody', 'Custody & Remand']] : []),
+          ...(hasAny('warrant.view', 'watchlist.check')
+      ? [['warrants', 'Warrants & POs']] : []),
     ...(!isOpsSummaryOnly && hasAny('bail.record', 'station.read', 'subdivision.read', 'district.read')
       ? [['bail', 'Bail Records']] : []),
     ...(!isOpsSummaryOnly && hasAny('hearing.record', 'station.read', 'subdivision.read', 'district.read')
@@ -170,6 +174,7 @@ export default function App() {
   else if (p === 'cases' && allowedPages.has('cases')) body = <Cases user={user} perms={perms} activeCode={activeCode} />;
   else if (p === 'summons' && allowedPages.has('summons')) body = <Summons perms={perms} />;
   else if (p === 'custody' && allowedPages.has('custody')) body = <Custody perms={perms} />;
+  else if (p === 'warrants' && allowedPages.has('warrants')) body = <WarrantsPO user={user} perms={perms} />;
   else if (p === 'bail' && allowedPages.has('bail')) body = <Bail />;
   else if (p === 'court' && allowedPages.has('court')) body = <Court />;
   else if (p === 'evidence' && allowedPages.has('evidence')) body = <Evidence user={user} perms={perms} />;

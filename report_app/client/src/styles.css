@@ -266,3 +266,47 @@ textarea{min-height:90px;resize:vertical}
 .cv-graph-legend span{display:inline-flex;align-items:center;gap:6px}
 .cv-graph-legend i{display:inline-block;width:13px;height:13px;border-radius:4px;border:2px solid}
 .cv-graph-inspector{margin-top:12px;padding:12px 14px;border-radius:10px;background:#F7F9FC;border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+/* ================= C4: language toggle, Urdu typography, RTL, polish ================= */
+.lang-toggle{display:inline-flex;border:1px solid var(--gold);border-radius:999px;overflow:hidden;background:#fff}
+.lang-opt{border:0;background:transparent;padding:5px 12px;font:inherit;font-size:13px;font-weight:700;color:var(--navy);cursor:pointer;transition:background .15s ease,color .15s ease}
+.lang-opt.on{background:var(--navy);color:#fff}
+.login-lang{position:fixed;top:14px;inset-inline-end:14px;z-index:20}
+
+/* Urdu typography */
+html[lang="ur"] body{font-family:"Noto Nastaliq Urdu","Noto Sans Arabic","Segoe UI",Tahoma,sans-serif;line-height:1.9}
+html[lang="ur"] .top h1,html[lang="ur"] .serif,html[lang="ur"] h1,html[lang="ur"] h2,html[lang="ur"] h3{font-family:inherit}
+html[lang="ur"] .btn,html[lang="ur"] .pill,html[lang="ur"] th{line-height:1.7}
+/* letter-spacing breaks Arabic-script joining, so switch it off in Urdu */
+html[lang="ur"] *{letter-spacing:0!important}
+
+/* RTL layout (the grid already flips the sidebar to the right) */
+html[dir="rtl"] .nav a{border-left:0;border-right:3px solid transparent}
+html[dir="rtl"] .nav a.on{border-right-color:var(--gold)}
+html[dir="rtl"] .kpi small,html[dir="rtl"] .nav-label{text-transform:none}
+html[dir="rtl"] input[type="password"],html[dir="rtl"] input[type="number"],
+html[dir="rtl"] input[type="date"],html[dir="rtl"] input[type="datetime-local"]{direction:ltr;text-align:right}
+/* the Leaflet map must never mirror its controls */
+.cv-map-host,.cv-map-host .leaflet-container{direction:ltr}
+
+/* smooth tab transitions (the panel re-mounts on every tab change) */
+@keyframes cv-fade-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.cv-dossier-panel{animation:cv-fade-in .25s ease both}
+
+/* loading skeleton shimmer */
+@keyframes cv-shimmer{0%{background-position:100% 50%}100%{background-position:0 50%}}
+.cv-skel{background:linear-gradient(90deg,#E8EDF5 25%,#F4F7FB 37%,#E8EDF5 63%);background-size:400% 100%;animation:cv-shimmer 1.3s ease infinite;border-radius:8px}
+.cv-skel-card{padding:18px}
+.cv-skel.line{height:14px;margin:10px 0}
+.cv-skel.line.short{width:40%}
+.cv-skel.block{height:90px;margin-top:14px}
+
+/* hover and focus polish */
+.card{transition:box-shadow .2s ease}
+.card:hover{box-shadow:0 6px 18px rgba(17,43,79,.08)}
+.btn{transition:background .15s ease,transform .1s ease}
+.btn:active{transform:translateY(1px)}
+tbody tr.click:hover{background:#F6F9FE}
+.btn:focus-visible,.tab:focus-visible,.nav a:focus-visible,.cv-dossier-btn:focus-visible,.lang-opt:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+html[dir="rtl"] .card-head h3{unicode-bidi:plaintext}

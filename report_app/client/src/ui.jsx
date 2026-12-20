@@ -1,3 +1,4 @@
+import { useT } from './i18n';
 import { useEffect, useState, useCallback } from 'react';
 import { api } from './api';
 
@@ -18,20 +19,27 @@ export function tone(text) {
   for (const [k, list] of Object.entries(TONE)) if (list.some(x => t === x || t.startsWith(x))) return k;
   return 'grey';
 }
-export const Pill = ({ children, kind }) => children ? <span className={'pill p-' + (kind || tone(children))}>{children}</span> : null;
+export const Pill = ({ children, kind }) => {
+  const tr = useT();
+  return children ? <span className={'pill p-' + (kind || tone(children))}>{typeof children === 'string' ? tr(children) : children}</span> : null;
+};
 
-export const Card = ({ title, action, children, className = '' }) => (
-  <section className={'card ' + className}>
-    {(title || action) && <div className="card-head">{title && <h3>{title}</h3>}{action}</div>}
-    {children}
-  </section>
-);
+export const Card = ({ title, action, children, className = '' }) => {
+  const tr = useT();
+  return (
+    <section className={'card ' + className}>
+      {(title || action) && <div className="card-head">{title && <h3>{tr(title)}</h3>}{action}</div>}
+      {children}
+    </section>
+  );
+};
 
 export function Table({ cols, rows, empty = 'Nothing to show yet.', onRow }) {
-  if (!rows || !rows.length) return <div className="empty">{empty}</div>;
+  const tr = useT();
+  if (!rows || !rows.length) return <div className="empty">{tr(empty)}</div>;
   return (
     <div className="table-wrap"><table>
-      <thead><tr>{cols.map(c => <th key={c.h}>{c.h}</th>)}</tr></thead>
+      <thead><tr>{cols.map(c => <th key={c.h}>{tr(c.h)}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => (
         <tr key={i} className={onRow ? 'click' : ''} onClick={onRow ? () => onRow(r) : undefined}>
           {cols.map(c => <td key={c.h} className={c.cls}>{c.f ? c.f(r) : r[c.k]}</td>)}
@@ -40,7 +48,6 @@ export function Table({ cols, rows, empty = 'Nothing to show yet.', onRow }) {
     </table></div>
   );
 }
-
 // Loads data from the API and re-loads on demand. Pass null/falsy path to skip fetching.
 export function useData(path, deps = []) {
   const [state, set] = useState({ data: null, error: '', loading: Boolean(path) });
@@ -53,9 +60,11 @@ export function useData(path, deps = []) {
   return { ...state, reload: load };
 }
 export const Loading = ({ state }) => state.loading && !state.data
-  ? <div className="empty">Loading...</div>
+  ? (
+    <div className="card cv-skel-card" aria-busy="true" aria-label="Loading">
+      <div className="cv-skel line short" /><div className="cv-skel line" /><div className="cv-skel line" /><div className="cv-skel block" />
+    </div>)
   : state.error ? <div className="err">{state.error}</div> : null;
-
 // Generic form dialog. fields: [{name,label,type,options,required,placeholder,hint}]
 // type: text | textarea | date | datetime | number | select | checks
 export function FormModal({ title, sub, fields, initial = {}, submit = 'Save', onSubmit, onClose }) {
@@ -70,9 +79,9 @@ export function FormModal({ title, sub, fields, initial = {}, submit = 'Save', o
   return (
     <div className="scrim" onMouseDown={e => e.target === e.currentTarget && onClose(false)}>
       <form className="modal" onSubmit={go}>
-        <h3>{title}</h3>{sub && <div className="sub">{sub}</div>}
+        <h3>{tr(title)}</h3>{sub && <div className="sub">{tr(sub)}</div>}
         {fields.map(f => (
-          <label className="f" key={f.name}>{f.label}{f.required && ' *'}
+          <label className="f" key={f.name}>{tr(f.label)}{f.required && ' *'}
             <span className="ctl">
               {f.type === 'textarea' ? <textarea value={v[f.name]} placeholder={f.placeholder} required={f.required} onChange={e => set(f.name, e.target.value)} />
               : f.type === 'select' ? (
@@ -94,8 +103,8 @@ export function FormModal({ title, sub, fields, initial = {}, submit = 'Save', o
           </label>))}
         {err && <div className="err">{err}</div>}
         <div className="foot">
-          <button type="button" className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
-          <button className="btn" disabled={busy}>{busy ? 'Saving...' : submit}</button>
+          <button type="button" className="btn ghost" onClick={() => onClose(false)}>{tr('Cancel')}</button>
+          <button className="btn" disabled={busy}>{busy ? tr('Saving...') : tr(submit)}</button>
         </div>
       </form>
     </div>

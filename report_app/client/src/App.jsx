@@ -167,8 +167,8 @@ export default function App() {
   else if (p === 'fir' && allowedPages.has('fir')) body = <Firs perms={perms} />;
   else if (p === 'incidents' && allowedPages.has('incidents')) body = <Incidents user={user} perms={perms} />;
   else if (p === 'cases' && allowedPages.has('cases')) body = <Cases user={user} perms={perms} />;
-  else if (p === 'summons' && allowedPages.has('summons')) body = <Summons />;
-  else if (p === 'custody' && allowedPages.has('custody')) body = <Custody />;
+  else if (p === 'summons' && allowedPages.has('summons')) body = <Summons perms={perms} />;
+  else if (p === 'custody' && allowedPages.has('custody')) body = <Custody perms={perms} />;
   else if (p === 'bail' && allowedPages.has('bail')) body = <Bail />;
   else if (p === 'court' && allowedPages.has('court')) body = <Court />;
   else if (p === 'evidence' && allowedPages.has('evidence')) body = <Evidence user={user} perms={perms} />;

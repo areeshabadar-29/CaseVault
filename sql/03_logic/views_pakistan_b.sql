@@ -122,10 +122,11 @@ JOIN dbo.officers rec         ON rec.officer_id = b.recorded_by
 LEFT JOIN dbo.v_case_overview co ON co.case_id = b.case_id;
 GO
 
--- 5. Statements (CrPC s.161) view
+-- 5. Statements (CrPC s.161 / s.164) view
 CREATE OR ALTER VIEW dbo.v_statements_s161 AS
 SELECT s.statement_id, cp.case_id, s.participant_id, p.full_name AS participant_name, cp.role_in_case,
-       s.section_ref, s.recorded_by, o.full_name AS recorded_by_name, r.rank_name AS recorded_by_rank,
+       s.section_ref, s.statement_type, s.court_id, ct.court_name, s.magistrate_name,
+       s.recorded_by, o.full_name AS recorded_by_name, r.rank_name AS recorded_by_rank,
        s.recorded_at, COALESCE(s.summary, LEFT(CAST(s.statement_text AS VARCHAR(MAX)), 500)) AS summary,
        s.statement_text,
        co.station_id, co.station_name, co.sub_division_id, co.district_id
@@ -134,6 +135,7 @@ JOIN dbo.case_participants cp ON cp.participant_id = s.participant_id
 JOIN dbo.persons p            ON p.person_id = cp.person_id
 JOIN dbo.officers o           ON o.officer_id = s.recorded_by
 JOIN dbo.ranks r              ON r.rank_id = o.rank_id
+LEFT JOIN dbo.courts ct       ON ct.court_id = s.court_id
 LEFT JOIN dbo.v_case_overview co ON co.case_id = cp.case_id;
 GO
 
@@ -244,7 +246,35 @@ SELECT CAST('IO_OVERLOADED' AS VARCHAR(30)),
 FROM dbo.v_officer_workload w
 JOIN dbo.police_stations ps ON ps.station_id = w.station_id
 LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
-WHERE w.open_cases >= 5;
+WHERE w.open_cases >= 5
+
+UNION ALL
+-- 7f. Overdue Challan (open case, no current Challan report, past challan_due_at)
+SELECT CAST('OVERDUE_CHALLAN' AS VARCHAR(30)),
+       CAST('High' AS VARCHAR(15)),
+       ps.station_id, ps.station_name, sd.sub_division_id, sd.sub_division_name, sd.district_id,
+       CAST('cases' AS VARCHAR(30)),
+       c.case_id,
+       c.case_id,
+       CAST('In-charge Investigation' AS VARCHAR(40)),
+       CAST(CONCAT('Case #', c.case_id, ' (FIR ', f.fir_no, '/', f.fir_year, ') challan past due since ',
+                   CONVERT(VARCHAR(10), c.challan_due_at, 23), ' (',
+                   DATEDIFF(DAY, CAST(c.challan_due_at AS DATE), CAST(SYSDATETIME() AS DATE)),
+                   'd overdue). In-charge Investigation to review IO progress.') AS VARCHAR(400)),
+       c.challan_due_at
+FROM dbo.cases c
+JOIN dbo.case_incidents ci     ON ci.case_id = c.case_id AND ci.link_type = 'Original'
+JOIN dbo.incidents i           ON i.incident_id = ci.incident_id
+JOIN dbo.firs f                ON f.incident_id = i.incident_id
+JOIN dbo.police_stations ps    ON ps.station_id = i.station_id
+LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+WHERE c.status_id <> 5
+  AND c.challan_due_at IS NOT NULL
+  AND CAST(SYSDATETIME() AS DATE) > CAST(c.challan_due_at AS DATE)
+  AND NOT EXISTS (
+    SELECT 1 FROM dbo.final_reports fr
+    WHERE fr.case_id = c.case_id AND fr.is_current = 1 AND fr.report_type = 'Challan'
+  );
 GO
 
 -- 8. Lahore Crime Hotspots view (feeds GET /api/hotspots)

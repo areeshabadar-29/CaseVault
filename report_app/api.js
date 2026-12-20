@@ -615,6 +615,13 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                 ORDER BY CASE severity WHEN 'Critical' THEN 0 WHEN 'High' THEN 1 ELSE 2 END, flagged_at DESC`, scFlag.params)
         : Promise.resolve([]),
 
+      overdueChallanFlags: hasAny('station.read', 'subdivision.read', 'district.read')
+        ? rows(`SELECT TOP 25 flag_type, severity, station_name, sub_division_name, case_id, action_designation, message, flagged_at
+                FROM v_system_flags
+                WHERE flag_type = 'OVERDUE_CHALLAN' AND ${scFlag.sql}
+                ORDER BY flagged_at ASC, case_id ASC`, scFlag.params)
+        : Promise.resolve([]),
+
       // Position-specific workspaces
       myReportedIncidents: has('incident.view_own')
         ? rows(`SELECT TOP 25 i.incident_id, i.occurred_at, i.reported_at, ist.status_name, cc.category_name,
@@ -1583,6 +1590,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                    application_date, decision, decided_on, conditions_note, recorded_by_name, recorded_at
             FROM v_bail_register WHERE case_id = @id ORDER BY bail_id DESC`, cp),
       rows(`SELECT statement_id, case_id, participant_id, participant_name, role_in_case, section_ref,
+                   statement_type, court_id, court_name, magistrate_name,
                    recorded_by_name, recorded_by_rank, recorded_at, summary, statement_text
             FROM v_statements_s161 WHERE case_id = @id ORDER BY recorded_at DESC, statement_id DESC`, cp),
       rows(`SELECT cl.link_id, cl.case_id_1, cl.case_id_2,
@@ -1678,8 +1686,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const own = await one('SELECT 1 AS ok FROM case_participants WHERE participant_id = @p AND case_id = @c', { p: num(b.participant_id), c: num(req.params.id) });
     if (!own) return res.status(400).json({ error: 'That person is not a participant of this case.' });
     const out = await exec('sp_record_statement', [
-      ['participant_id', INT, num(b.participant_id)], ['officer_id', INT, me(req)],
-      ['statement_text', NVC(sql.MAX), b.statement_text]
+      ['participant_id', INT, num(b.participant_id)],
+      ['officer_id', INT, me(req)],
+      ['statement_text', NVC(sql.MAX), b.statement_text],
+      ['statement_type', VC(25), b.statement_type || 'Witness-161'],
+      ['court_id', INT, num(b.court_id)],
+      ['magistrate_name', VC(100), b.magistrate_name]
     ], [['statement_id', INT]]);
     res.json({ ok: true, statement_id: out.statement_id });
   }));

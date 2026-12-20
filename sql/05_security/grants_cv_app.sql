@@ -31,6 +31,7 @@ GO
 -- 1. EXPLICIT EXECUTE ON AUDITED STORED PROCEDURES (55) + FUNCTION (1)
 -- =====================================================================
 GRANT EXECUTE ON dbo.fn_officer_can                       TO r_app;
+GRANT EXECUTE ON dbo.fn_get_setting_int                   TO r_app;
 
 GRANT EXECUTE ON dbo.sp_add_case_diary_update             TO r_app;
 GRANT EXECUTE ON dbo.sp_add_evidence                      TO r_app;
@@ -140,6 +141,7 @@ GRANT SELECT ON dbo.provinces                 TO r_app;
 GRANT SELECT ON dbo.ranks                     TO r_app;
 GRANT SELECT ON dbo.roles                     TO r_app;
 GRANT SELECT ON dbo.sub_divisions             TO r_app;
+GRANT SELECT ON dbo.system_settings           TO r_app;
 
 -- Operational read-only tables joined by API endpoints (26)
 GRANT SELECT ON dbo.beat_reports              TO r_app;

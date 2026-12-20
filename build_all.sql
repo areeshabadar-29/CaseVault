@@ -47,6 +47,7 @@
 :r sql/01_schema/39_investigation_transfers.sql
 :r sql/01_schema/40_ai_section_keywords.sql
 :r sql/01_schema/41_phase2_security.sql
+:r sql/01_schema/42_phase3_schema.sql
 
 :r sql/02_seed/00_seed_ranks.sql
 :r sql/02_seed/01_seed_reference.sql
@@ -72,6 +73,7 @@
 -- Member B FYP Seed
 :r sql/02_seed/21_seed_fyp_b.sql
 :r sql/02_seed/22_seed_phase1_wing_officers.sql
+:r sql/02_seed/23_seed_phase3_settings_backfill.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -120,6 +122,7 @@
 :r sql/03_logic/procedures_fyp_b.sql
 :r sql/03_logic/triggers_fyp_b.sql
 :r sql/03_logic/triggers_phase1_permissions.sql
+:r sql/03_logic/triggers_phase3_schema.sql
 
 :r sql/04_queries/indexes_a.sql
 :r sql/04_queries/indexes_c.sql

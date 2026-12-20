@@ -153,9 +153,18 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       ]}
       onSubmit={v => post('/summons/' + m.summons_id + '/outcome', v)} />,
 
-    statement: <FormModal title="Record Statement (CrPC s.161)" sub="Assigned IO only. Statements are immutable once recorded; corrections are added as new rows." submit="Save statement" onClose={close}
+    statement: <FormModal title="Record Statement (CrPC s.161 / s.164)" sub="Assigned IO only. Statements are immutable once recorded; Confession-164 requires naming a Magistrate or Court." submit="Save statement" onClose={close}
+      initial={{ statement_type: 'Witness-161' }}
       fields={[
         { name: 'participant_id', label: 'Participant', type: 'select', required: true, options: opts(d.participants, 'participant_id', p => p.full_name + ' (' + p.role_in_case + ')') },
+        { name: 'statement_type', label: 'Statement Type', type: 'select', required: true, options: [
+          { value: 'Witness-161', label: 'Witness-161 (CrPC s.161)' },
+          { value: 'Suspect-161', label: 'Suspect-161 (CrPC s.161)' },
+          { value: 'Complainant-161', label: 'Complainant-161 (CrPC s.161)' },
+          { value: 'Confession-164', label: 'Confession-164 (CrPC s.164 — Magistrate/Court required)' }
+        ] },
+        { name: 'court_id', label: 'Court (required for Confession-164 unless Magistrate named)', type: 'select', options: opts(L.courts, 'court_id', x => `${x.court_name} (${x.court_type})`) },
+        { name: 'magistrate_name', label: 'Magistrate Name (required for Confession-164 unless Court selected)', placeholder: 'e.g. Judicial Magistrate Section 30, Lahore' },
         { name: 'statement_text', label: 'Statement text / summary', type: 'textarea', required: true }
       ]}
       onSubmit={v => post('/cases/' + caseId + '/statements', v)} />,
@@ -506,10 +515,17 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       </>)}
 
       {tab === 'Statements (s.161)' && (
-        <Card title="Witness & Accused Statements (CrPC s.161)" action={btn(canStmt, 'Record s.161 Statement', 'statement')}>
-          <p className="note" style={{ marginTop: 0 }}>s.161 text statements and attached voice audio recordings are immutable once saved and protected with a SHA-256 integrity hash.</p>
-          <Table rows={d.statements} empty="No s.161 statements recorded yet." cols={[
-            { h: '#', k: 'statement_id' }, { h: 'Section', k: 'section_ref' },
+        <Card title="Statements (CrPC s.161 & s.164)" action={btn(canStmt, 'Record Statement', 'statement')}>
+          <p className="note" style={{ marginTop: 0 }}>s.161 / s.164 text statements and attached voice audio recordings are immutable once saved and protected with a SHA-256 integrity hash. CrPC s.164 confessions require a named Magistrate or Court.</p>
+          <Table rows={d.statements} empty="No statements recorded yet." cols={[
+            { h: '#', k: 'statement_id' },
+            { h: 'Type & Section', f: r => (
+              <div>
+                <Pill kind={r.statement_type === 'Confession-164' ? 'red' : 'blue'}>{r.statement_type || 'Witness-161'}</Pill>
+                <div className="muted small">{r.section_ref}</div>
+                {(r.magistrate_name || r.court_name) && <div className="small"><b>Magistrate/Court:</b> {[r.magistrate_name, r.court_name].filter(Boolean).join(' · ')}</div>}
+              </div>
+            ) },
             { h: 'Person', f: r => <span><b>{r.participant_name}</b> <span className="muted small">({r.role_in_case})</span></span> },
             { h: 'Recorded By (IO)', f: r => <span>{r.recorded_by_name} <span className="muted small">({r.recorded_by_rank})</span></span> },
             { h: 'Date', f: r => fmtDT(r.recorded_at) },

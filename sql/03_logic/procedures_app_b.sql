@@ -1,19 +1,21 @@
--- procedures_app_b.sql  (Phase 9, Phase 10 & Phase 11)
+-- procedures_app_b.sql  (Phase 9, Phase 10, Phase 11 & Phase 2 Security)
 -- Login and Administrator management procedures for the web app.
--- Password hashes never leave the database.
+-- sp_app_login returns password_hash + password_algo to the Node API ONLY (never sent to the browser).
 SET QUOTED_IDENTIFIER ON;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_app_login
-  @username VARCHAR(50),
-  @password VARCHAR(100)
+  @username VARCHAR(50)
 AS
 BEGIN
   SET NOCOUNT ON;
   SELECT TOP 1
          u.user_id,
+         u.username,
          u.officer_id,
          u.role_id,
+         u.password_hash,
+         u.password_algo,
          r.role_name,
          o.full_name,
          o.badge_number,
@@ -74,8 +76,76 @@ BEGIN
   LEFT JOIN dbo.provinces pr        ON pr.province_id = dist.province_id
   LEFT JOIN dbo.areas ba            ON ba.area_id = prim.area_id
   WHERE u.username = @username
-    AND u.is_active = 1
-    AND u.password_hash = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @password), 2);
+    AND u.is_active = 1;
+END;
+GO
+
+-- Lazy password migration: upgrades a SHA256 account to a bcrypt hash computed in Node on successful login
+CREATE OR ALTER PROCEDURE dbo.sp_upgrade_user_password
+  @user_id       INT,
+  @password_hash VARCHAR(255),
+  @password_algo VARCHAR(10) = 'BCRYPT'
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+  BEGIN TRY
+    IF @password_algo <> 'BCRYPT' OR @password_hash IS NULL OR LEN(@password_hash) < 50 OR @password_hash NOT LIKE '$2[aby]$%'
+      THROW 50502, 'Upgraded password hash must be a valid bcrypt hash.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.user_accounts WHERE user_id = @user_id AND is_active = 1)
+      THROW 50396, 'User account does not exist or is inactive.', 1;
+
+    BEGIN TRANSACTION;
+    UPDATE dbo.user_accounts
+    SET password_hash = @password_hash,
+        password_algo = 'BCRYPT'
+    WHERE user_id = @user_id;
+
+    EXEC dbo.sp_write_audit @user_id, 'UPGRADE_PASSWORD_ALGO', 'user_accounts', @user_id;
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
+END;
+GO
+
+-- Change password (self-service or Administrator reset): accepts a bcrypt hash computed in Node
+CREATE OR ALTER PROCEDURE dbo.sp_change_user_password
+  @target_user_id        INT,
+  @password_hash         VARCHAR(255),
+  @changed_by_officer_id INT,
+  @password_algo         VARCHAR(10) = 'BCRYPT'
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+  BEGIN TRY
+    IF @password_algo <> 'BCRYPT' OR @password_hash IS NULL OR LEN(@password_hash) < 50 OR @password_hash NOT LIKE '$2[aby]$%'
+      THROW 50502, 'Password hash must be a valid bcrypt hash.', 1;
+
+    DECLARE @target_officer_id INT = (SELECT officer_id FROM dbo.user_accounts WHERE user_id = @target_user_id);
+    IF @target_officer_id IS NULL
+      THROW 50396, 'User account does not exist.', 1;
+
+    IF @target_officer_id <> @changed_by_officer_id AND dbo.fn_officer_can(@changed_by_officer_id, 'admin.users') = 0
+      THROW 50360, 'Permission denied: only the account owner or an Active Administrator can change this password.', 1;
+
+    BEGIN TRANSACTION;
+    UPDATE dbo.user_accounts
+    SET password_hash = @password_hash,
+        password_algo = 'BCRYPT'
+    WHERE user_id = @target_user_id;
+
+    DECLARE @actor_uid INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @changed_by_officer_id);
+    EXEC dbo.sp_write_audit @actor_uid, 'CHANGE_PASSWORD', 'user_accounts', @target_user_id;
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
 END;
 GO
 
@@ -101,14 +171,15 @@ BEGIN
 END;
 GO
 
--- Administrator: create a user account for an existing officer
+-- Administrator: create a user account for an existing officer (bcrypt hash computed in Node)
 CREATE OR ALTER PROCEDURE dbo.sp_admin_create_user
-  @officer_id INT,
-  @role_id    INT,
-  @username   VARCHAR(50),
-  @password   VARCHAR(100),
-  @admin_by   INT,
-  @user_id    INT = NULL OUTPUT
+  @officer_id    INT,
+  @role_id       INT,
+  @username      VARCHAR(50),
+  @password_hash VARCHAR(255),
+  @admin_by      INT,
+  @password_algo VARCHAR(10) = 'BCRYPT',
+  @user_id       INT = NULL OUTPUT
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -123,15 +194,14 @@ BEGIN
       THROW 50392, 'Role does not exist.', 1;
     IF @username IS NULL OR LEN(LTRIM(RTRIM(@username))) < 3
       THROW 50393, 'Username must be at least 3 characters.', 1;
-    IF @password IS NULL OR LEN(@password) < 6
-      THROW 50394, 'Password must be at least 6 characters.', 1;
+    IF @password_algo <> 'BCRYPT' OR @password_hash IS NULL OR LEN(@password_hash) < 50 OR @password_hash NOT LIKE '$2[aby]$%'
+      THROW 50394, 'A valid bcrypt password hash is required (new passwords must be at least 8 characters and hashed with bcrypt).', 1;
     IF EXISTS (SELECT 1 FROM dbo.user_accounts WHERE username = LTRIM(RTRIM(@username)))
       THROW 50395, 'That username is already taken.', 1;
 
     BEGIN TRANSACTION;
-    INSERT INTO dbo.user_accounts (officer_id, role_id, username, password_hash, is_active)
-    VALUES (@officer_id, @role_id, LTRIM(RTRIM(@username)),
-            CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @password), 2), 1);
+    INSERT INTO dbo.user_accounts (officer_id, role_id, username, password_hash, password_algo, is_active)
+    VALUES (@officer_id, @role_id, LTRIM(RTRIM(@username)), @password_hash, 'BCRYPT', 1);
     SET @user_id = SCOPE_IDENTITY();
 
     DECLARE @admin_uid INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @admin_by);

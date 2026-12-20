@@ -4,8 +4,17 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { AsyncLocalStorage } = require('async_hooks');
 const sql = require('mssql');
 const express = require('express');
+const bcrypt = require('bcryptjs');
+
+const reqContext = new AsyncLocalStorage();
+
+const BCRYPT_ROUNDS = 10;
+const MIN_PASSWORD_LEN = 8;
+const LOGIN_RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const LOGIN_RATE_MAX_FAILS = 10;             // 10 attempts per 15 min per IP and per username
 
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB per forensic attachment
@@ -28,10 +37,18 @@ const MIME_ALLOW = {
 };
 
 module.exports = function mountApi(app, pool, connected, reports = {}) {
-  const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+  const SECRET = process.env.SESSION_SECRET;
+  if (!SECRET || String(SECRET).trim().length < 16) {
+    throw new Error('SESSION_SECRET environment variable is required (minimum 16 characters). Configure it in report_app/.env.');
+  }
 
   const router = express.Router();
-  router.use(express.json({ limit: '25mb' }));
+  const jsonDefault = express.json({ limit: '1mb' });
+  const jsonUpload  = express.json({ limit: '25mb' });
+  router.use((req, res, next) => {
+    const isAttachmentUpload = req.method === 'POST' && /^\/cases\/\d+\/attachments\/?$/.test(req.path);
+    return (isAttachmentUpload ? jsonUpload : jsonDefault)(req, res, next);
+  });
 
   // ---- session token: base64(payload).hmac ----
   const sign = p => {
@@ -47,7 +64,72 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     return p.exp > Date.now() ? p : null;
   };
 
-  // ---- SQL helpers ----
+  // ---- SQL helpers (with Option A single-batch SESSION_CONTEXT propagation on pooled connections) ----
+  const SAFE_IDENT = /^[a-zA-Z0-9_]+$/;
+  const sqlTypeToTsql = t => {
+    if (t === sql.Int) return 'INT';
+    if (t === sql.BigInt) return 'BIGINT';
+    if (t === sql.Bit) return 'BIT';
+    if (t === sql.TinyInt) return 'TINYINT';
+    if (t === sql.Date) return 'DATE';
+    if (t === sql.DateTime2) return 'DATETIME2(0)';
+    if (t && t.type === sql.VarChar) return `VARCHAR(${t.length === sql.MAX ? 'MAX' : (t.length || 255)})`;
+    if (t && t.type === sql.NVarChar) return `NVARCHAR(${t.length === sql.MAX ? 'MAX' : (t.length || 255)})`;
+    return 'NVARCHAR(MAX)';
+  };
+
+  const runProcBatch = async (proc, inputs = [], outputs = []) => {
+    if (!SAFE_IDENT.test(proc)) throw new Error('Invalid procedure name.');
+    await connected;
+    const ctx = reqContext.getStore();
+    const r = pool.request();
+    for (const [k, t, v] of inputs) {
+      if (!SAFE_IDENT.test(k)) throw new Error('Invalid parameter name.');
+      r.input(k, t, v === undefined || v === '' ? null : v);
+    }
+    if (!ctx || !ctx.officerId) {
+      for (const [k, t] of outputs) r.output(k, t);
+      const res = await r.execute('dbo.' + proc);
+      return { output: res.output || {}, recordset: res.recordset || [] };
+    }
+
+    r.input('_ctx_oid', sql.Int, ctx.officerId);
+    r.input('_ctx_uid', sql.Int, ctx.userId || null);
+
+    const decls = [];
+    const args = inputs.map(([k]) => `@${k} = @${k}`);
+    const outSelects = [];
+    for (const [k, t] of outputs) {
+      if (!SAFE_IDENT.test(k)) throw new Error('Invalid output parameter name.');
+      decls.push(`DECLARE @_out_${k} ${sqlTypeToTsql(t)};`);
+      args.push(`@${k} = @_out_${k} OUTPUT`);
+      outSelects.push(`@_out_${k} AS [${k}]`);
+    }
+
+    const batch = [
+      `EXEC sys.sp_set_session_context @key = N'officer_id', @value = @_ctx_oid;`,
+      `EXEC sys.sp_set_session_context @key = N'user_id', @value = @_ctx_uid;`,
+      ...decls,
+      `BEGIN TRY`,
+      `  EXEC dbo.${proc}${args.length ? ' ' + args.join(', ') : ''};`,
+      `END TRY`,
+      `BEGIN CATCH`,
+      `  EXEC sys.sp_set_session_context @key = N'officer_id', @value = NULL;`,
+      `  EXEC sys.sp_set_session_context @key = N'user_id', @value = NULL;`,
+      `  THROW;`,
+      `END CATCH;`,
+      `EXEC sys.sp_set_session_context @key = N'officer_id', @value = NULL;`,
+      `EXEC sys.sp_set_session_context @key = N'user_id', @value = NULL;`,
+      ...(outSelects.length ? [`SELECT ${outSelects.join(', ')};`] : [])
+    ].join('\n');
+
+    const res = await r.query(batch);
+    const sets = res.recordsets || [];
+    const outRow = outSelects.length && sets.length ? (sets[sets.length - 1][0] || {}) : {};
+    const rowsOut = outSelects.length ? (sets.length > 1 ? sets[0] : []) : (res.recordset || []);
+    return { output: outRow, recordset: rowsOut };
+  };
+
   const rows = async (text, params = {}) => {
     await connected;
     const r = pool.request();
@@ -55,19 +137,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     return (await r.query(text)).recordset;
   };
   const one = async (text, params) => (await rows(text, params))[0] || null;
-  const exec = async (proc, inputs = [], outputs = []) => {
-    await connected;
-    const r = pool.request();
-    for (const [k, t, v] of inputs) r.input(k, t, v === undefined || v === '' ? null : v);
-    for (const [k, t] of outputs) r.output(k, t);
-    return (await r.execute('dbo.' + proc)).output;
-  };
-  const execRows = async (proc, inputs = []) => {
-    await connected;
-    const r = pool.request();
-    for (const [k, t, v] of inputs) r.input(k, t, v === undefined || v === '' ? null : v);
-    return (await r.execute('dbo.' + proc)).recordset || [];
-  };
+  const exec = async (proc, inputs = [], outputs = []) => (await runProcBatch(proc, inputs, outputs)).output;
+  const execRows = async (proc, inputs = []) => (await runProcBatch(proc, inputs, [])).recordset;
   const h = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       const n = e.number || (e.originalError && e.originalError.info && e.originalError.info.number);
@@ -257,21 +328,104 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const p = verify((req.headers.authorization || '').replace(/^Bearer /, ''));
     if (!p) return res.status(401).json({ error: 'Please sign in again.' });
     req.user = p.u;
-    next();
+    reqContext.run({ officerId: p.u.officer_id, userId: p.u.user_id }, () => next());
+  };
+
+  // ---- Login rate limiting (10 failed attempts per 15 min per IP and per username) ----
+  const loginIpBuckets = new Map();
+  const loginUserBuckets = new Map();
+
+  const pruneWindow = (map, key, now) => {
+    const cutoff = now - LOGIN_RATE_WINDOW_MS;
+    const arr = map.get(key) || [];
+    while (arr.length && arr[0] <= cutoff) arr.shift();
+    if (arr.length) map.set(key, arr);
+    else map.delete(key);
+    return arr;
+  };
+
+  const checkLoginLimit = (ip, uname) => {
+    const now = Date.now();
+    const ipArr = pruneWindow(loginIpBuckets, ip, now);
+    const uArr = uname ? pruneWindow(loginUserBuckets, uname, now) : [];
+    const hitArr = ipArr.length >= LOGIN_RATE_MAX_FAILS ? ipArr : (uArr.length >= LOGIN_RATE_MAX_FAILS ? uArr : null);
+    if (!hitArr) return 0;
+    return Math.max(1, Math.ceil((hitArr[0] + LOGIN_RATE_WINDOW_MS - now) / 1000));
+  };
+
+  const recordLoginFailure = (ip, uname) => {
+    const now = Date.now();
+    const ipArr = pruneWindow(loginIpBuckets, ip, now);
+    ipArr.push(now);
+    loginIpBuckets.set(ip, ipArr);
+    if (uname) {
+      const uArr = pruneWindow(loginUserBuckets, uname, now);
+      uArr.push(now);
+      loginUserBuckets.set(uname, uArr);
+    }
+    if (loginIpBuckets.size > 1000) {
+      for (const k of loginIpBuckets.keys()) pruneWindow(loginIpBuckets, k, now);
+    }
+    if (loginUserBuckets.size > 1000) {
+      for (const k of loginUserBuckets.keys()) pruneWindow(loginUserBuckets, k, now);
+    }
+  };
+
+  const verifyStoredPassword = async (plain, storedHash, algo) => {
+    if (!storedHash || !plain) return false;
+    if (String(algo || '').toUpperCase() === 'BCRYPT') {
+      return bcrypt.compare(plain, storedHash);
+    }
+    const shaHex = crypto.createHash('sha256').update(plain, 'utf8').digest('hex').toUpperCase();
+    const storedUp = String(storedHash).toUpperCase();
+    if (shaHex.length !== storedUp.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(shaHex, 'utf8'), Buffer.from(storedUp, 'utf8'));
   };
 
   // ---- login (no token needed) ----
   router.post('/login', h(async (req, res) => {
     const { username, password } = req.body || {};
-    if (!username || !password) return res.status(400).json({ error: 'Enter your username and password.' });
+    const uname = String(username || '').trim();
+    const unameKey = uname.toLowerCase();
+    const pwd = String(password || '');
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+
+    const retrySec = checkLoginLimit(ip, unameKey);
+    if (retrySec > 0) {
+      res.setHeader('Retry-After', String(retrySec));
+      return res.status(429).json({
+        error: `Too many login attempts. Please wait ${retrySec} second(s) and try again.`
+      });
+    }
+
+    if (!uname || !pwd) return res.status(400).json({ error: 'Enter your username and password.' });
+
     await connected;
     const r = pool.request();
-    r.input('username', VC(50), String(username));
-    r.input('password', VC(100), String(password));
+    r.input('username', VC(50), uname);
     const u = (await r.execute('dbo.sp_app_login')).recordset[0];
-    if (!u) return res.status(401).json({ error: 'Wrong username or password.' });
-    const token = sign({ uid: u.user_id, exp: Date.now() + 8 * 3600 * 1000, u });
-    res.json({ token, user: u });
+    const ok = u ? await verifyStoredPassword(pwd, u.password_hash, u.password_algo) : false;
+
+    if (!ok) {
+      recordLoginFailure(ip, unameKey);
+      return res.status(401).json({ error: 'Wrong username or password.' });
+    }
+
+    // Lazy migration: re-hash legacy SHA256 password with bcrypt on successful login
+    if (String(u.password_algo || 'SHA256').toUpperCase() !== 'BCRYPT') {
+      const newHash = await bcrypt.hash(pwd, BCRYPT_ROUNDS);
+      await exec('sp_upgrade_user_password', [
+        ['user_id', INT, u.user_id],
+        ['password_hash', VC(255), newHash],
+        ['password_algo', VC(10), 'BCRYPT']
+      ]);
+    }
+
+    // Clear per-username failure bucket on success; strip hash/algo before signing or returning
+    loginUserBuckets.delete(unameKey);
+    const { password_hash: _ph, password_algo: _pa, ...safeUser } = u;
+    const token = sign({ uid: safeUser.user_id, exp: Date.now() + 8 * 3600 * 1000, u: safeUser });
+    res.json({ token, user: safeUser });
   }));
 
   // ---- Member B FYP module (public read-only routes + authenticated endpoints) ----
@@ -1113,7 +1267,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       JOIN areas ar ON ar.area_id = l.area_id
       LEFT JOIN persons pc ON pc.person_id = i.complainant_id
       JOIN officers rep ON rep.officer_id = i.reported_by
-      LEFT JOIN complaint_etags ce ON ce.incident_id = i.incident_id
+      LEFT JOIN v_incident_etags ce ON ce.incident_id = i.incident_id
       LEFT JOIN firs f ON f.incident_id = i.incident_id
       LEFT JOIN case_incidents ci ON ci.incident_id = i.incident_id AND ci.link_type = 'Original'
       WHERE ${conds.join(' AND ')}
@@ -1708,12 +1862,57 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   router.post('/admin/users', can('admin.users'), h(async (req, res) => {
     const b = req.body || {};
+    const pwd = String(b.password || '');
+    if (pwd.length < MIN_PASSWORD_LEN) {
+      return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LEN} characters.` });
+    }
+    const hash = await bcrypt.hash(pwd, BCRYPT_ROUNDS);
     const out = await exec('sp_admin_create_user', [
       ['officer_id', INT, num(b.officer_id)], ['role_id', INT, num(b.role_id)],
-      ['username', VC(50), b.username], ['password', VC(100), b.password],
-      ['admin_by', INT, me(req)]
+      ['username', VC(50), b.username], ['password_hash', VC(255), hash],
+      ['admin_by', INT, me(req)], ['password_algo', VC(10), 'BCRYPT']
     ], [['user_id', INT]]);
     res.json({ ok: true, user_id: out.user_id });
+  }));
+
+  // Self-service password change (authenticated user verifies current password, sets bcrypt >= 8 chars)
+  router.post('/me/password', h(async (req, res) => {
+    const b = req.body || {};
+    const curPwd = String(b.current_password || '');
+    const newPwd = String(b.new_password || '');
+    if (!curPwd || !newPwd) return res.status(400).json({ error: 'Enter both current_password and new_password.' });
+    if (newPwd.length < MIN_PASSWORD_LEN) {
+      return res.status(400).json({ error: `New password must be at least ${MIN_PASSWORD_LEN} characters.` });
+    }
+    const loginRows = await execRows('sp_app_login', [['username', VC(50), req.user.username]]);
+    const u = loginRows[0];
+    const ok = u ? await verifyStoredPassword(curPwd, u.password_hash, u.password_algo) : false;
+    if (!ok) return res.status(401).json({ error: 'Current password is incorrect.' });
+    const hash = await bcrypt.hash(newPwd, BCRYPT_ROUNDS);
+    await exec('sp_change_user_password', [
+      ['target_user_id', INT, req.user.user_id],
+      ['password_hash', VC(255), hash],
+      ['changed_by_officer_id', INT, me(req)],
+      ['password_algo', VC(10), 'BCRYPT']
+    ]);
+    res.json({ ok: true });
+  }));
+
+  // Administrator password reset (sets bcrypt hash >= 8 chars)
+  router.post('/admin/users/:id/password', can('admin.users'), h(async (req, res) => {
+    const b = req.body || {};
+    const newPwd = String(b.password || b.new_password || '');
+    if (newPwd.length < MIN_PASSWORD_LEN) {
+      return res.status(400).json({ error: `New password must be at least ${MIN_PASSWORD_LEN} characters.` });
+    }
+    const hash = await bcrypt.hash(newPwd, BCRYPT_ROUNDS);
+    await exec('sp_change_user_password', [
+      ['target_user_id', INT, num(req.params.id)],
+      ['password_hash', VC(255), hash],
+      ['changed_by_officer_id', INT, me(req)],
+      ['password_algo', VC(10), 'BCRYPT']
+    ]);
+    res.json({ ok: true });
   }));
 
   router.patch('/admin/users/:id', can('admin.users'), h(async (req, res) => {

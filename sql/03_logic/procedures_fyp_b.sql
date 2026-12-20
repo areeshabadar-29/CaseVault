@@ -64,7 +64,8 @@ BEGIN
     DECLARE @rand_num INT = ABS(CAST(CAST(CRYPT_GEN_RANDOM(4) AS INT) AS BIGINT)) % 900000;
     SET @pin = RIGHT('000000' + CAST(100000 + @rand_num AS VARCHAR(10)), 6);
 
-    DECLARE @pin_hash VARCHAR(255) = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @pin), 2);
+    -- Salted PIN hash: SHA2_256(etag_code + pin)
+    DECLARE @pin_hash VARCHAR(255) = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', CONCAT(@etag_code, @pin)), 2);
     DECLARE @now DATETIME2(0) = CAST(SYSDATETIME() AS DATETIME2(0));
     DECLARE @etag_id INT;
 
@@ -91,21 +92,22 @@ BEGIN
 END;
 GO
 
--- B1.2: Read-only citizen complaint tracker lookup.
--- Verifies E-Tag + either (a) 6-digit receipt PIN (SHA-256 match) OR (b) complainant CNIC last 4 digits (or full 13-digit CNIC).
--- Returns 0 rows on ANY mismatch (invalid E-Tag or wrong CNIC/PIN) so callers return generic HTTP 404 without leaking existence.
+-- B1.2: Read-only citizen complaint tracker lookup (hardened in Phase 2).
+-- Accepts ONLY Complaint E-Tag + 6-digit receipt PIN (CNIC last-4 path removed).
+-- Enforces 5-failure lockout for 15 minutes (returns 0 rows = same generic error as wrong PIN).
+-- Resets failed_attempts on success and lazily upgrades legacy SHA2_256(pin) hashes to SHA2_256(etag_code + pin).
 CREATE OR ALTER PROCEDURE dbo.sp_track_citizen_etag
-  @etag_code        VARCHAR(30),
-  @cnic_last4_or_pin VARCHAR(30)
+  @etag_code VARCHAR(30),
+  @pin       VARCHAR(30)
 AS
 BEGIN
   SET NOCOUNT ON;
 
   DECLARE @clean_etag VARCHAR(30) = UPPER(LTRIM(RTRIM(ISNULL(@etag_code, ''))));
-  DECLARE @clean_cred VARCHAR(30) = LTRIM(RTRIM(ISNULL(@cnic_last4_or_pin, '')));
-  DECLARE @cred_digits VARCHAR(30) = REPLACE(REPLACE(@clean_cred, '-', ''), ' ', '');
+  DECLARE @clean_pin  VARCHAR(30) = LTRIM(RTRIM(ISNULL(@pin, '')));
+  DECLARE @now        DATETIME2(0) = CAST(SYSDATETIME() AS DATETIME2(0));
 
-  IF LEN(@clean_etag) = 0 OR LEN(@clean_cred) = 0
+  IF LEN(@clean_etag) = 0 OR LEN(@clean_pin) = 0
   BEGIN
     SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no,
                  case_status, assigned_io_name, assigned_io_rank, next_court_hearing_date
@@ -113,57 +115,38 @@ BEGIN
     RETURN;
   END;
 
-  DECLARE @cred_hash VARCHAR(255) = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @clean_cred), 2);
-  DECLARE @is_4digits BIT = CASE WHEN LEN(@cred_digits) = 4 AND @cred_digits NOT LIKE '%[^0-9]%' THEN 1 ELSE 0 END;
-  DECLARE @is_13digits BIT = CASE WHEN LEN(@cred_digits) = 13 AND @cred_digits NOT LIKE '%[^0-9]%' THEN 1 ELSE 0 END;
+  DECLARE @etag_id INT = NULL, @stored_hash VARCHAR(255) = NULL,
+          @fails TINYINT = 0, @locked_until DATETIME2(0) = NULL;
 
-  DECLARE @matched BIT = 0;
+  SELECT @etag_id = ce.etag_id,
+         @stored_hash = ce.pin_hash,
+         @fails = ce.failed_attempts,
+         @locked_until = ce.locked_until
+  FROM dbo.complaint_etags ce
+  WHERE ce.etag_code = @clean_etag;
 
-  IF EXISTS (
-    SELECT 1
-    FROM dbo.complaint_etags ce
-    JOIN dbo.incidents i ON i.incident_id = ce.incident_id
-    LEFT JOIN dbo.persons p ON p.person_id = i.complainant_id
-    WHERE ce.etag_code = @clean_etag
-      AND (
-        -- 1. One-time 6-digit receipt PIN hash match
-        ce.pin_hash = @cred_hash
-        -- 2. Complainant CNIC last 4 digits match (dashes/spaces ignored)
-        OR (
-          @is_4digits = 1
-          AND p.national_id IS NOT NULL
-          AND RIGHT(REPLACE(REPLACE(p.national_id, '-', ''), ' ', ''), 4) = @cred_digits
-        )
-        -- 3. Full 13-digit complainant CNIC match (dashes/spaces ignored)
-        OR (
-          @is_13digits = 1
-          AND p.national_id IS NOT NULL
-          AND REPLACE(REPLACE(p.national_id, '-', ''), ' ', '') = @cred_digits
-        )
-        -- 4. Also check Complainant listed in incident_participants if complainant_id was NULL
-        OR (
-          (@is_4digits = 1 OR @is_13digits = 1)
-          AND EXISTS (
-            SELECT 1
-            FROM dbo.incident_participants ip
-            JOIN dbo.persons p2 ON p2.person_id = ip.person_id
-            WHERE ip.incident_id = i.incident_id
-              AND ip.role_in_incident = 'Complainant'
-              AND p2.national_id IS NOT NULL
-              AND (
-                (@is_4digits = 1 AND RIGHT(REPLACE(REPLACE(p2.national_id, '-', ''), ' ', ''), 4) = @cred_digits)
-                OR (@is_13digits = 1 AND REPLACE(REPLACE(p2.national_id, '-', ''), ' ', '') = @cred_digits)
-              )
-          )
-        )
-      )
-  )
+  -- Nonexistent E-Tag OR currently locked -> return 0 rows (identical generic error as wrong PIN)
+  IF @etag_id IS NULL OR (@locked_until IS NOT NULL AND @locked_until > @now)
   BEGIN
-    SET @matched = 1;
+    SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no,
+                 case_status, assigned_io_name, assigned_io_rank, next_court_hearing_date
+    FROM dbo.v_citizen_case_tracker;
+    RETURN;
   END;
 
-  IF @matched = 1
+  DECLARE @is_6digits BIT = CASE WHEN LEN(@clean_pin) = 6 AND @clean_pin NOT LIKE '%[^0-9]%' THEN 1 ELSE 0 END;
+  DECLARE @new_hash VARCHAR(255) = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', CONCAT(@clean_etag, @clean_pin)), 2);
+  DECLARE @old_hash VARCHAR(255) = CONVERT(VARCHAR(255), HASHBYTES('SHA2_256', @clean_pin), 2);
+
+  IF @is_6digits = 1 AND (@stored_hash = @new_hash OR @stored_hash = @old_hash)
   BEGIN
+    -- Success: reset failed counter/lock and lazily upgrade legacy unsalted hash to SHA2_256(etag_code + pin)
+    UPDATE dbo.complaint_etags
+    SET failed_attempts = 0,
+        locked_until = NULL,
+        pin_hash = CASE WHEN pin_hash <> @new_hash THEN @new_hash ELSE pin_hash END
+    WHERE etag_id = @etag_id;
+
     SELECT etag_code,
            station_name,
            filing_date,
@@ -175,13 +158,24 @@ BEGIN
            next_court_hearing_date
     FROM dbo.v_citizen_case_tracker
     WHERE etag_code = @clean_etag;
-  END
-  ELSE
-  BEGIN
-    SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no,
-                 case_status, assigned_io_name, assigned_io_rank, next_court_hearing_date
-    FROM dbo.v_citizen_case_tracker;
+    RETURN;
   END;
+
+  -- Failed attempt: if a prior lock already expired, restart failure counter at 1; otherwise increment.
+  DECLARE @next_fails TINYINT = CASE
+    WHEN @locked_until IS NOT NULL AND @locked_until <= @now THEN 1
+    WHEN @fails >= 250 THEN 5
+    ELSE @fails + 1
+  END;
+
+  UPDATE dbo.complaint_etags
+  SET failed_attempts = @next_fails,
+      locked_until = CASE WHEN @next_fails >= 5 THEN DATEADD(MINUTE, 15, @now) ELSE NULL END
+  WHERE etag_id = @etag_id;
+
+  SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no,
+               case_status, assigned_io_name, assigned_io_rank, next_court_hearing_date
+  FROM dbo.v_citizen_case_tracker;
 END;
 GO
 

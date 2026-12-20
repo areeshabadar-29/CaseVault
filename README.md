@@ -19,7 +19,7 @@ The `-I` switch is required: persons.national_id uses a filtered unique index, w
     copy .env.example .env
     npm install
     node server.js
-Then open http://localhost:3000. The app logs in as the cv_commander database user.
+Then open http://localhost:3000. The app logs in as the least-privilege `cv_app` database user (role `r_app`). After running `build_all.sql`, set its password via `ALTER LOGIN cv_app WITH PASSWORD = '<your-strong-password>';` and configure `DB_USER=cv_app`, `DB_PASSWORD`, and `SESSION_SECRET` in `report_app/.env`.
 
 terminal2
     cd report_app

@@ -51,33 +51,30 @@ module.exports = function mountFypB(router, ctx) {
   };
 
   // =====================================================================
-  // Task B1: Unauthenticated, strictly read-only Citizen E-Tag & CNIC/PIN Tracker
+  // Task B1 (Hardened in Phase 2): Unauthenticated, strictly read-only Citizen E-Tag + 6-Digit PIN Tracker
   // =====================================================================
   router.post('/public/track', publicTrackLimiter, h(async (req, res) => {
     const b = req.body || {};
     const etag = String(b.etag_code ?? b.etag ?? '').trim().toUpperCase();
-    const cred = String(b.cnic_last4_or_pin ?? b.credential ?? b.pin ?? b.cnic ?? '').trim();
+    const pin = String(b.pin ?? b.cnic_last4_or_pin ?? b.credential ?? '').trim();
+    const GENERIC_ERR = 'No matching complaint record found. Please verify your Complaint E-Tag and 6-digit receipt PIN.';
 
-    if (!etag || !cred) {
+    if (!etag || !pin) {
       return res.status(400).json({
-        error: 'Enter both your Complaint E-Tag and CNIC last 4 digits (or 6-digit receipt PIN).'
+        error: 'Enter both your Complaint E-Tag and 6-digit receipt PIN.'
       });
     }
-    if (etag.length > 30 || cred.length > 30) {
-      return res.status(404).json({
-        error: 'No matching complaint record found. Please verify your E-Tag and CNIC last 4 digits or 6-digit PIN.'
-      });
+    if (etag.length > 30 || pin.length > 30) {
+      return res.status(404).json({ error: GENERIC_ERR });
     }
 
     const list = await execRows('sp_track_citizen_etag', [
       ['etag_code', VC(30), etag],
-      ['cnic_last4_or_pin', VC(30), cred]
+      ['pin', VC(30), pin]
     ]);
 
     if (!list || list.length === 0) {
-      return res.status(404).json({
-        error: 'No matching complaint record found. Please verify your E-Tag and CNIC last 4 digits or 6-digit PIN.'
-      });
+      return res.status(404).json({ error: GENERIC_ERR });
     }
 
     const r = list[0];
@@ -243,7 +240,7 @@ module.exports = function mountFypB(router, ctx) {
       incidentId
         ? one(`SELECT ce.etag_code, vt.filing_date, vt.incident_status, vt.fir_no,
                       vt.case_status, vt.assigned_io_name, vt.assigned_io_rank, vt.next_court_hearing_date
-               FROM complaint_etags ce
+               FROM v_incident_etags ce
                LEFT JOIN v_citizen_case_tracker vt ON vt.etag_code = ce.etag_code
                WHERE ce.incident_id = @inc`, { inc: incidentId })
         : Promise.resolve(null)

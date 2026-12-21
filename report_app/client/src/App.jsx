@@ -61,6 +61,7 @@ const route = () => {
 
 export default function App() {
   const tr = useT();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState(null);
   const [permInfo, setPermInfo] = useState({ permissions: [], positions: [] });
   const [activePosId, setActivePosId] = useState(null);
@@ -195,13 +196,14 @@ export default function App() {
 
   return (
     <div className="shell">
-      <aside className="side">
+     {menuOpen && <div className="side-scrim" onClick={() => setMenuOpen(false)} />}
+      <aside className={'side' + (menuOpen ? ' open' : '')}>
         <div className="brand"><Shield />CaseVault</div>
         <nav className="nav">
           {navGroups.map(([label, items]) => (
             <div key={label}>
               <div className="nav-label">{tr(label)}</div>
-              {items.map(([k, t]) => <a key={k} href={'#/' + k} className={p === k ? 'on' : ''}>{tr(t)}</a>)}
+                {items.map(([k, t]) => <a key={k} href={'#/' + k} className={p === k ? 'on' : ''} onClick={() => setMenuOpen(false)}>{tr(t)}</a>)}
             </div>))}
         </nav>
         <div className="side-foot">
@@ -212,6 +214,7 @@ export default function App() {
       </aside>
       <div className="main">
         <header className="top">
+         <button type="button" className="hamburger" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}>☰</button>
           <h1>{tr(title)}</h1>
           <div className="who">
           <LangToggle />

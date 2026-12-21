@@ -167,7 +167,7 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
         ] },
         { name: 'court_id', label: 'Court (required for Confession-164 unless Magistrate named)', type: 'select', options: opts(L.courts, 'court_id', x => `${x.court_name} (${x.court_type})`) },
         { name: 'magistrate_name', label: 'Magistrate Name (required for Confession-164 unless Court selected)', placeholder: 'e.g. Judicial Magistrate Section 30, Lahore' },
-        { name: 'statement_text', label: 'Statement text / summary', type: 'textarea', required: true }
+       { name: 'statement_text', label: 'Statement text / summary', type: 'textarea', required: true, voice: true }
       ]}
       onSubmit={v => post('/cases/' + caseId + '/statements', v)} />,
 

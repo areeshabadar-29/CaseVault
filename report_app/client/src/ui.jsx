@@ -1,6 +1,8 @@
 import { useT } from './i18n';
 import { useEffect, useState, useCallback } from 'react';
 import { api } from './api';
+import VoiceInput from './VoiceInput';
+import GpsButton from './GpsButton';
 
 // Stored times are wall-clock values, so they are shown as stored (UTC getters, no time-zone shift).
 export const fmtDate = s => s ? new Date(s).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -65,13 +67,15 @@ export const Loading = ({ state }) => state.loading && !state.data
       <div className="cv-skel line short" /><div className="cv-skel line" /><div className="cv-skel line" /><div className="cv-skel block" />
     </div>)
   : state.error ? <div className="err">{state.error}</div> : null;
-// Generic form dialog. fields: [{name,label,type,options,required,placeholder,hint}]
-// type: text | textarea | date | datetime | number | select | checks
+// Generic form dialog. fields: [{name,label,type,options,required,placeholder,hint,voice}]
+// type: text | textarea | date | datetime | number | select | checks | gps
 export function FormModal({ title, sub, fields, initial = {}, submit = 'Save', onSubmit, onClose }) {
+  const tr = useT();
   const [v, setV] = useState(() => { const o = {}; fields.forEach(f => { o[f.name] = initial[f.name] ?? (f.type === 'checks' ? [] : ''); }); return o; });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (n, val) => setV(x => ({ ...x, [n]: val }));
+  const append = (n, t) => setV(x => ({ ...x, [n]: x[n] ? x[n] + ' ' + t : t }));
   async function go(e) {
     e.preventDefault(); setErr(''); setBusy(true);
     try { await onSubmit(v); onClose(true); } catch (ex) { setErr(ex.message); setBusy(false); }
@@ -83,10 +87,15 @@ export function FormModal({ title, sub, fields, initial = {}, submit = 'Save', o
         {fields.map(f => (
           <label className="f" key={f.name}>{tr(f.label)}{f.required && ' *'}
             <span className="ctl">
-              {f.type === 'textarea' ? <textarea value={v[f.name]} placeholder={f.placeholder} required={f.required} onChange={e => set(f.name, e.target.value)} />
+              {f.type === 'textarea' ? (
+                <>
+                  <textarea value={v[f.name]} placeholder={f.placeholder} required={f.required} onChange={e => set(f.name, e.target.value)} />
+                  {f.voice && <VoiceInput onText={t => append(f.name, t)} />}
+                </>)
+              : f.type === 'gps' ? <GpsButton onFix={g => setV(x => ({ ...x, latitude: g.lat, longitude: g.lng }))} />
               : f.type === 'select' ? (
                 <select value={v[f.name]} required={f.required} onChange={e => set(f.name, e.target.value)}>
-                  <option value="">{f.placeholder || 'Choose...'}</option>
+                  <option value="">{tr(f.placeholder || 'Choose...')}</option>
                   {f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>)
               : f.type === 'checks' ? (

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT } from '../ui';
 import { ReportIncidentModal } from './Incidents';
+import { CnicCheck } from './WarrantsPO';
 
 const Bars = ({ items, label, value }) => {
   const max = Math.max(1, ...items.map(i => i[value] || 0));
@@ -492,6 +493,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             <a className="btn sm" href="#/analytics">My Beat Hotspot Map</a>
           </>}
         />
+        {has('watchlist.check') && <CnicCheck />}
         <div className="grid g2">
           <Card title={`Recent Incidents in ${user.beat_area_name || 'My Beat Area'}`}>
             <Table rows={d.beatAreaIncidents || []} empty="No recent incidents in your beat area." cols={[
@@ -512,12 +514,23 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
         </div>
         {modal?.k === 'beat' && (
           <FormModal title="Submit Beat Patrol Field Note" sub={`Beat Area: ${user.beat_area_name || 'Assigned Area'} (${user.station_name})`} submit="Submit Field Note"
-            initial={{ risk_level: 'Medium', area_id: user.beat_area_id || stationAreas[0]?.area_id }}
+            initial={{ risk_level: 'Medium' }}
             fields={[
               { name: 'risk_level', label: 'Observed Area Risk', type: 'select', required: true, options: ['Low', 'Medium', 'High'].map(x => ({ value: x, label: x })) },
-              { name: 'patrol_summary', label: 'Patrol Observations & Community Notes *', type: 'textarea', required: true }
+              { name: 'gps', label: 'GPS Location', type: 'gps' },
+              { name: 'latitude', label: 'Latitude', placeholder: '31.520400', hint: 'Filled by the GPS button, or type it by hand.' },
+              { name: 'longitude', label: 'Longitude', placeholder: '74.358700' },
+              { name: 'patrol_summary', label: 'Patrol Observations & Community Notes *', type: 'textarea', required: true, voice: true }
             ]}
-            onSubmit={v => api('/beat-reports', { method: 'POST', body: v })}
+            onSubmit={v => {
+              const hasLat = String(v.latitude).trim() !== '', hasLng = String(v.longitude).trim() !== '';
+              if (hasLat !== hasLng || (hasLat && (!Number.isFinite(Number(v.latitude)) || !Number.isFinite(Number(v.longitude))))) {
+                throw new Error('Latitude and longitude must both be numbers.');
+              }
+              const gps = hasLat ? ` [GPS ${Number(v.latitude).toFixed(6)}, ${Number(v.longitude).toFixed(6)}]` : '';
+              const text = v.patrol_summary.trim().slice(0, 1000 - gps.length) + gps;
+              return api('/beat-reports', { method: 'POST', body: { risk_level: v.risk_level, patrol_summary: text } });
+            }}
             onClose={ok => done(ok, 'Beat patrol field note submitted.')} />
         )}
       </>

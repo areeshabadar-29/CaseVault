@@ -265,3 +265,76 @@ A plain UNIQUE in SQL Server allows only one NULL, so uniqueness is a **filtered
 | `dbo.v_statements_s161` | `views_pakistan_b.sql` | Case statements including `section_ref` (`CrPC s.161`/`s.164`), `statement_type`, `court_id`, `court_name`, and `magistrate_name`. |
 | `dbo.v_system_flags` | `views_pakistan_b.sql` | Advisory flags across `LATE_FIR`, `CUSTODY_OVER_24H`, `REMAND_OVER_15D`, `OVERDUE_SUMMONS`, `IO_OVERLOADED`, and `OVERDUE_CHALLAN` (`action_designation = 'In-charge Investigation'`). |
 
+## Member C: Forensics (PFSA), Warrants / Proclaimed Offenders and Integrity Logs
+
+### pfsa_lab_requests
+| Column | Datatype | Why |
+| --- | --- | --- |
+| pfsa_request_id | INT IDENTITY(1,1) PK | Surrogate key |
+| evidence_id | INT NOT NULL, FK evidence | The sealed exhibit sent to the Punjab Forensic Science Agency |
+| case_id | INT NOT NULL, FK cases | Case the exhibit belongs to |
+| lab_division | VARCHAR(40) NOT NULL, CHECK | DNA, Firearms & Toolmarks, Narcotics, Digital Forensics, Latent Fingerprints or Toxicology |
+| parcel_seal_no | VARCHAR(60) NOT NULL, UNIQUE | Seal number of the parcel; unique so one seal cannot be reused |
+| dispatched_by | INT NOT NULL, FK officers | Officer who sent the parcel |
+| dispatched_at | DATETIME2 NOT NULL, default now | Dispatch time |
+| status | VARCHAR(30) NOT NULL, CHECK | Dispatched, Received at PFSA, Under Analysis or Report Received |
+| pfsa_report_no | VARCHAR(60) NULL, unique when set | PFSA report number; required before status Report Received |
+| result_summary | VARCHAR(1000) NULL | Summary of the forensic result; required before Report Received |
+| report_received_at | DATETIME2 NULL | When the report came back |
+| recorded_by | INT NULL, FK officers | Officer who recorded the report |
+
+### arrest_warrants
+| Column | Datatype | Why |
+| --- | --- | --- |
+| warrant_id | INT IDENTITY(1,1) PK | Surrogate key |
+| case_id | INT NOT NULL, FK cases | Case the warrant belongs to |
+| participant_id | INT NOT NULL, FK case_participants | Accused (a suspect of that case) |
+| court_id | INT NOT NULL, FK courts | Court that issued the warrant; the police only record it |
+| warrant_type | VARCHAR(25) NOT NULL, CHECK | Bailable or Non-Bailable |
+| issued_on | DATE NOT NULL | Date the court issued it |
+| status | VARCHAR(20) NOT NULL, CHECK, default Active | Active, Executed, Recalled or Expired; a closed warrant cannot be reopened |
+| recorded_by | INT NOT NULL, FK officers | Officer who recorded the warrant |
+| executed_by / executed_at | INT / DATETIME2 NULL | Required together when status is Executed |
+| note | VARCHAR(400) NULL | Court order reference or arrest details |
+| created_at | DATETIME2(0) NOT NULL | Row creation time |
+
+### proclaimed_offenders
+| Column | Datatype | Why |
+| --- | --- | --- |
+| po_id | INT IDENTITY(1,1) PK | Surrogate key |
+| person_id | INT NOT NULL, FK persons | The proclaimed person (CNIC is read from persons) |
+| case_id | INT NOT NULL, FK cases | Case of the proclamation |
+| court_id | INT NOT NULL, FK courts | Court that proclaimed |
+| warrant_id | INT NOT NULL, FK arrest_warrants | Must be a Non-Bailable warrant (CrPC s.87 / s.88) |
+| proclamation_date | DATE NOT NULL | Date of the proclamation |
+| section_88_note | VARCHAR(400) NULL | Court order and attachment note |
+| po_status | VARCHAR(20) NOT NULL, CHECK, default Active PO | Active PO, Arrested, Surrendered or Cancelled |
+| recorded_by | INT NOT NULL, FK officers | Recording officer |
+| created_at | DATETIME2(0) NOT NULL | Row creation time |
+
+### attachment_integrity_logs
+| Column | Datatype | Why |
+| --- | --- | --- |
+| check_id | INT IDENTITY(1,1) PK | Surrogate key |
+| attachment_id | INT NOT NULL, FK media_attachments | File that was checked |
+| checked_by | INT NOT NULL, FK officers | Officer who ran the check |
+| checked_at | DATETIME2(0) NOT NULL | Time of the check |
+| expected_sha256 | CHAR(64) NOT NULL | Hash stored at upload |
+| actual_sha256 | CHAR(64) NULL | Hash computed now; NULL when the file is missing |
+| status | VARCHAR(20) NOT NULL, CHECK | Verified, Tampered or File Missing; the CHECK keeps status and hashes consistent |
+
+Rows in this table can never be updated or deleted (`trg_integrity_logs_immutable`, error 50470).
+
+### Member C views, procedures and rules
+| Object | File | Purpose |
+|---|---|---|
+| `dbo.v_pfsa_requests` | `views_fyp_c.sql` | PFSA requests with evidence, case and officer names for the case screen |
+| `dbo.v_arrest_warrants` | `views_fyp_c.sql` | Warrants with accused, court, FIR and scope columns |
+| `dbo.v_watchlist` | `views_fyp_c.sql` | Proclaimed offenders by CNIC, with FIR, court and station |
+| `sp_create_pfsa_request`, `sp_update_pfsa_status`, `sp_record_pfsa_report` | `procedures_fyp_c.sql` | PFSA workflow (errors 50450 to 50459); a finalized report cannot be overwritten |
+| `sp_record_warrant`, `sp_update_warrant_status` | `procedures_fyp_c.sql` | Record and close warrants (errors 50460 to 50469) |
+| `sp_record_po_declaration`, `sp_update_po_status` | `procedures_fyp_c.sql` | A PO needs a court-issued Non-Bailable warrant (error 50462) |
+| `sp_log_integrity_check` | `procedures_fyp_c.sql` | Writes one integrity result (errors 50470 to 50479) |
+| `trg_pfsa_no_delete`, `trg_warrants_no_delete`, `trg_po_no_delete` | `triggers_fyp_c.sql` | No physical delete of forensic, warrant or PO records |
+| Permissions | `24_seed_fyp_c.sql` | `warrant.view`, `warrant.record`, `po.record`, `watchlist.check` |
+

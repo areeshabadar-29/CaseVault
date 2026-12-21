@@ -98,3 +98,11 @@ node check_roles.js
 | C | Forensics (PFSA), warrants and PO watch-list, SHA-256 integrity verifier, Urdu/RTL interface, mobile Beat view with GPS and voice (C1 to C5) | (fill in) |
 
 Rules: see [docs/conventions.md](docs/conventions.md). Work reaches `main` only through a pull request.
+
+### Troubleshooting: slow screens or "Timeout: Request failed to complete"
+SQL Server Express on a low-memory laptop can starve heavy queries (`RESOURCE_SEMAPHORE`). Fix once per machine, then restart SQL Server:
+```powershell
+sqlcmd -S .\SQLEXPRESS -E -C -Q "EXEC sp_configure 'show advanced options',1; RECONFIGURE; EXEC sp_configure 'min server memory (MB)',768; EXEC sp_configure 'max server memory (MB)',1400; RECONFIGURE;"
+sqlcmd -S .\SQLEXPRESS -d casevault -E -C -Q "ALTER DATABASE casevault SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE; EXEC sp_updatestats;"
+```
+The API pool and the 60-second request timeout are set in `report_app/server.js`.

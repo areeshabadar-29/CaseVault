@@ -13,8 +13,9 @@ Some tests permanently mutate or close seeded cases (`test_s7_leave_evidence_c.s
      `test_phase1_ranks.sql`, `test_phase2_fir_b.sql`, `test_phase3_fir_review_b.sql`, `test_phase4_summons_b.sql`, `test_phase5_custody_b.sql`, `test_phase6_final_reports_b.sql`, `test_phase8_court_b.sql`, `test_phase10_pakistan_b.sql`, `test_phase11_permissions_b.sql`
    - Dual-Wing Hierarchy & Member B FYP Suites:
      `test_phase12_fyp_hierarchy_b.sql`, `test_phase13_fyp_b.sql`
-   - Member C FYP Suites:
+      - Member C FYP Suites:
      - `test_phase14_fyp_c.sql` — PFSA lab requests: custody check (50451), unique seal number, report completeness (50453) and finalized-report lock (50454)
+     - `test_phase14_fyp_c2_c3.sql` — warrants and Proclaimed Offenders (50460 to 50465), delete blocks, watch-list, and the SHA-256 integrity log (Verified, Tampered, File Missing; immutable, 50470)completeness (50453) and finalized-report lock (50454)
      - `test_phase14_fyp_c2_c3.sql` — warrants and Proclaimed Offenders (50460 to 50465), delete blocks, watch-list, and the SHA-256 integrity log (Verified, Tampered, File Missing; immutable, 50470)
    - Requirement-Alignment Verification Suites (Phases 1–3):
      - `test_phase1_permissions.sql` — Operations vs. Investigation separation, `IC_INV` forwarding owner, `v_case_summary`, wing-match trigger (`50501`), and two-Beat-Officer `od.area_id` isolation

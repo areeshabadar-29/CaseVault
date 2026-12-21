@@ -16,6 +16,8 @@ const pool = new sql.ConnectionPool({
   database: process.env.DB_NAME || 'casevault',
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
+  requestTimeout: 60000,
+  pool: { max: 10, min: 2, idleTimeoutMillis: 30000 },
   options: { encrypt: true, trustServerCertificate: true }
 });
 const connected = pool.connect();

@@ -94,7 +94,7 @@ node check_roles.js
 | Member | Role | Name |
 | --- | --- | --- |
 | A | Foundation and Security | (fill in) |
-| B | Incidents and Cases | (fill in) |
-| C | People and Evidence | (fill in) |
+| B | Legal workflow, citizen E-Tag tracker, printable documents, Challan SLA, AI section assistant (B1 to B5) | (fill in) |
+| C | Forensics (PFSA), warrants and PO watch-list, SHA-256 integrity verifier, Urdu/RTL interface, mobile Beat view with GPS and voice (C1 to C5) | (fill in) |
 
 Rules: see [docs/conventions.md](docs/conventions.md). Work reaches `main` only through a pull request.

@@ -310,3 +310,41 @@ tbody tr.click:hover{background:#F6F9FE}
 .btn:focus-visible,.tab:focus-visible,.nav a:focus-visible,.cv-dossier-btn:focus-visible,.lang-opt:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 html[dir="rtl"] .card-head h3{unicode-bidi:plaintext}
+/* ================= C5: mobile and tablet (Beat Officer on a phone) ================= */
+.hamburger{display:none;border:1px solid var(--line);background:#fff;border-radius:10px;width:44px;height:44px;font-size:22px;line-height:1;color:var(--navy);cursor:pointer;flex:0 0 auto;align-items:center;justify-content:center}
+.side-scrim{display:none}
+.cv-voice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.cv-voice select{width:auto;padding:6px 8px}
+.cv-voice .btn.rec{background:#B42318;border-color:#B42318;color:#fff}
+.cv-gps{display:flex;flex-direction:column;gap:6px}
+
+@media (max-width:860px){
+  .hamburger{display:inline-flex}
+  .shell{display:block}
+  .side{position:fixed;top:0;bottom:0;inset-inline-start:0;width:280px;max-width:85vw;height:100%;z-index:60;transform:translateX(-105%);transition:transform .25s ease;box-shadow:6px 0 24px rgba(0,0,0,.3)}
+  html[dir="rtl"] .side{transform:translateX(105%)}
+  .side.open{transform:none}
+  .side-scrim{display:block;position:fixed;inset:0;background:rgba(10,20,40,.5);z-index:55}
+  .top{padding:10px 14px;gap:10px;flex-wrap:wrap;justify-content:flex-start}
+  .top h1{font-size:19px;flex:1;min-width:0}
+  .who{flex-wrap:wrap;gap:8px;width:100%}
+  .who > span[title]{display:none}
+  .content{padding:14px 12px 40px}
+  .grid,.g2,.g3,.g4,.g5{grid-template-columns:1fr}
+  .cv-stepper{grid-template-columns:1fr}
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .table-wrap table{min-width:560px}
+  .btn{min-height:44px}
+  .card-head{flex-wrap:wrap;gap:8px}
+  .row-actions{flex-wrap:wrap}
+  .row-actions .btn{flex:1 1 40%}
+  input,select,textarea{font-size:16px}
+  .modal{width:100%;max-height:94vh}
+  .modal .foot{flex-direction:column-reverse}
+  .modal .foot .btn{width:100%}
+}
+@media (max-width:520px){
+  .card-head .btn{width:100%}
+  .cv-gps .btn,.cv-voice .btn{width:100%}
+}
+html[dir="rtl"] .modal .sub,html[dir="rtl"] .note,html[dir="rtl"] .small,html[dir="rtl"] .err,html[dir="rtl"] .ok{unicode-bidi:plaintext}

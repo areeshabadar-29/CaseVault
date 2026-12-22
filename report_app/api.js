@@ -1918,11 +1918,11 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   router.get('/audit', can('audit.view', 'Permission denied: only DPO/CPO, Administrator, or Auditor with audit.view permission can read the audit log.'), h(async (req, res) => {
     res.json(await rows(`
-      SELECT TOP 300 a.log_id, u.username, a.action, a.table_name, a.record_id,
-             a.post_code, a.old_value, a.new_value, a.logged_at
-      FROM audit_logs a
-      LEFT JOIN user_accounts u ON u.user_id = a.user_id
-      ORDER BY a.log_id DESC`));
+      SELECT TOP 300 va.log_id, va.username, va.action, va.table_name, va.record_id,
+             a.post_code, a.old_value, a.new_value, va.logged_at
+      FROM v_auditor_activity va
+      LEFT JOIN audit_logs a ON a.log_id = va.log_id
+      ORDER BY va.log_id DESC`));
   }));
 
   router.get('/lookups', h(async (req, res) => {

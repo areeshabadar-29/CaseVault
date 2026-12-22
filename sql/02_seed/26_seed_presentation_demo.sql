@@ -240,5 +240,5 @@ IF NOT EXISTS (SELECT 1 FROM dbo.beat_reports WHERE officer_id = 71 AND patrol_s
 
 IF NOT EXISTS (SELECT 1 FROM dbo.duty_handover_notes WHERE officer_id = 53 AND note LIKE '%24-hour Magistrate production%')
   INSERT INTO dbo.duty_handover_notes (station_id, shift_name, officer_id, note)
-  VALUES (1, 'Evening Shift (16:00-00:00)', 53, 'Handing over to Night Duty Officer: 1 accused in lock-up (Case 2, 24-hour Magistrate production scheduled 09:00); Liberty Market beat alerted for evening patrol.');
+  VALUES (1, 'Evening', 53, 'Handing over to Night Duty Officer: 1 accused in lock-up (Case 2, 24-hour Magistrate production scheduled 09:00); Liberty Market beat alerted for evening patrol.');
 GO

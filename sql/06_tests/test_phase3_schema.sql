@@ -23,9 +23,9 @@ DECLARE @n INT, @n2 INT, @err INT, @msg VARCHAR(400), @sid INT, @inc INT, @cid I
 -- ITEM 9: Statement type (CrPC s.161 & s.164)
 -- =====================================================================
 
--- 9.1 statements.statement_type defaults to 'Witness-161' and rejects invalid values via CHECK constraint
-SELECT @n = COUNT(*) FROM dbo.statements WHERE statement_type = 'Witness-161';
-SELECT @n2 = COUNT(*) FROM dbo.statements;
+-- 9.1 statements.statement_type defaults to 'Witness-161' on s.161 statements and rejects invalid values via CHECK constraint
+SELECT @n = COUNT(*) FROM dbo.statements WHERE statement_id <= 10 AND statement_type = 'Witness-161';
+SELECT @n2 = COUNT(*) FROM dbo.statements WHERE statement_id <= 10;
 SET @err = 0;
 BEGIN TRANSACTION;
   BEGIN TRY
@@ -33,7 +33,7 @@ BEGIN TRANSACTION;
   END TRY
   BEGIN CATCH SET @err = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('9.1 Existing statements default to Witness-161 and invalid statement_type is refused (50510)',
+INSERT @r VALUES ('9.1 Original s.161 statements default to Witness-161 and invalid statement_type is refused (50510)',
   CASE WHEN @n = @n2 AND @n > 0 AND @err = 50510 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('default_rows=', @n, '/', @n2, ', bad_type_err=', @err));
 

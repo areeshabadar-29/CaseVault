@@ -153,10 +153,18 @@ export function Evidence({ user, perms }) {
   );
 }
 
-export const Audit = () => <List path="/audit" title="Audit Log (Latest 300)"
+export const Audit = () => <List path="/audit" title="Audit Log (Latest 300 — Append-Only)"
   cols={[
-    { h: '#', k: 'log_id' }, { h: 'User', f: r => r.username || 'system' }, { h: 'Action', k: 'action' },
-    { h: 'Table', k: 'table_name' }, { h: 'Record', k: 'record_id' }, { h: 'When', f: r => fmtDT(r.logged_at) }
+    { h: '#', k: 'log_id' }, { h: 'User', f: r => r.username || 'system' },
+    { h: 'Post', f: r => r.post_code ? <Pill>{r.post_code}</Pill> : '-' },
+    { h: 'Action', k: 'action' }, { h: 'Table', k: 'table_name' }, { h: 'Record', k: 'record_id' },
+    { h: 'Old / New JSON', f: r => (r.old_value || r.new_value) ? (
+      <details className="small"><summary style={{ cursor: 'pointer', color: '#112B4F', fontWeight: 600 }}>Inspect diff</summary>
+        {r.old_value && <div style={{ marginTop: 4 }}><b>Old:</b> <code style={{ wordBreak: 'break-all' }}>{r.old_value}</code></div>}
+        {r.new_value && <div style={{ marginTop: 4 }}><b>New:</b> <code style={{ wordBreak: 'break-all' }}>{r.new_value}</code></div>}
+      </details>
+    ) : '-' },
+    { h: 'When', f: r => fmtDT(r.logged_at) }
   ]} />;
 
 function LeaveHistoryCard({ refreshKey }) {

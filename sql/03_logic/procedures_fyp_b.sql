@@ -109,8 +109,7 @@ BEGIN
 
   IF LEN(@clean_etag) = 0 OR LEN(@clean_pin) = 0
   BEGIN
-    SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no,
-                 case_status, assigned_io_name, assigned_io_rank, next_court_hearing_date
+    SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no, case_status
     FROM dbo.v_citizen_case_tracker;
     RETURN;
   END;
@@ -128,8 +127,7 @@ BEGIN
   -- Nonexistent E-Tag OR currently locked -> return 0 rows (identical generic error as wrong PIN)
   IF @etag_id IS NULL OR (@locked_until IS NOT NULL AND @locked_until > @now)
   BEGIN
-    SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no,
-                 case_status, assigned_io_name, assigned_io_rank, next_court_hearing_date
+    SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no, case_status
     FROM dbo.v_citizen_case_tracker;
     RETURN;
   END;
@@ -152,10 +150,7 @@ BEGIN
            filing_date,
            incident_status,
            fir_no,
-           case_status,
-           assigned_io_name,
-           assigned_io_rank,
-           next_court_hearing_date
+           case_status
     FROM dbo.v_citizen_case_tracker
     WHERE etag_code = @clean_etag;
     RETURN;
@@ -173,8 +168,7 @@ BEGIN
       locked_until = CASE WHEN @next_fails >= 5 THEN DATEADD(MINUTE, 15, @now) ELSE NULL END
   WHERE etag_id = @etag_id;
 
-  SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no,
-               case_status, assigned_io_name, assigned_io_rank, next_court_hearing_date
+  SELECT TOP 0 etag_code, station_name, filing_date, incident_status, fir_no, case_status
   FROM dbo.v_citizen_case_tracker;
 END;
 GO

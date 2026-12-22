@@ -52,6 +52,8 @@
 :r sql/01_schema/43_pfsa_forensics.sql
 :r sql/01_schema/44_warrants_po.sql
 :r sql/01_schema/45_integrity_checks.sql
+-- Requirements Audit Schema
+:r sql/01_schema/46_audit_detail.sql
 
 :r sql/02_seed/00_seed_ranks.sql
 :r sql/02_seed/01_seed_reference.sql
@@ -80,6 +82,10 @@
 :r sql/02_seed/23_seed_phase3_settings_backfill.sql
 -- Member C FYP Seed
 :r sql/02_seed/24_seed_fyp_c.sql
+-- Requirements Audit Seed Alignment
+:r sql/02_seed/25_alignment_fixes.sql
+-- Presentation & Evaluation Demo Seed
+:r sql/02_seed/26_seed_presentation_demo.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql
@@ -105,6 +111,7 @@
 :r sql/03_logic/triggers_summons.sql
 :r sql/03_logic/triggers_custody.sql
 :r sql/03_logic/triggers_final_reports.sql
+:r sql/03_logic/triggers_audit_detail.sql
 :r sql/03_logic/triggers_courts.sql
 :r sql/03_logic/triggers_pakistan_b.sql
 :r sql/03_logic/views_a.sql

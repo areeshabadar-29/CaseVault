@@ -2,7 +2,7 @@
 module.exports = function mountFypC(router, ctx) {
   require('./routes_fyp_c_watchlist')(router, ctx);
   require('./routes_fyp_c_integrity')(router, ctx);
-  const { rows, one, exec, canAny, h, me, num, scopeFilter, canReadMedia, INT, VC } = ctx;
+  const { rows, one, exec, canAny, h, me, num, scopeFilter, canReadMedia, isOpsSummaryOnly, INT, VC } = ctx;
 
   const PFSA_READ  = ['evidence.custody', 'evidence.collect', 'case.update_diary', 'station.read', 'subdivision.read', 'district.read'];
   const PFSA_WRITE = ['evidence.custody', 'evidence.collect'];
@@ -10,12 +10,14 @@ module.exports = function mountFypC(router, ctx) {
 
   // ---- C1: PFSA forensic lab requests ----
   router.get('/cases/:id/pfsa', canAny(PFSA_READ), h(async (req, res) => {
+    if (isOpsSummaryOnly && await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const cid = num(req.params.id);
     if (!(await canReadMedia(req, cid))) return hidden(res);
     res.json(await rows('SELECT * FROM v_pfsa_requests WHERE case_id = @id ORDER BY pfsa_request_id DESC', { id: cid }));
   }));
 
   router.get('/pfsa', canAny(['evidence.custody', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (isOpsSummaryOnly && await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
     res.json(await rows(
       `SELECT TOP 100 * FROM v_pfsa_requests WHERE ${sc.sql}

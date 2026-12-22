@@ -6,10 +6,17 @@ export const setToken = t => { try { t ? sessionStorage.setItem(KEY, t) : sessio
 let onExpired = () => {};
 export const setExpiredHandler = fn => { onExpired = fn; };
 
+let activePost = '';
+export const setActivePost = code => { activePost = code || ''; };
+
 export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch('/api' + path, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: 'Bearer ' + getToken() } : {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(getToken() ? { Authorization: 'Bearer ' + getToken() } : {}),
+      ...(activePost ? { 'X-Active-Post': activePost } : {})
+    },
     body: body ? JSON.stringify(body) : undefined
   });
   let data = null;

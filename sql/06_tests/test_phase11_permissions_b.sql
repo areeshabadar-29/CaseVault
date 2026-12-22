@@ -170,7 +170,7 @@ SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 DECLARE @murder_case INT = (SELECT TOP 1 c.case_id FROM dbo.cases c JOIN dbo.case_incidents ci ON ci.case_id = c.case_id AND ci.link_type = 'Original'
                             JOIN dbo.incidents i ON i.incident_id = ci.incident_id WHERE i.category_id = 7 AND c.status_id <> 5 ORDER BY c.case_id);
-BEGIN TRY EXEC dbo.sp_assign_officer @murder_case, 27, 'Primary', NULL, NULL, 5; END TRY
+BEGIN TRY EXEC dbo.sp_assign_officer @murder_case, 27, 'Primary', NULL, NULL, 62; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('6.3 NEGATIVE: ASI (27) cannot be assigned as IO on a Murder case (50356)',

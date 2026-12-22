@@ -13,8 +13,7 @@ DECLARE @r TABLE (n INT IDENTITY(1,1), test_name VARCHAR(140), result VARCHAR(4)
 DECLARE @n INT, @n2 INT, @err INT, @msg VARCHAR(400);
 DECLARE @track TABLE (
   etag_code VARCHAR(30), station_name VARCHAR(100), filing_date DATETIME2(0),
-  incident_status VARCHAR(40), fir_no VARCHAR(30), case_status VARCHAR(40),
-  assigned_io_name VARCHAR(100), assigned_io_rank VARCHAR(50), next_court_hearing_date DATE
+  incident_status VARCHAR(40), fir_no VARCHAR(30), case_status VARCHAR(40)
 );
 
 -- =====================================================================

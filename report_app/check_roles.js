@@ -206,8 +206,8 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     {
       username: 'sp.operations', label: 'SP Operations (SP Ops)',
       expectedPerms: ['district.read', 'subdivision.read', 'workload.view', 'fir.view', 'analytics.district', 'hotspots.district'],
-      allowGets: ['/dashboard', '/cases', '/cases/1/summary', '/analytics', '/hotspots'],
-      forbidGets: ['/audit', '/admin/users', '/cases/1/statements', '/cases/1/bail', '/evidence'],
+      allowGets: ['/dashboard', '/cases', '/cases/4/summary', '/analytics', '/hotspots'],
+      forbidGets: ['/audit', '/admin/users', '/cases/4/statements', '/cases/4/bail', '/evidence', '/court', '/pfsa', '/report/evidence'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
@@ -273,7 +273,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       username: 'dig.ops.lahore', label: 'DIG Operations Lahore (Summary-Only)',
       expectedPerms: ['district.read', 'analytics.district', 'hotspots.district', 'workload.view', 'fir.view', 'audit.view'],
       allowGets: ['/dashboard', '/hierarchy', '/cases', '/cases/1/summary', '/analytics', '/hotspots', '/officers', '/audit'],
-      forbidGets: ['/admin/users', '/cases/1/statements', '/cases/1/bail', '/evidence'],
+      forbidGets: ['/admin/users', '/cases/1/statements', '/cases/1/bail', '/evidence', '/court', '/pfsa', '/report/evidence'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
@@ -282,7 +282,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     },
     {
       username: 'dig.inv.lahore', label: 'DIG Investigation Lahore',
-      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'case.reassign', 'case.close', 'team.create', 'analytics.district', 'hotspots.district', 'audit.view'],
+      expectedPerms: ['district.read', 'finalreport.review', 'finalreport.approve', 'case.reassign', 'team.create', 'analytics.district', 'hotspots.district', 'audit.view'],
       allowGets: ['/dashboard', '/hierarchy', '/cases', '/analytics', '/hotspots', '/officers', '/audit'],
       forbidGets: ['/admin/users'],
       forbidPosts: [
@@ -292,7 +292,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     },
     {
       username: 'dsp.inv.modeltown', label: 'DSP Investigation Model Town',
-      expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'case.close', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
+      expectedPerms: ['subdivision.read', 'finalreport.review', 'case.reassign', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
       allowGets: ['/dashboard', '/hierarchy', '/cases', '/fir', '/analytics', '/hotspots', '/officers'],
       forbidGets: ['/audit', '/admin/users'],
       forbidPosts: [
@@ -365,14 +365,19 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
   const dspOut = await req('GET', '/cases/1/statements', dspInv.token);
   record('dsp.inv.modeltown', 'DSP Inv Model Town (Scope)', 'SCOPE GET /cases/1/statements', '404', String(dspOut.status), dspOut.status === 404);
 
-  // Phase 1 Item 3: Operations command (SDPO, SP_OPS, DIG_OPS) gets summary-only on GET /cases/:id (no names/statements/evidence/diary)
-  for (const opsUser of ['sdpo.cantt', 'sp.operations', 'dig.ops.lahore']) {
+  // Phase 1 Item 3: Operations command (SDPO, SP_OPS, DIG_OPS) gets summary-only on GET /cases/:id (in-scope case; no names/statements/evidence/diary)
+  for (const [opsUser, cid] of [['sdpo.cantt', 1], ['sp.operations', 4], ['dig.ops.lahore', 1]]) {
     const auth = await login(opsUser);
-    const det = await req('GET', '/cases/1', auth.token);
+    const det = await req('GET', `/cases/${cid}`, auth.token);
     const isSummaryOnly = det.status === 200 && det.data?.summary_only === true && Boolean(det.data?.case?.case_id) &&
       !det.data.participants && !det.data.statements && !det.data.evidence && !det.data.updates && !det.data.case.primary_officer;
-    record(opsUser, 'Operations Summary-Only', 'SUMMARY GET /cases/1', 'summary', det.data?.summary_only ? 'summary' : 'full', isSummaryOnly);
+    record(opsUser, 'Operations Summary-Only', `SUMMARY GET /cases/${cid}`, 'summary', det.data?.summary_only ? 'summary' : String(det.status), isSummaryOnly);
   }
+
+  // SP Division scope guard: SP Operations (Div 2 Model Town) cannot read Case 1 (Div 1 Cantt)
+  const spOpsAuth = await login('sp.operations');
+  const spOpsOut = await req('GET', '/cases/1/summary', spOpsAuth.token);
+  record('sp.operations', 'SP Ops Div 2 (Scope)', 'SCOPE GET /cases/1/summary', '404', String(spOpsOut.status), spOpsOut.status === 404);
 
   // Phase 1 Item 5: Two Beat Officers in same station (Area 1 Gulberg vs Area 2 Garden Town) see strictly disjoint beat areas
   const b1 = await login('beat.gulberg');

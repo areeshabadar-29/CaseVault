@@ -149,15 +149,16 @@ DECLARE @m_case INT = (SELECT TOP 1 c.case_id FROM dbo.cases c JOIN dbo.case_inc
                        JOIN dbo.case_participants cp ON cp.case_id = c.case_id AND cp.role_in_case = 'Suspect'
                        WHERE i.category_id = 7 AND c.status_id <> 5 ORDER BY c.case_id);
 DECLARE @m_part INT = (SELECT TOP 1 participant_id FROM dbo.case_participants WHERE case_id = @m_case AND role_in_case = 'Suspect');
+DECLARE @m_sho  INT = (SELECT TOP 1 ps.sho_officer_id FROM dbo.case_incidents ci JOIN dbo.incidents i ON i.incident_id = ci.incident_id JOIN dbo.police_stations ps ON ps.station_id = i.station_id WHERE ci.case_id = @m_case AND ci.link_type = 'Original');
 DECLARE @m_st_before INT = (SELECT status_id FROM dbo.cases WHERE case_id = @m_case);
 DECLARE @m_st_after INT;
 BEGIN TRANSACTION;
-EXEC dbo.sp_record_bail_application @m_case, @m_part, 'Post-arrest', 3, '2026-12-01', 5, 'Filed in LHC', @bail OUTPUT;
-EXEC dbo.sp_record_bail_decision @bail, 'Granted', 5, '2026-12-05', 'High Court granted bail on further inquiry';
+EXEC dbo.sp_record_bail_application @m_case, @m_part, 'Post-arrest', 3, '2026-12-01', @m_sho, 'Filed in LHC', @bail OUTPUT;
+EXEC dbo.sp_record_bail_decision @bail, 'Granted', @m_sho, '2026-12-05', 'High Court granted bail on further inquiry';
 SELECT @m_st_after = status_id FROM dbo.cases WHERE case_id = @m_case;
 SELECT @n = COUNT(*) FROM dbo.bail_records WHERE bail_id = @bail AND decision = 'Granted';
 SET @err = 0;
-BEGIN TRY EXEC dbo.sp_record_bail_decision @bail, 'Rejected', 5, '2026-12-06', 'Attempt overwrite'; END TRY
+BEGIN TRY EXEC dbo.sp_record_bail_decision @bail, 'Rejected', @m_sho, '2026-12-06', 'Attempt overwrite'; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('4.6 Bail court outcome recorded even for Murder, separate from case status, immutable once decided (50370)',
@@ -233,7 +234,7 @@ DECLARE @kidnap_case INT = (SELECT TOP 1 c.case_id FROM dbo.cases c JOIN dbo.cas
                             JOIN dbo.incidents i ON i.incident_id = ci.incident_id WHERE i.category_id = 8 AND c.status_id <> 5 ORDER BY c.case_id);
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-BEGIN TRY EXEC dbo.sp_assign_officer @kidnap_case, 27, 'Primary', NULL, NULL, 5; END TRY
+BEGIN TRY EXEC dbo.sp_assign_officer @kidnap_case, 27, 'Primary', NULL, NULL, 62; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.4 NEGATIVE: ASI cannot be assigned as Primary IO on a serious Kidnapping case (50356)', CASE WHEN @err = 50356 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
@@ -246,14 +247,14 @@ DECLARE @murder_no_jit INT = (
   ORDER BY c.case_id);
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
-BEGIN TRY EXEC dbo.sp_assign_officer @murder_no_jit, 26, 'Primary', NULL, NULL, 5; END TRY
+BEGIN TRY EXEC dbo.sp_assign_officer @murder_no_jit, 26, 'Primary', NULL, NULL, 62; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.5 NEGATIVE: SI cannot be the sole IO on a Murder case without Inspector+ or JIT (50357)', CASE WHEN @err = 50357 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
 -- 5.6 POSITIVE: Inspector (officer 18) CAN be assigned as Primary IO on that Murder case
 BEGIN TRANSACTION;
-EXEC dbo.sp_assign_officer @murder_no_jit, 18, 'Primary', NULL, NULL, 5;
+EXEC dbo.sp_assign_officer @murder_no_jit, 18, 'Primary', NULL, NULL, 62;
 SELECT @n = COUNT(*) FROM dbo.case_assignments WHERE case_id = @murder_no_jit AND officer_id = 18 AND assignment_type = 'Primary' AND end_date IS NULL;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.6 POSITIVE: Inspector can be assigned as Primary IO on a Murder case', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows=', @n));
@@ -319,7 +320,7 @@ EXEC dbo.sp_check_final_report @fr, 68;
 EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 70, NULL, 'Magistrate approved cancellation', 1;
 EXEC dbo.sp_change_case_status 6, 'Closed', 70, 'Closed after Magistrate order', 'Withdrawn';
 SELECT @st_closed = status_id FROM dbo.cases WHERE case_id = 6;
-EXEC dbo.sp_change_case_status 6, 'Reopened', 68, 'Reopened on fresh evidence';
+EXEC dbo.sp_change_case_status 6, 'Reopened', 70, 'Reopened on fresh evidence';
 SELECT @st_reopen = status_id FROM dbo.cases WHERE case_id = 6;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.10 Cancellation requires Magistrate Accepted before closing (50365), then closes and stays reopenable',

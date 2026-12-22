@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, getToken, setToken, setExpiredHandler } from './api';
+import { api, getToken, setToken, setExpiredHandler, setActivePost } from './api';
 import Login from './pages/Login';
 import CitizenTrack from './pages/CitizenTrack';
 import Dashboard from './pages/Dashboard';
@@ -112,6 +112,7 @@ export default function App() {
   const positions = permInfo.positions || [];
   const activePosition = positions.find(x => x.officer_designation_id === Number(activePosId)) || positions[0] || null;
   const activeCode = activePosition?.short_code || user.designation_code || '';
+  setActivePost(activeCode);
   const isOpsSummaryOnly = ['SDPO', 'SP_OPS', 'DIG_OPS'].includes(activeCode);
 
   // Permission-driven merged sidebar (shows ONLY pages the signed-in officer is authorized to use)
@@ -121,7 +122,7 @@ export default function App() {
       ? [['analytics', 'Analytics & Hotspots']] : []),
     ...(hasAny('station.read', 'subdivision.read', 'district.read', 'custody.view_board')
       ? [['flags', 'System Flags']] : []),
-    ...(hasAny('incident.report', 'incident.view_own', 'incident.view_today', 'incident.review', 'station.read', 'subdivision.read', 'district.read')
+    ...(hasAny('incident.report', 'incident.view_own', 'incident.view_today', 'incident.view_station', 'incident.review', 'station.read', 'subdivision.read', 'district.read')
       ? [['incidents', 'Complaints & Incidents']] : []),
     ...(has('fir.view') ? [['fir', 'FIR Register (s.154)']] : []),
     ...(hasAny('register.daily', 'fir.view', 'station.read', 'subdivision.read', 'district.read')

@@ -95,15 +95,13 @@ UPDATE dbo.final_reports SET checked_by   = 67 WHERE checked_by = 15;
 UPDATE dbo.final_reports SET checked_by   = 68 WHERE checked_by = 16;
 GO
 
--- 7. Ensure Investigation Wing command (DSP_INV, SP_INV, DIG_INV) retain case.close, case.reassign, finalreport.review
---    (and SP_INV / DIG_INV retain finalreport.approve & team.create)
+-- 7. Ensure Investigation Wing command (DSP_INV, SP_INV, DIG_INV) retain case.reassign, finalreport.review
+--    (SP_INV retains case.close; SP_INV / DIG_INV retain finalreport.approve & team.create; DSP_INV / DIG_INV cannot close cases per FR-15)
 INSERT INTO dbo.designation_permissions (designation_id, permission_id)
 SELECT d.designation_id, p.permission_id
 FROM (VALUES
-  ('DSP_INV', 'case.close'),
   ('DSP_INV', 'case.reassign'),
   ('DSP_INV', 'finalreport.review'),
-  ('DIG_INV', 'case.close'),
   ('DIG_INV', 'case.reassign'),
   ('DIG_INV', 'finalreport.review'),
   ('DIG_INV', 'finalreport.approve'),

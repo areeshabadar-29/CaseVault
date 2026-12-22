@@ -36,8 +36,7 @@ INSERT @r VALUES (
 -- B1.3 Phase 2 security: CNIC last-4 path is REMOVED; only 6-digit receipt PIN is accepted
 DECLARE @track TABLE (
   etag_code VARCHAR(30), station_name VARCHAR(100), filing_date DATETIME2(0),
-  incident_status VARCHAR(40), fir_no VARCHAR(30), case_status VARCHAR(40),
-  assigned_io_name VARCHAR(100), assigned_io_rank VARCHAR(50), next_court_hearing_date DATE
+  incident_status VARCHAR(40), fir_no VARCHAR(30), case_status VARCHAR(40)
 );
 BEGIN TRANSACTION;
   INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '0011';
@@ -56,7 +55,7 @@ INSERT @r VALUES (
 BEGIN TRANSACTION;
   DELETE FROM @track;
   INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '100001';
-  SELECT @n = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001' AND fir_no = '1/2026' AND assigned_io_name IS NOT NULL AND next_court_hearing_date IS NOT NULL;
+  SELECT @n = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001' AND fir_no = '1/2026' AND case_status IS NOT NULL;
   DELETE FROM @track;
   INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000013', '100013';
   SELECT @n2 = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000013' AND fir_no IS NULL;
@@ -178,8 +177,11 @@ DECLARE @test_case INT = (
   SELECT TOP 1 c.case_id FROM dbo.cases c
   JOIN dbo.case_incidents ci ON ci.case_id = c.case_id AND ci.link_type = 'Original'
   JOIN dbo.incidents i ON i.incident_id = ci.incident_id
+  JOIN dbo.police_stations ps ON ps.station_id = i.station_id
+  JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
   JOIN dbo.case_assignments ca ON ca.case_id = c.case_id AND ca.assignment_type = 'Primary' AND ca.end_date IS NULL
   WHERE c.case_id >= 12 AND c.status_id <> 5 AND i.category_id NOT IN (7, 8, 9, 10)
+    AND sd.division_id = 1
     AND NOT EXISTS (SELECT 1 FROM dbo.investigation_transfers it WHERE it.case_id = c.case_id)
   ORDER BY c.case_id
 );
@@ -287,7 +289,7 @@ BEGIN
     -- Officer 3 (Bilal Ahmed) is SI (rank_level 4) — must be blocked on Murder without Inspector+ JIT
     EXEC dbo.sp_request_investigation_transfer @murder_no_jit, 'Complainant', 'Murder rank guard test', @m_sho, 3, @mtid OUTPUT;
     BEGIN TRY
-      EXEC dbo.sp_decide_investigation_transfer @mtid, 'Approved', 5, 'Attempt assigning SI to Murder case', 3;
+      EXEC dbo.sp_decide_investigation_transfer @mtid, 'Approved', 62, 'Attempt assigning SI to Murder case', 3;
     END TRY
     BEGIN CATCH
       SET @e_murder = ERROR_NUMBER();

@@ -276,9 +276,7 @@ DECLARE @murder_no_jit INT = (
   SELECT TOP 1 c.case_id FROM dbo.cases c
   JOIN dbo.case_incidents ci ON ci.case_id = c.case_id AND ci.link_type = 'Original'
   JOIN dbo.incidents i ON i.incident_id = ci.incident_id
-  JOIN dbo.police_stations ps ON ps.station_id = i.station_id
-  JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
-  WHERE i.category_id = 7 AND c.status_id <> 5 AND sd.division_id = 1
+  WHERE i.category_id = 7 AND c.status_id <> 5
     AND NOT EXISTS (SELECT 1 FROM dbo.case_teams ct WHERE ct.case_id = c.case_id AND ct.is_current = 1)
     AND NOT EXISTS (SELECT 1 FROM dbo.investigation_transfers it WHERE it.case_id = c.case_id AND it.status = 'Pending')
   ORDER BY c.case_id
@@ -291,7 +289,7 @@ BEGIN
     -- Officer 3 (Bilal Ahmed) is SI (rank_level 4) — must be blocked on Murder without Inspector+ JIT
     EXEC dbo.sp_request_investigation_transfer @murder_no_jit, 'Complainant', 'Murder rank guard test', @m_sho, 3, @mtid OUTPUT;
     BEGIN TRY
-      EXEC dbo.sp_decide_investigation_transfer @mtid, 'Approved', 5, 'Attempt assigning SI to Murder case', 3;
+      EXEC dbo.sp_decide_investigation_transfer @mtid, 'Approved', 62, 'Attempt assigning SI to Murder case', 3;
     END TRY
     BEGIN CATCH
       SET @e_murder = ERROR_NUMBER();

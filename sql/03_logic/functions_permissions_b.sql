@@ -82,7 +82,7 @@ BEGIN
       AND (
         d.scope_level = 'Province'
         OR (d.scope_level IN ('District', 'System') AND (od.district_id IS NULL OR @t_dist IS NULL OR od.district_id = @t_dist))
-        OR (d.scope_level = 'Division' AND (od.division_id IS NULL OR od.division_id = @t_div))
+        OR (d.scope_level = 'Division' AND od.division_id = @t_div)
         OR (d.scope_level = 'Sub-Division' AND od.sub_division_id = @t_sd)
         OR (d.scope_level = 'Station' AND COALESCE(od.station_id, o.station_id) = @target_station_id)
       )
@@ -129,7 +129,7 @@ BEGIN
         @target_station_id IS NULL
         OR d.scope_level = 'Province'
         OR (d.scope_level IN ('District', 'System') AND (od.district_id IS NULL OR @t_dist IS NULL OR od.district_id = @t_dist))
-        OR (d.scope_level = 'Division' AND (od.division_id IS NULL OR od.division_id = @t_div))
+        OR (d.scope_level = 'Division' AND od.division_id = @t_div)
         OR (d.scope_level = 'Sub-Division' AND od.sub_division_id = @t_sd)
         OR (d.scope_level = 'Station' AND COALESCE(od.station_id, o.station_id) = @target_station_id)
       )

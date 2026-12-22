@@ -84,6 +84,8 @@
 :r sql/02_seed/24_seed_fyp_c.sql
 -- Requirements Audit Seed Alignment
 :r sql/02_seed/25_alignment_fixes.sql
+-- Presentation & Evaluation Demo Seed
+:r sql/02_seed/26_seed_presentation_demo.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql

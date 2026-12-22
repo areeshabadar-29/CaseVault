@@ -175,10 +175,10 @@ IF NOT EXISTS (SELECT 1 FROM dbo.designations WHERE designation_id = 5)
   VALUES (5, 'SDPO', 'SDPO', 'Sub-Division', 6, 'Sub-Divisional Police Officer (DSP) commanding a sub-division / circle');
 IF NOT EXISTS (SELECT 1 FROM dbo.designations WHERE designation_id = 6)
   INSERT INTO dbo.designations (designation_id, designation_name, short_code, scope_level, min_rank_level, description)
-  VALUES (6, 'SP Investigation', 'SP_INV', 'District', 7, 'Superintendent of Police overseeing district criminal investigations and JITs');
+  VALUES (6, 'SP Investigation', 'SP_INV', 'Division', 7, 'Superintendent of Police overseeing division criminal investigations and JITs');
 IF NOT EXISTS (SELECT 1 FROM dbo.designations WHERE designation_id = 7)
   INSERT INTO dbo.designations (designation_id, designation_name, short_code, scope_level, min_rank_level, description)
-  VALUES (7, 'SP Operations', 'SP_OPS', 'District', 7, 'Superintendent of Police overseeing district operations and stations');
+  VALUES (7, 'SP Operations', 'SP_OPS', 'Division', 7, 'Superintendent of Police overseeing division operations and stations');
 IF NOT EXISTS (SELECT 1 FROM dbo.designations WHERE designation_id = 8)
   INSERT INTO dbo.designations (designation_id, designation_name, short_code, scope_level, min_rank_level, description)
   VALUES (8, 'DPO/CPO', 'CPO', 'District', 8, 'District / City Police Officer (CCPO in Lahore) commanding the district');

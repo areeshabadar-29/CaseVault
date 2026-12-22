@@ -177,8 +177,11 @@ DECLARE @test_case INT = (
   SELECT TOP 1 c.case_id FROM dbo.cases c
   JOIN dbo.case_incidents ci ON ci.case_id = c.case_id AND ci.link_type = 'Original'
   JOIN dbo.incidents i ON i.incident_id = ci.incident_id
+  JOIN dbo.police_stations ps ON ps.station_id = i.station_id
+  JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
   JOIN dbo.case_assignments ca ON ca.case_id = c.case_id AND ca.assignment_type = 'Primary' AND ca.end_date IS NULL
   WHERE c.case_id >= 12 AND c.status_id <> 5 AND i.category_id NOT IN (7, 8, 9, 10)
+    AND sd.division_id = 1
     AND NOT EXISTS (SELECT 1 FROM dbo.investigation_transfers it WHERE it.case_id = c.case_id)
   ORDER BY c.case_id
 );
@@ -273,7 +276,9 @@ DECLARE @murder_no_jit INT = (
   SELECT TOP 1 c.case_id FROM dbo.cases c
   JOIN dbo.case_incidents ci ON ci.case_id = c.case_id AND ci.link_type = 'Original'
   JOIN dbo.incidents i ON i.incident_id = ci.incident_id
-  WHERE i.category_id = 7 AND c.status_id <> 5
+  JOIN dbo.police_stations ps ON ps.station_id = i.station_id
+  JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+  WHERE i.category_id = 7 AND c.status_id <> 5 AND sd.division_id = 1
     AND NOT EXISTS (SELECT 1 FROM dbo.case_teams ct WHERE ct.case_id = c.case_id AND ct.is_current = 1)
     AND NOT EXISTS (SELECT 1 FROM dbo.investigation_transfers it WHERE it.case_id = c.case_id AND it.status = 'Pending')
   ORDER BY c.case_id

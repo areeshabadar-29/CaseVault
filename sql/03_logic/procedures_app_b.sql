@@ -50,8 +50,12 @@ BEGIN
            ) THEN 'Province'
            WHEN EXISTS (
              SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
-             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level IN ('District', 'Division', 'System')
+             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level IN ('District', 'System')
            ) THEN 'District'
+           WHEN EXISTS (
+             SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
+             WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level = 'Division'
+           ) THEN 'Division'
            WHEN EXISTS (
              SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
              WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level = 'Sub-Division'

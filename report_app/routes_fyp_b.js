@@ -84,10 +84,7 @@ module.exports = function mountFypB(router, ctx) {
       filing_date: r.filing_date,
       incident_status: r.incident_status,
       fir_no: r.fir_no || null,
-      case_status: r.case_status || null,
-      assigned_io_name: r.assigned_io_name || null,
-      assigned_io_rank: r.assigned_io_rank || null,
-      next_court_hearing_date: r.next_court_hearing_date || null
+      case_status: r.case_status || null
     });
   }));
 
@@ -321,6 +318,9 @@ module.exports = function mountFypB(router, ctx) {
     canAny(['summons.issue', 'summons.approve', 'station.read', 'subdivision.read', 'district.read'],
       'Permission denied: Beat Officers and Front Desk Officers cannot print Summons notices.'),
     hb(async (req, res) => {
+      if (isOpsSummaryOnly && await isOpsSummaryOnly(req)) {
+        return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
+      }
       const summonsId = num(req.params.id);
       const sm = await one(`
         SELECT s.summons_id, s.participant_id, s.issued_on, s.appear_by, s.reason, s.status, s.appeared_on, s.note,
@@ -351,6 +351,9 @@ module.exports = function mountFypB(router, ctx) {
     canAny(['case.update_diary', 'finalreport.prepare', 'finalreport.forward', 'finalreport.review', 'finalreport.approve', 'station.read', 'subdivision.read', 'district.read'],
       'Permission denied: Beat Officers and Front Desk Officers cannot print Challan / Final Reports.'),
     hb(async (req, res) => {
+      if (isOpsSummaryOnly && await isOpsSummaryOnly(req)) {
+        return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
+      }
       const id = num(req.params.id);
       const byCase = req.query.by === 'case';
       const rep = await one(`

@@ -95,6 +95,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
     r.input('_ctx_oid', sql.Int, ctx.officerId);
     r.input('_ctx_uid', sql.Int, ctx.userId || null);
+    r.input('_ctx_post', sql.VarChar(200), ctx.postCode || null);
 
     const decls = [];
     const args = inputs.map(([k]) => `@${k} = @${k}`);
@@ -109,6 +110,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const batch = [
       `EXEC sys.sp_set_session_context @key = N'officer_id', @value = @_ctx_oid;`,
       `EXEC sys.sp_set_session_context @key = N'user_id', @value = @_ctx_uid;`,
+      `EXEC sys.sp_set_session_context @key = N'post_code', @value = @_ctx_post;`,
       ...decls,
       `BEGIN TRY`,
       `  EXEC dbo.${proc}${args.length ? ' ' + args.join(', ') : ''};`,
@@ -116,10 +118,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       `BEGIN CATCH`,
       `  EXEC sys.sp_set_session_context @key = N'officer_id', @value = NULL;`,
       `  EXEC sys.sp_set_session_context @key = N'user_id', @value = NULL;`,
+      `  EXEC sys.sp_set_session_context @key = N'post_code', @value = NULL;`,
       `  THROW;`,
       `END CATCH;`,
       `EXEC sys.sp_set_session_context @key = N'officer_id', @value = NULL;`,
       `EXEC sys.sp_set_session_context @key = N'user_id', @value = NULL;`,
+      `EXEC sys.sp_set_session_context @key = N'post_code', @value = NULL;`,
       ...(outSelects.length ? [`SELECT ${outSelects.join(', ')};`] : [])
     ].join('\n');
 
@@ -190,12 +194,19 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   };
 
   // Visibility scoping derived from officer's active positions & permissions:
-  //   Station -> own station; Sub-Division -> own circle; District / System -> whole district
+  //   Station -> own station; Sub-Division -> own circle; Division -> own division; District / Province -> whole district
   const scopeFilter = (user, stCol = 'station_id', sdCol = 'sub_division_id', distCol = 'district_id') => {
     const scope = user.visibility_scope || 'Station';
     if (scope === 'Station') return { sql: `${stCol} = @_sc_st`, params: { _sc_st: user.station_id } };
     if (scope === 'Sub-Division' && user.sub_division_id)
       return { sql: `${sdCol} = @_sc_sd`, params: { _sc_sd: user.sub_division_id } };
+    if (scope === 'Division') {
+      if (!user.division_id) return { sql: '1 = 0', params: {} };
+      return {
+        sql: `${stCol} IN (SELECT ps.station_id FROM police_stations ps JOIN sub_divisions sdv ON sdv.sub_division_id = ps.sub_division_id WHERE sdv.division_id = @_sc_dv)`,
+        params: { _sc_dv: user.division_id }
+      };
+    }
     if (user.district_id) return { sql: `(${distCol} = @_sc_dt OR ${distCol} IS NULL)`, params: { _sc_dt: user.district_id } };
     return { sql: '1 = 1', params: {} };
   };
@@ -249,10 +260,15 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     return Boolean(hit);
   };
 
-  // Run one of the report_app/reports/*.js reports while enforcing Station / Sub-Division / District scope
+  // Run one of the report_app/reports/*.js reports while enforcing Station / Sub-Division / Division / District scope
   const runScopedReport = async (req, name, query = {}) => {
     const report = reports[name];
     if (!report) return null;
+    if (name === 'evidence' && await isOpsSummaryOnly(req)) {
+      const err = new Error('Operations command has summary-only case visibility; evidence report is restricted.');
+      err.httpStatus = 403;
+      throw err;
+    }
     const scope = req.user.visibility_scope || 'Station';
     const q = { ...query };
 
@@ -269,6 +285,70 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         const okSet = new Set(allowed.map(x => x.case_id));
         return { report, rows: allRows.filter(r => okSet.has(r.case_id)) };
       }
+    }
+
+    if (scope === 'Division') {
+      if (!req.user.division_id) {
+        const err = new Error('Scope denied: no division assigned to your posting.');
+        err.httpStatus = 403;
+        throw err;
+      }
+      const divStations = await rows(
+        `SELECT ps.station_id, ps.station_name
+         FROM police_stations ps
+         JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+         WHERE sd.division_id = @dv`,
+        { dv: req.user.division_id }
+      );
+      const stIds = new Set(divStations.map(s => s.station_id));
+      const stNames = new Set(divStations.map(s => s.station_name));
+
+      if (q.station_id && !stIds.has(Number(q.station_id))) {
+        const err = new Error('Scope denied: requested station is outside your division.');
+        err.httpStatus = 403;
+        throw err;
+      }
+      if (name === 'workload') {
+        const allRows = await report.run(pool, q);
+        return { report, rows: allRows.filter(r => stNames.has(r.station_name)) };
+      }
+      if (name === 'evidence') {
+        const [allRows, allowed] = await Promise.all([
+          report.run(pool, q),
+          rows(`SELECT co.case_id FROM v_case_overview co
+                JOIN police_stations ps ON ps.station_id = co.station_id
+                JOIN sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+                WHERE sd.division_id = @dv`, { dv: req.user.division_id })
+        ]);
+        const okSet = new Set(allowed.map(x => x.case_id));
+        return { report, rows: allRows.filter(r => okSet.has(r.case_id)) };
+      }
+      if ((name === 'cases_by_status' || name === 'incidents_summary') && !q.station_id) {
+        const perStation = await Promise.all(divStations.map(s => report.run(pool, { ...q, station_id: String(s.station_id) })));
+        const merged = new Map();
+        const sumCols = ['case_count', 'total_incidents', 'cognizable_count', 'non_cognizable_count', 'firs_registered', 'cases_opened', 'pending_review'];
+        for (const list of perStation) {
+          for (const r of list) {
+            const key = r.status_name || r.category_name || r.status_id || r.category_id || JSON.stringify(r);
+            const prev = merged.get(key);
+            if (!prev) merged.set(key, { ...r });
+            else {
+              for (const col of sumCols) {
+                if (typeof r[col] === 'number') prev[col] = (prev[col] || 0) + r[col];
+              }
+            }
+          }
+        }
+        const outRows = [...merged.values()];
+        const totalKey = name === 'cases_by_status' ? 'case_count' : 'total_incidents';
+        const grand = outRows.reduce((acc, r) => acc + (Number(r[totalKey]) || 0), 0);
+        for (const r of outRows) {
+          if ('percent_of_total' in r) r.percent_of_total = grand > 0 ? Number(((100 * (Number(r[totalKey]) || 0)) / grand).toFixed(1)) : null;
+        }
+        if (name === 'incidents_summary') outRows.sort((a, b) => (b.total_incidents - a.total_incidents) || (a.category_id - b.category_id));
+        return { report, rows: outRows };
+      }
+      return { report, rows: await report.run(pool, q) };
     }
 
     if (scope === 'Sub-Division' && req.user.sub_division_id) {
@@ -328,7 +408,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const p = verify((req.headers.authorization || '').replace(/^Bearer /, ''));
     if (!p) return res.status(401).json({ error: 'Please sign in again.' });
     req.user = p.u;
-    reqContext.run({ officerId: p.u.officer_id, userId: p.u.user_id }, () => next());
+    const rawPost = String(req.headers['x-active-post'] || p.u.designation_code || '').trim().slice(0, 60);
+    reqContext.run({ officerId: p.u.officer_id, userId: p.u.user_id, postCode: rawPost || null }, () => next());
   };
 
   // ---- Login rate limiting (10 failed attempts per 15 min per IP and per username) ----
@@ -1241,14 +1322,14 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     res.json({ ok: true });
   }));
 
-  // ---- Incidents (front desk, duty officer, SHO, SDPO, SP, DPO/CPO, Auditor) ----
-  router.get('/incidents', canAny(['incident.view_own', 'incident.view_today', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+  // ---- Incidents (front desk, duty officer, Moharrir, SHO, SDPO, SP, DPO/CPO, Auditor) ----
+  router.get('/incidents', canAny(['incident.view_own', 'incident.view_today', 'incident.view_station', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
     const perms = req.perms;
     const sc = scopeFilter(req.user, 'i.station_id', 'sd.sub_division_id', 'sd.district_id');
     const conds = [sc.sql];
     const params = { ...sc.params, _me: me(req) };
 
-    const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read');
+    const fullRead = perms.has('station.read') || perms.has('subdivision.read') || perms.has('district.read') || perms.has('incident.view_station');
     if (!fullRead) {
       if (perms.has('incident.view_today') && perms.has('incident.view_own')) {
         conds.push(`(i.reported_by = @_me OR CAST(i.reported_at AS DATE) = CAST(SYSDATETIME() AS DATE))`);
@@ -1799,6 +1880,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/court', canAny(['hearing.record', 'station.read', 'subdivision.read', 'district.read']), h(async (req, res) => {
+    if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'co.station_id', 'co.sub_division_id', 'co.district_id');
     const extra = hasFullCaseRead(req.perms) ? '' : ` AND ${ASSIGNED_SQL}`;
     res.json(await rows(`
@@ -1835,7 +1917,12 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
   }));
 
   router.get('/audit', can('audit.view', 'Permission denied: only DPO/CPO, Administrator, or Auditor with audit.view permission can read the audit log.'), h(async (req, res) => {
-    res.json(await rows('SELECT TOP 300 log_id, username, action, table_name, record_id, logged_at FROM v_auditor_activity ORDER BY log_id DESC'));
+    res.json(await rows(`
+      SELECT TOP 300 a.log_id, u.username, a.action, a.table_name, a.record_id,
+             a.post_code, a.old_value, a.new_value, a.logged_at
+      FROM audit_logs a
+      LEFT JOIN user_accounts u ON u.user_id = a.user_id
+      ORDER BY a.log_id DESC`));
   }));
 
   router.get('/lookups', h(async (req, res) => {
@@ -2254,7 +2341,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     }
   });
 
-  require('./routes_fyp_c')(router, { rows, one, exec, canAny, h, me, num, scopeFilter, canReadMedia, INT, VC });
+  require('./routes_fyp_c')(router, { rows, one, exec, canAny, h, me, num, scopeFilter, canReadMedia, isOpsSummaryOnly, INT, VC });
 
   app.use('/api', router);
   return { requireAuth, canReports, runScopedReport };

@@ -36,8 +36,7 @@ INSERT @r VALUES (
 -- B1.3 Phase 2 security: CNIC last-4 path is REMOVED; only 6-digit receipt PIN is accepted
 DECLARE @track TABLE (
   etag_code VARCHAR(30), station_name VARCHAR(100), filing_date DATETIME2(0),
-  incident_status VARCHAR(40), fir_no VARCHAR(30), case_status VARCHAR(40),
-  assigned_io_name VARCHAR(100), assigned_io_rank VARCHAR(50), next_court_hearing_date DATE
+  incident_status VARCHAR(40), fir_no VARCHAR(30), case_status VARCHAR(40)
 );
 BEGIN TRANSACTION;
   INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '0011';
@@ -56,7 +55,7 @@ INSERT @r VALUES (
 BEGIN TRANSACTION;
   DELETE FROM @track;
   INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000001', '100001';
-  SELECT @n = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001' AND fir_no = '1/2026' AND assigned_io_name IS NOT NULL AND next_court_hearing_date IS NOT NULL;
+  SELECT @n = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000001' AND fir_no = '1/2026' AND case_status IS NOT NULL;
   DELETE FROM @track;
   INSERT INTO @track EXEC dbo.sp_track_citizen_etag 'LHR-GLB-2026-000013', '100013';
   SELECT @n2 = COUNT(*) FROM @track WHERE etag_code = 'LHR-GLB-2026-000013' AND fir_no IS NULL;

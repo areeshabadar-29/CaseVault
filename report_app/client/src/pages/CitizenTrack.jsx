@@ -30,7 +30,7 @@ function computeTimeline(rec) {
   const nonFirOutcome = !hasFir && NON_FIR_STATUSES.has(incSt);
   const inCourtStage = COURT_STAGE_STATUSES.has(caseSt);
   const isClosed = caseSt === 'Closed';
-  const hasIo = Boolean(rec.assigned_io_name);
+  const underInvestigation = Boolean(caseSt && caseSt !== 'FIR Registered' && caseSt !== 'Complaint Submitted' && caseSt !== 'Under Initial Review');
 
   // Stage 1: Complaint Filed
   const s1 = {
@@ -60,7 +60,7 @@ function computeTimeline(rec) {
     s3State = 'na';
     s3Sub = 'No FIR (non-FIR outcome)';
   } else if (hasFir) {
-    s3State = caseSt === 'FIR Registered' && !hasIo ? 'active' : 'done';
+    s3State = !underInvestigation && !inCourtStage ? 'active' : 'done';
     s3Sub = `FIR ${rec.fir_no}`;
   }
   const s3 = { key: 'fir', num: 3, title: 'FIR Registered', sub: s3Sub, state: s3State };
@@ -73,23 +73,19 @@ function computeTimeline(rec) {
     s4Sub = 'Not applicable';
   } else if (inCourtStage) {
     s4State = 'done';
-    s4Sub = hasIo ? `${rec.assigned_io_rank || ''} ${rec.assigned_io_name}`.trim() : 'Completed';
-  } else if (hasFir && (hasIo || (caseSt && caseSt !== 'FIR Registered'))) {
+    s4Sub = 'Investigation completed';
+  } else if (hasFir && underInvestigation) {
     s4State = 'active';
-    s4Sub = hasIo
-      ? `${rec.assigned_io_rank ? rec.assigned_io_rank + ' ' : ''}${rec.assigned_io_name}`
-      : (caseSt || 'In progress');
+    s4Sub = caseSt || 'Under investigation';
   } else if (hasFir) {
     s4State = 'pending';
-    s4Sub = 'Awaiting IO assignment';
+    s4Sub = 'Awaiting investigation start';
   }
   const s4 = { key: 'investigation', num: 4, title: 'Investigation', sub: s4Sub, state: s4State };
 
   // Stage 5: Challan / Court
   let s5State = 'pending';
-  let s5Sub = rec.next_court_hearing_date
-    ? `Hearing: ${fmtDate(rec.next_court_hearing_date)}`
-    : 'Awaiting Challan / Court';
+  let s5Sub = 'Awaiting Challan / Court';
   if (nonFirOutcome) {
     s5State = 'na';
     s5Sub = incSt === 'No Investigation Required' || incSt === 'Non-Cognizable (s.155)'
@@ -100,9 +96,7 @@ function computeTimeline(rec) {
     s5Sub = 'Case Closed';
   } else if (inCourtStage) {
     s5State = 'active';
-    s5Sub = rec.next_court_hearing_date
-      ? `${caseSt} · Hearing ${fmtDate(rec.next_court_hearing_date)}`
-      : caseSt;
+    s5Sub = caseSt;
   }
   const s5 = { key: 'court', num: 5, title: 'Challan / Court', sub: s5Sub, state: s5State };
 
@@ -282,23 +276,11 @@ export default function CitizenTrack({ initialEtag = '', onBackToLogin }) {
                 <small>Current Case Status</small>
                 <strong>{result.case_status || 'Pending SHO Review / No Case'}</strong>
               </div>
-              <div>
-                <small>Assigned Investigation Officer</small>
-                <strong>
-                  {result.assigned_io_name
-                    ? `${result.assigned_io_rank ? result.assigned_io_rank + ' ' : ''}${result.assigned_io_name}`
-                    : 'Not Yet Assigned'}
-                </strong>
-              </div>
-              <div>
-                <small>Next Court Hearing Date</small>
-                <strong>{result.next_court_hearing_date ? fmtDate(result.next_court_hearing_date) : 'None Scheduled'}</strong>
-              </div>
             </div>
 
             <div className="cv-privacy-shield">
-              <b>Privacy Shield Active:</b> Suspect identities, witness CrPC s.161 statements, confidential IO case
-              diary notes, and internal flags are strictly hidden from public lookup.
+              <b>Privacy Shield Active (FR-34):</b> Officer identities, court hearing schedules, suspect details,
+              witness CrPC s.161 statements, and IO case diary notes are strictly hidden from public lookup.
             </div>
           </section>
         )}

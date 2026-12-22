@@ -45,10 +45,10 @@ INSERT @r VALUES ('1.2 SP_OPS (56) has NO finalreport.review, finalreport.approv
          ', reasgn=', dbo.fn_officer_can(56, 'case.reassign'),
          ', close=', dbo.fn_officer_can(56, 'case.close')));
 
-INSERT @r VALUES ('1.3 Investigation command (DSP_INV 63, SP_INV 5, DIG_INV 62) retain finalreport.review, case.reassign, case.close (+approve/team for SP/DIG)',
+INSERT @r VALUES ('1.3 Investigation command: DSP_INV/DIG_INV retain review/reassign (NO case.close per FR-15); SP_INV retains case.close',
   CASE WHEN dbo.fn_officer_can(63, 'finalreport.review') = 1
         AND dbo.fn_officer_can(63, 'case.reassign') = 1
-        AND dbo.fn_officer_can(63, 'case.close') = 1
+        AND dbo.fn_officer_can(63, 'case.close') = 0
         AND dbo.fn_officer_can(5,  'finalreport.review') = 1
         AND dbo.fn_officer_can(5,  'finalreport.approve') = 1
         AND dbo.fn_officer_can(5,  'team.create') = 1
@@ -58,7 +58,7 @@ INSERT @r VALUES ('1.3 Investigation command (DSP_INV 63, SP_INV 5, DIG_INV 62) 
         AND dbo.fn_officer_can(62, 'finalreport.approve') = 1
         AND dbo.fn_officer_can(62, 'team.create') = 1
         AND dbo.fn_officer_can(62, 'case.reassign') = 1
-        AND dbo.fn_officer_can(62, 'case.close') = 1 THEN 'PASS' ELSE 'FAIL' END,
+        AND dbo.fn_officer_can(62, 'case.close') = 0 THEN 'PASS' ELSE 'FAIL' END,
   'DSP_INV (63), SP_INV (5), DIG_INV (62) Investigation permissions verified');
 
 -- 1.4 NEGATIVE: SDPO (15) refused sp_check_final_report (50312), sp_assign_officer (50102), sp_change_case_status Closed (50186)

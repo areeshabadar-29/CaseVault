@@ -320,7 +320,7 @@ EXEC dbo.sp_check_final_report @fr, 68;
 EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 70, NULL, 'Magistrate approved cancellation', 1;
 EXEC dbo.sp_change_case_status 6, 'Closed', 70, 'Closed after Magistrate order', 'Withdrawn';
 SELECT @st_closed = status_id FROM dbo.cases WHERE case_id = 6;
-EXEC dbo.sp_change_case_status 6, 'Reopened', 68, 'Reopened on fresh evidence';
+EXEC dbo.sp_change_case_status 6, 'Reopened', 70, 'Reopened on fresh evidence';
 SELECT @st_reopen = status_id FROM dbo.cases WHERE case_id = 6;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.10 Cancellation requires Magistrate Accepted before closing (50365), then closes and stays reopenable',

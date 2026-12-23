@@ -429,8 +429,6 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       </Card>
       {msg && <div className="ok">{msg}</div>}
 
-      <div className="tabs">{TABS.map(t => <button key={t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => { setTab(t); setModal(null); }}>{t}</button>)}</div>
-
       <CasePoBanner caseId={caseId} />
 
       <div className="cv-dossier">
@@ -457,7 +455,6 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
 
         <div className="cv-dossier-main">
           <div className="cv-dossier-panel" key={tab}>
-      <CasePoBanner caseId={caseId} />
       {tab === 'Overview' && (<>
         <Card title="Case details" action={<div className="row-actions">{c.fir_label && canPrintFir && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'fir', id: caseId })}>Print FIR</button>}{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
           <div className="kv">

@@ -38,8 +38,8 @@ export default function Login({ onLogin }) {
             </a>
           </div>
           <div className="demo">
-            Demo accounts (Password: <b>Pass@1234</b>):<br />
-            <b>fdo.gulberg</b> (Constable Front Desk) · <b>clerk.gulberg</b> (HC Front Desk + Moharrir) · <b>do.gulberg</b> (Duty Officer) · <b>tariq.mahmood</b> (Inspector SHO) · <b>ayesha.khan</b> / <b>sana.malik</b> (IO) · <b>custody.gulberg</b> (Custody Officer) · <b>beat.gulberg</b> (Beat Officer) · <b>bilal.ahmed</b> (Evidence Custodian) · <b>sdpo.cantt</b> (DSP SDPO) · <b>imran.sheikh</b> (SP Investigation) · <b>sp.operations</b> (SP Operations) · <b>ccpo.lahore</b> (DPO/CPO) · <b>nadia.hussain</b> (Administrator) · <b>zainab.iqbal</b> (Auditor)
+            Synthetic Academic Demo Accounts (Password: <b>Pass@1234</b>):<br />
+            <b>fdo.gulberg</b> (Constable Front Desk) · <b>clerk.gulberg</b> (HC Front Desk + Moharrir) · <b>do.gulberg</b> (Duty Officer) · <b>tariq.mahmood</b> (Inspector SHO Gulberg) · <b>ic.inv.gulberg</b> (In-Charge Inv) · <b>ayesha.khan</b> / <b>sana.malik</b> (IO) · <b>custody.gulberg</b> (Custody Officer) · <b>beat.gulberg</b> (Beat Officer) · <b>bilal.ahmed</b> (Evidence Custodian) · <b>sdpo.gulberg</b> (ASP SDPO Gulberg) · <b>dsp.inv.gulberg</b> (DSP Inv Gulberg) · <b>imran.sheikh</b> (SP Inv Model Town Div) · <b>sp.operations</b> (SP Ops) · <b>dig.inv.lahore</b> (DIG Inv) · <b>ccpo.lahore</b> (CCPO Lahore) · <b>igp.punjab</b> (IGP Punjab) · <b>adpp.lahore</b> / <b>ddpp.lahore</b> (Public Prosecutor) · <b>nadia.hussain</b> (Administrator) · <b>zainab.iqbal</b> (Auditor)
           </div>
         </form>
       </div>

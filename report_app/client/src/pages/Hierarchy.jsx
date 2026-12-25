@@ -8,11 +8,13 @@ export default function Hierarchy() {
   const [tab, setTab] = useState('divisions'); // 'divisions' | 'wings' | 'ranks'
 
   if (!h.data) return <Loading state={h} />;
-  const { province, district, divisions, circles, stations, ranks } = h.data;
+  const { province, district, divisions, circles, stations, policePosts = [], ranks } = h.data;
 
   const activeDiv = selectedDiv ? divisions.find(d => d.division_id === selectedDiv) : null;
   const shownCircles = selectedDiv ? circles.filter(c => c.division_id === selectedDiv) : circles;
   const shownStations = selectedDiv ? stations.filter(s => s.division_id === selectedDiv) : stations;
+  const shownStationIds = new Set(shownStations.map(s => s.station_id));
+  const shownPosts = selectedDiv ? policePosts.filter(pp => shownStationIds.has(pp.station_id)) : policePosts;
 
   const totalOps = divisions.reduce((a, d) => a + (d.ops_officers || 0), 0);
   const totalInv = divisions.reduce((a, d) => a + (d.inv_officers || 0), 0);
@@ -33,13 +35,17 @@ export default function Hierarchy() {
               {province?.province_name || 'Punjab'} Provincial &amp; {district?.district_name || 'Lahore'} Capital City Hierarchy
             </h2>
             <div style={{ fontSize: 13, opacity: 0.9 }}>
-              <b>IGP Punjab (PPO):</b> {province?.igp_name || '-'} ({province?.cpo_address}) · <b>CCPO Lahore:</b> {district?.cpo_name || '-'} ({totalArea.toFixed(0)} km&sup2;)
+              <b>IGP Punjab (PPO):</b> {province?.igp_name || '-'} ({province?.cpo_address}) · <b>Regional / Capital Command:</b> {district?.regional_office_name || `CCPO Lahore: ${district?.cpo_name || '-'}`} ({totalArea.toFixed(0)} km&sup2;)
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.82, marginTop: 4 }}>
+              Representative Academic Dataset: modeling <b>{stations.length} of {district?.total_stations_in_district || 84}</b> official Lahore police stations across all 6 Divisions, {circles.length} verified Lahore Directory Circles, and {policePosts.length} Police Posts (Chaukis).
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <span className="pill" style={{ background: '#C8963E', color: '#0E2240', fontWeight: 700 }}>6 Divisions</span>
-            <span className="pill" style={{ background: 'rgba(255,255,255,0.16)', color: '#FFF' }}>{circles.length} SDPO Circles</span>
-            <span className="pill" style={{ background: 'rgba(255,255,255,0.16)', color: '#FFF' }}>{stations.length} Police Stations</span>
+            <span className="pill" style={{ background: 'rgba(255,255,255,0.16)', color: '#FFF' }}>{circles.length} Circles</span>
+            <span className="pill" style={{ background: 'rgba(255,255,255,0.16)', color: '#FFF' }}>{stations.length} / {district?.total_stations_in_district || 84} Stations</span>
+            <span className="pill" style={{ background: 'rgba(255,255,255,0.16)', color: '#FFF' }}>{policePosts.length} Chaukis</span>
           </div>
         </div>
 
@@ -59,7 +65,7 @@ export default function Hierarchy() {
             <div style={{ fontSize: 11, textTransform: 'uppercase', color: '#93C5FD', fontWeight: 700 }}>Investigation Wing (Detection · Evidence · Challan)</div>
             <div style={{ fontSize: 15, fontWeight: 700, margin: '3px 0' }}>DIG Investigation: {district?.dig_inv_name || '-'}</div>
             <div style={{ fontSize: 12, opacity: 0.9 }}>
-              Chain: Assigned <b>IO</b> &rarr; <b>In-Charge Investigation</b> &rarr; <b>DSP Investigation</b> &rarr; <b>SP Investigation</b> &rarr; <b>DIG Investigation</b> &rarr; Court
+              Chain: Assigned <b>IO</b> &rarr; <b>In-Charge Investigation</b> &rarr; <b>DSP Investigation</b> &rarr; <b>SP Investigation</b> &rarr; <b>DIG Investigation</b> &rarr; <b>Public Prosecutor (PCPSA 2006)</b> &rarr; Court
             </div>
             <div style={{ fontSize: 12, marginTop: 5, color: '#93C5FD' }}>
               {totalInv} Investigation Officers · Independent Case Diaries, s.161, Forensics &amp; s.173 Challans
@@ -114,19 +120,19 @@ export default function Hierarchy() {
             </div>
           </Card>
 
-          <Card title={`SDPO Circle Offices (${shownCircles.length}) — Where DSPs Reside & Supervise 2–4 Stations`}>
+          <Card title={`SDPO Circle Offices (${shownCircles.length}) — Official Lahore Police Directory Circles`}>
             <Table rows={shownCircles} empty="No circles found." cols={[
               { h: 'Division', k: 'division_name' },
               { h: 'Sub-Division / Circle', f: r => <b>{r.sub_division_name}</b> },
-              { h: 'SDPO Circle Office Address (DSP Workplace)', k: 'sdpo_office_address', cls: 'small' },
-              { h: 'SDPO (DSP Operations)', f: r => <span>{r.sdpo_ops_name || '-'} <span className="muted small">({r.sdpo_ops_rank || 'DSP'})</span></span> },
+              { h: 'SDPO Circle Office Address (DSP/ASP Workplace)', k: 'sdpo_office_address', cls: 'small' },
+              { h: 'SDPO (Operations)', f: r => <span>{r.sdpo_ops_name || '-'} <span className="muted small">({r.sdpo_ops_rank || 'DSP'})</span></span> },
               { h: 'DSP Investigation', f: r => <span>{r.dsp_inv_name || '-'} <span className="muted small">({r.dsp_inv_rank || 'DSP'})</span></span> },
               { h: 'Area (km²)', k: 'area_sq_km' },
               { h: 'Stations', k: 'station_count' }
             ]} />
           </Card>
 
-          <Card title={`Police Stations / Thanas (${shownStations.length}) — Dual-Wing Station Command & Live Map`}>
+          <Card title={`Representative Lahore Police Stations (${shownStations.length} of ${district?.total_stations_in_district || 84}) — Dual-Wing Station Command & Live Map`}>
             <LahoreMap points={[]} stations={shownStations} height={340} />
             <Table rows={shownStations} empty="No stations found." cols={[
               { h: 'Police Station', f: r => <b>{r.station_name}</b> },
@@ -135,9 +141,19 @@ export default function Hierarchy() {
               { h: 'SHO (Operations)', k: 'sho_ops_name' },
               { h: 'In-Charge Investigation', k: 'ic_inv_name' },
               { h: 'Ops / Inv Staff', f: r => <span><Pill kind="amber">{r.ops_officers} Ops</Pill> <Pill kind="blue">{r.inv_officers} Inv</Pill></span> },
+              { h: 'Posts', k: 'police_post_count' },
               { h: 'Area (km²)', k: 'area_sq_km' },
               { h: 'Incidents', k: 'incident_count' },
               { h: 'Open / Closed', f: r => `${r.open_cases} / ${r.closed_cases}` }
+            ]} />
+          </Card>
+
+          <Card title={`Police Posts / Chaukis (${shownPosts.length}) — Sub-Station Operational Outposts`}>
+            <Table rows={shownPosts} empty="No police posts seeded for this division." cols={[
+              { h: 'Police Post (Chauki)', f: r => <b>{r.post_name}</b> },
+              { h: 'Parent Police Station', k: 'station_name' },
+              { h: 'In-Charge Officer', f: r => r.incharge_name || '-' },
+              { h: 'Address', k: 'address', cls: 'small' }
             ]} />
           </Card>
         </>
@@ -165,15 +181,16 @@ export default function Hierarchy() {
       )}
 
       {tab === 'ranks' && (
-        <Card title="Punjab Police Complete Rank Ladder (IGP BPS-22 → Constable BPS-7)">
+        <Card title="Punjab Police Complete Rank Ladder (IGP BPS-22 → Constable BPS-7, Distinct ASP & DSP)">
           <p className="note" style={{ marginTop: 0 }}>
-            Rank (pay grade) is distinct from Position/Designation (posted job). Gazetted officers begin at BPS-17 (DSP / CSS-entry ASP) and supervise circles, divisions, districts, and the province.
+            Rank (pay grade) is distinct from Position/Designation (posted job). Punjab Police BPS scales: Constable BPS-7, Head Constable BPS-9, ASI BPS-11, SI BPS-14, Inspector BPS-16, ASP (CSS/PSP) &amp; DSP (Provincial) BPS-17 through IGP BPS-22.
           </p>
           <Table rows={ranks} empty="No ranks found." cols={[
             { h: 'Level', f: r => <b>{r.rank_level}</b> },
             { h: 'Rank', f: r => <b>{r.rank_name}</b> },
             { h: 'Code', f: r => <code>{r.short_code}</code> },
             { h: 'BPS', f: r => `BPS-${r.bps_scale}` },
+            { h: 'Cadre', f: r => <span className="small">{r.cadre || '-'}</span> },
             { h: 'Category', f: r => <Pill kind={r.is_gazetted ? 'amber' : 'grey'}>{r.is_gazetted ? 'Gazetted' : 'Non-Gazetted'}</Pill> },
             { h: 'Role / Equivalent Title', k: 'equivalent_title' },
             { h: 'Where They Sit (Physical Office)', k: 'typical_office', cls: 'small' }

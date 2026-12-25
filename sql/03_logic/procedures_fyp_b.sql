@@ -174,16 +174,16 @@ END;
 GO
 
 -- =====================================================================
--- Task B2 (Error Range 50410 - 50419): Article 18-A Police Order 2002
--- Change of Investigation Standing Board
+-- Task B2 (Error Range 50410 - 50419, 50615 - 50618): Article 18A Police Order 2002
+-- (Punjab Amendment Act XXI of 2013 — Capital City District Lahore Standing Boards)
+--   Tier 1: District Standing Board (SP Chair + 2 DSPs)         -> Competent Authority: DIG Investigation (7 working days)
+--   Tier 2: Regional / Capital Standing Board (SP Chair + 2 SPs)-> Competent Authority: CCPO Lahore (RPO powers, 7 working days)
+--   Tier 3: Provincial Standing Review Board (DIG Chair + 2 SP+)-> Competent Authority: IGP Punjab / PPO (30 days)
+-- Escalation reflects previous application decision (Approved OR Rejected), NOT merely approved count.
+-- Incoming IO rank MUST be equal to or higher than previous Primary IO rank.
 -- =====================================================================
 
--- B2.1: Request a Change of Investigation under Police Order 2002 Article 18-A.
--- Auto-computes transfer_number (1/2/3), blocks > 3 transfers with error 50411,
--- and maps required Standing Board level:
---   1 -> SP Investigation (District Standing Board)
---   2 -> DIG Investigation (Regional / Capital Board)
---   3 -> IGP (Provincial Standing Board)
+-- B2.1: Request a Change of Investigation under Police Order 2002 Article 18A
 CREATE OR ALTER PROCEDURE dbo.sp_request_investigation_transfer
   @case_id            INT,
   @requested_by_party VARCHAR(20),
@@ -205,9 +205,8 @@ BEGIN
     IF @requested_by_party IS NULL OR @requested_by_party NOT IN ('Complainant', 'Accused', 'Officer')
       THROW 50410, 'requested_by_party must be Complainant, Accused, or Officer.', 1;
     IF @reason IS NULL OR LEN(LTRIM(RTRIM(@reason))) < 5
-      THROW 50410, 'A written reason (at least 5 characters) is required for an Article 18-A Change of Investigation request.', 1;
+      THROW 50410, 'A written reason (at least 5 characters) is required for an Article 18A Change of Investigation request.', 1;
 
-    -- Requester must be an Active operational/command officer with case authority (not read-only Auditor/CPO/FDO/Beat)
     DECLARE @req_status VARCHAR(20), @req_rank TINYINT;
     SELECT @req_status = o.duty_status, @req_rank = rk.rank_level
     FROM dbo.officers o
@@ -215,7 +214,7 @@ BEGIN
     WHERE o.officer_id = @requested_by;
 
     IF @req_status IS NULL OR @req_status <> 'Active'
-      THROW 50416, 'Permission denied: only an Active police officer can log an Article 18-A transfer request.', 1;
+      THROW 50416, 'Permission denied: only an Active police officer can log an Article 18A transfer request.', 1;
 
     DECLARE @case_st INT = dbo.fn_case_station_id(@case_id);
     IF @case_st IS NULL
@@ -235,7 +234,7 @@ BEGIN
              AND (ca.end_date IS NULL OR ca.end_date >= CAST(SYSDATETIME() AS DATE))
          )
        )
-      THROW 50416, 'Permission denied: you do not have operational case authority to file an Article 18-A Change of Investigation request on this case.', 1;
+      THROW 50416, 'Permission denied: you do not have operational case authority to file an Article 18A Change of Investigation request on this case.', 1;
 
     BEGIN TRANSACTION;
       DECLARE @case_status_id INT;
@@ -245,49 +244,74 @@ BEGIN
 
       IF @case_status_id IS NULL
         THROW 50410, 'Case does not exist.', 1;
-      IF @case_status_id = 5
-        THROW 50410, 'Cannot request a Change of Investigation on a Closed case. Reopen the case first.', 1;
+      IF @case_status_id IN (5, 24, 25, 26, 27)
+        THROW 50410, 'Cannot request a Change of Investigation on a Closed or judicially disposed case. Reopen the case first.', 1;
 
       IF EXISTS (SELECT 1 FROM dbo.investigation_transfers WHERE case_id = @case_id AND status = 'Pending')
-        THROW 50412, 'An Article 18-A Change of Investigation request is already Pending for this case.', 1;
+        THROW 50412, 'An Article 18A Change of Investigation application is already Pending for this case.', 1;
 
-      DECLARE @approved_cnt INT = (
-        SELECT COUNT(*) FROM dbo.investigation_transfers
-        WHERE case_id = @case_id AND status = 'Approved'
-      );
+      -- Escalation reflects PREVIOUS APPLICATION DECISIONS (both Approved and Rejected escalate to the next statutory tier!)
+      DECLARE @prev_tid INT = NULL, @prev_tier TINYINT = 0;
+      SELECT TOP 1 @prev_tid = transfer_id, @prev_tier = transfer_number
+      FROM dbo.investigation_transfers
+      WHERE case_id = @case_id AND status IN ('Approved', 'Rejected')
+      ORDER BY transfer_number DESC, transfer_id DESC;
 
-      IF @approved_cnt >= 3
-        THROW 50411, 'Maximum of 3 investigation transfers reached under Police Order 2002 Article 18-A; no further change of investigation is permitted.', 1;
+      IF @prev_tier >= 3
+        THROW 50411, 'All 3 statutory Article 18A review tiers (District, Regional/Capital, Provincial Standing Review Board) have been exhausted; no further change of investigation application is permitted.', 1;
 
-      SET @transfer_number = CAST(@approved_cnt + 1 AS TINYINT);
+      SET @transfer_number = CAST(@prev_tier + 1 AS TINYINT);
+
+      DECLARE @board_id INT, @comp_role VARCHAR(30), @stat_days TINYINT;
+      SELECT TOP 1
+             @board_id  = board_id,
+             @comp_role = competent_authority_role,
+             @stat_days = statutory_days
+      FROM dbo.transfer_standing_boards
+      WHERE board_tier = @transfer_number AND is_active = 1
+      ORDER BY board_id;
+
       SET @board_level = CASE @transfer_number
-        WHEN 1 THEN 'SP Investigation'
-        WHEN 2 THEN 'DIG Investigation'
-        ELSE 'IGP'
+        WHEN 1 THEN 'District Standing Board'
+        WHEN 2 THEN 'Regional Standing Board'
+        ELSE 'Standing Review Board'
       END;
 
-      -- Detect current active Primary IO (if assigned)
-      DECLARE @from_officer_id INT = (
-        SELECT TOP 1 a.officer_id
-        FROM dbo.case_assignments a
-        WHERE a.case_id = @case_id AND a.assignment_type = 'Primary' AND a.end_date IS NULL
-        ORDER BY a.assignment_id DESC
-      );
+      -- Detect current active Primary IO & their rank level (Art. 18A requires incoming IO rank >= outgoing IO rank)
+      DECLARE @from_officer_id INT = NULL, @from_rank TINYINT = NULL;
+      SELECT TOP 1 @from_officer_id = a.officer_id, @from_rank = rk.rank_level
+      FROM dbo.case_assignments a
+      JOIN dbo.officers o ON o.officer_id = a.officer_id
+      JOIN dbo.ranks rk   ON rk.rank_id = o.rank_id
+      WHERE a.case_id = @case_id AND a.assignment_type = 'Primary' AND a.end_date IS NULL
+      ORDER BY a.assignment_id DESC;
 
       IF @to_officer_id IS NOT NULL
       BEGIN
-        IF NOT EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @to_officer_id AND duty_status = 'Active')
+        DECLARE @prop_rank TINYINT = NULL, @prop_status VARCHAR(20) = NULL;
+        SELECT @prop_rank = rk.rank_level, @prop_status = o.duty_status
+        FROM dbo.officers o JOIN dbo.ranks rk ON rk.rank_id = o.rank_id
+        WHERE o.officer_id = @to_officer_id;
+
+        IF @prop_status IS NULL OR @prop_status <> 'Active'
           THROW 50415, 'Proposed incoming Investigation Officer must exist and be Active.', 1;
         IF @from_officer_id IS NOT NULL AND @to_officer_id = @from_officer_id
           THROW 50410, 'Proposed incoming IO must be different from the current Primary IO.', 1;
+        IF @from_rank IS NOT NULL AND @prop_rank < @from_rank
+          THROW 50616, 'Police Order 2002 Art. 18A violation: the proposed incoming Investigation Officer cannot be lower in rank than the current Primary IO.', 1;
       END;
 
+      DECLARE @due_date DATE = DATEADD(DAY, ISNULL(@stat_days, 7), CAST(SYSDATETIME() AS DATE));
+
       INSERT INTO dbo.investigation_transfers (
-        case_id, transfer_number, board_level, requested_by_party, reason,
+        case_id, transfer_number, board_level, board_id, previous_transfer_id, due_by_date,
+        competent_authority_role, previous_io_rank_level, requested_by_party, reason,
         from_officer_id, to_officer_id, status, requested_by
       )
       VALUES (
-        @case_id, @transfer_number, @board_level, @requested_by_party, LTRIM(RTRIM(@reason)),
+        @case_id, @transfer_number, @board_level, @board_id, @prev_tid, @due_date,
+        ISNULL(@comp_role, CASE @transfer_number WHEN 1 THEN 'DIG_INV' WHEN 2 THEN 'CPO' ELSE 'IGP' END),
+        @from_rank, @requested_by_party, LTRIM(RTRIM(@reason)),
         @from_officer_id, @to_officer_id, 'Pending', @requested_by
       );
       SET @transfer_id = SCOPE_IDENTITY();
@@ -303,15 +327,86 @@ BEGIN
 END;
 GO
 
--- B2.2: Standing Board Decision on an Article 18-A Change of Investigation request.
--- Enforces:
---   - Authority via fn_officer_can + rank level:
---       1st transfer (SP Investigation):  rank >= 7 (SP+) and case.reassign/finalreport.approve
---       2nd transfer (DIG Investigation): rank >= 9 (DIG+) and case.reassign/finalreport.approve
---       3rd transfer (IGP):               rank = 11 (IG) and district.read
---   - Blocks self-approval with error 50413 (decider cannot be requester, outgoing IO, or incoming IO)
---   - On Approved: atomically closes old Primary IO assignment (end_date = CAST(SYSDATETIME() AS DATE)),
---     validates Murder/serious-offence rank rules, inserts new Primary IO assignment, logs diary update + audit_logs.
+-- B2.2: Standing Board Recommendation (3-member board deliberates & recommends BEFORE Competent Authority issues final order)
+CREATE OR ALTER PROCEDURE dbo.sp_record_board_recommendation
+  @transfer_id         INT,
+  @recommendation      VARCHAR(25),   -- 'Recommend Approve' or 'Recommend Reject'
+  @recommended_by      INT,
+  @recommendation_note VARCHAR(500)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  SET XACT_ABORT ON;
+
+  BEGIN TRY
+    IF @recommendation IS NULL OR @recommendation NOT IN ('Recommend Approve', 'Recommend Reject')
+      THROW 50615, 'Board recommendation must be Recommend Approve or Recommend Reject.', 1;
+    IF @recommendation_note IS NULL OR LEN(LTRIM(RTRIM(@recommendation_note))) < 5
+      THROW 50615, 'Written Standing Board findings (at least 5 characters) are required.', 1;
+
+    DECLARE @rec_status VARCHAR(20), @rec_name VARCHAR(100);
+    SELECT @rec_status = duty_status, @rec_name = full_name FROM dbo.officers WHERE officer_id = @recommended_by;
+    IF @rec_status IS NULL OR @rec_status <> 'Active'
+      THROW 50615, 'Only an Active Standing Board member or Chairperson can record a board recommendation.', 1;
+
+    BEGIN TRANSACTION;
+      DECLARE @case_id INT, @cur_status VARCHAR(20), @board_id INT, @tnum TINYINT,
+              @req_by INT, @from_io INT, @to_io INT, @existing_rec VARCHAR(25);
+      SELECT @case_id = case_id, @cur_status = status, @board_id = board_id, @tnum = transfer_number,
+             @req_by = requested_by, @from_io = from_officer_id, @to_io = to_officer_id,
+             @existing_rec = board_recommendation
+      FROM dbo.investigation_transfers WITH (UPDLOCK, HOLDLOCK)
+      WHERE transfer_id = @transfer_id;
+
+      IF @case_id IS NULL
+        THROW 50412, 'Article 18A transfer application does not exist.', 1;
+      IF @cur_status <> 'Pending'
+        THROW 50412, 'This Article 18A transfer application has already been decided.', 1;
+      IF @existing_rec IS NOT NULL
+        THROW 50615, 'The Standing Board recommendation has already been recorded for this application.', 1;
+
+      -- Must be a sitting member/chairperson of this tier's Standing Board
+      DECLARE @is_board_member BIT = 0;
+      IF EXISTS (
+        SELECT 1 FROM dbo.transfer_standing_boards b
+        WHERE b.board_id = @board_id
+          AND @recommended_by IN (b.chairperson_officer_id, b.member_1_officer_id, b.member_2_officer_id)
+      )
+        SET @is_board_member = 1;
+
+      IF @is_board_member = 0
+        THROW 50615, 'Authority denied: only the Chairperson or a sitting member of the designated Article 18A Standing Board can record the board recommendation.', 1;
+
+      -- Conflict of interest / separation of duties check
+      IF @recommended_by = @req_by OR @recommended_by = @from_io OR @recommended_by = @to_io
+        THROW 50413, 'Conflict of interest: a Standing Board member cannot deliberate on an application where they are the requester, outgoing IO, or incoming IO.', 1;
+
+      DECLARE @now DATETIME2(0) = CAST(SYSDATETIME() AS DATETIME2(0));
+      UPDATE dbo.investigation_transfers
+      SET board_recommendation      = @recommendation,
+          board_recommendation_note = LTRIM(RTRIM(@recommendation_note)),
+          board_recommended_by      = @recommended_by,
+          board_recommended_at      = @now
+      WHERE transfer_id = @transfer_id;
+
+      INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+      VALUES (@case_id, @recommended_by, NULL, NULL,
+              CONCAT('Art. 18A Tier-', @tnum, ' Standing Board recorded recommendation (', @recommendation, ') via ', @rec_name, ': ', LEFT(LTRIM(RTRIM(@recommendation_note)), 300)));
+
+      DECLARE @uid INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @recommended_by);
+      EXEC dbo.sp_write_audit @uid, 'BOARD_RECOMMEND_TRANSFER', 'investigation_transfers', @transfer_id;
+    COMMIT TRANSACTION;
+  END TRY
+  BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+  END CATCH
+END;
+GO
+
+-- B2.3: Competent Final Authority Speaking Order on an Article 18A Change of Investigation application.
+-- Requires Standing Board recommendation first, authentic Capital City Lahore Competent Authority
+-- (Tier 1: DIG_INV; Tier 2: CCPO / CPO; Tier 3: IGP), no self-approval, and incoming IO rank >= outgoing IO rank.
 CREATE OR ALTER PROCEDURE dbo.sp_decide_investigation_transfer
   @transfer_id   INT,
   @decision      VARCHAR(20),
@@ -325,9 +420,9 @@ BEGIN
 
   BEGIN TRY
     IF @decision IS NULL OR @decision NOT IN ('Approved', 'Rejected')
-      THROW 50410, 'Board decision must be Approved or Rejected.', 1;
+      THROW 50410, 'Final speaking order decision must be Approved or Rejected.', 1;
     IF @decision_note IS NULL OR LEN(LTRIM(RTRIM(@decision_note))) < 3
-      THROW 50410, 'A written board decision note is required.', 1;
+      THROW 50410, 'A written speaking order note is required under Article 18A.', 1;
 
     DECLARE @dec_rank TINYINT, @dec_status VARCHAR(20), @dec_name VARCHAR(100);
     SELECT @dec_rank = rk.rank_level, @dec_status = o.duty_status, @dec_name = o.full_name
@@ -336,11 +431,12 @@ BEGIN
     WHERE o.officer_id = @decided_by;
 
     IF @dec_status IS NULL OR @dec_status <> 'Active'
-      THROW 50414, 'Permission denied: deciding board officer must be Active.', 1;
+      THROW 50414, 'Permission denied: deciding Competent Authority officer must be Active.', 1;
 
     BEGIN TRANSACTION;
       DECLARE @case_id INT, @tnum TINYINT, @board VARCHAR(40), @cur_status VARCHAR(20),
-              @req_by INT, @from_io INT, @existing_to_io INT;
+              @req_by INT, @from_io INT, @existing_to_io INT, @board_rec VARCHAR(25),
+              @board_rec_by INT, @comp_role VARCHAR(30), @prev_io_rank TINYINT;
 
       SELECT @case_id = case_id,
              @tnum = transfer_number,
@@ -348,57 +444,75 @@ BEGIN
              @cur_status = status,
              @req_by = requested_by,
              @from_io = from_officer_id,
-             @existing_to_io = to_officer_id
+             @existing_to_io = to_officer_id,
+             @board_rec = board_recommendation,
+             @board_rec_by = board_recommended_by,
+             @comp_role = competent_authority_role,
+             @prev_io_rank = previous_io_rank_level
       FROM dbo.investigation_transfers WITH (UPDLOCK, HOLDLOCK)
       WHERE transfer_id = @transfer_id;
 
       IF @case_id IS NULL
-        THROW 50412, 'Article 18-A transfer request does not exist.', 1;
+        THROW 50412, 'Article 18A transfer application does not exist.', 1;
       IF @cur_status <> 'Pending'
-        THROW 50412, 'This Article 18-A transfer request has already been decided.', 1;
+        THROW 50412, 'This Article 18A transfer application has already been decided.', 1;
 
-      -- Lock parent case row to prevent concurrent assignment races
+      -- Standing Board recommendation MUST precede final Competent Authority speaking order!
+      IF @board_rec IS NULL
+        THROW 50615, 'Standing Board recommendation required: the 3-member Article 18A Standing Board must record its written recommendation before the Competent Authority issues a final decision.', 1;
+
       DECLARE @case_status_id INT;
       SELECT @case_status_id = status_id
       FROM dbo.cases WITH (UPDLOCK, HOLDLOCK)
       WHERE case_id = @case_id;
 
-      IF @case_status_id = 5 AND @decision = 'Approved'
-        THROW 50410, 'Cannot approve a Change of Investigation on a Closed case.', 1;
+      IF @case_status_id IN (5, 24, 25, 26, 27) AND @decision = 'Approved'
+        THROW 50410, 'Cannot approve a Change of Investigation on a Closed or judicially disposed case.', 1;
 
-      -- Authority check via fn_officer_can + rank level per Police Order 2002 Art. 18-A
-      DECLARE @has_board_perm BIT = 0;
+      -- Authentic Capital City District Lahore Competent Authority verification (Police Order 2002 Art. 18A)
+      --   Tier 1: DIG Investigation (Head of District Investigation Branch)
+      --   Tier 2: CCPO Lahore (CPO exercising RPO powers in Capital City District)
+      --   Tier 3: IGP Punjab / PPO (rank 11)
+      DECLARE @has_auth BIT = 0;
       IF @tnum = 1
       BEGIN
-        IF @dec_rank >= 7
-           AND (dbo.fn_officer_can(@decided_by, 'case.reassign') = 1
-                OR dbo.fn_officer_can(@decided_by, 'finalreport.approve') = 1)
-          SET @has_board_perm = 1;
+        IF EXISTS (
+          SELECT 1 FROM dbo.officer_designations od
+          JOIN dbo.designations d ON d.designation_id = od.designation_id
+          WHERE od.officer_id = @decided_by AND od.is_current = 1 AND d.short_code = 'DIG_INV'
+        )
+          SET @has_auth = 1;
       END
       ELSE IF @tnum = 2
       BEGIN
-        IF @dec_rank >= 9
-           AND (dbo.fn_officer_can(@decided_by, 'case.reassign') = 1
-                OR dbo.fn_officer_can(@decided_by, 'finalreport.approve') = 1)
-          SET @has_board_perm = 1;
+        IF EXISTS (
+          SELECT 1 FROM dbo.officer_designations od
+          JOIN dbo.designations d ON d.designation_id = od.designation_id
+          WHERE od.officer_id = @decided_by AND od.is_current = 1 AND d.short_code = 'CPO'
+        )
+          SET @has_auth = 1;
       END
       ELSE IF @tnum = 3
       BEGIN
-        IF @dec_rank = 11
-           AND dbo.fn_officer_can(@decided_by, 'district.read') = 1
-          SET @has_board_perm = 1;
+        IF @dec_rank = 11 AND EXISTS (
+          SELECT 1 FROM dbo.officer_designations od
+          JOIN dbo.designations d ON d.designation_id = od.designation_id
+          WHERE od.officer_id = @decided_by AND od.is_current = 1 AND d.short_code = 'IGP'
+        )
+          SET @has_auth = 1;
       END;
 
-      IF @has_board_perm = 0
-        THROW 50414, 'Board authority denied: 1st transfer requires SP Investigation (rank >= 7), 2nd requires DIG Investigation (rank >= 9), and 3rd requires IGP Provincial Board (rank = 11).', 1;
+      IF @has_auth = 0
+        THROW 50414, 'Competent Authority denied under Police Order 2002 Art. 18A (Lahore Capital City): Tier 1 requires DIG Investigation (Head of Investigation Branch), Tier 2 requires CCPO Lahore (RPO powers), and Tier 3 requires IGP Punjab (PPO).', 1;
 
       DECLARE @final_to_io INT = COALESCE(@to_officer_id, @existing_to_io);
 
-      -- Self-approval guard (error 50413)
+      -- Separation of duties / self-approval guard (error 50413)
       IF @decided_by = @req_by
+         OR (@board_rec_by IS NOT NULL AND @decided_by = @board_rec_by)
          OR (@from_io IS NOT NULL AND @decided_by = @from_io)
          OR (@final_to_io IS NOT NULL AND @decided_by = @final_to_io)
-        THROW 50413, 'Self-approval is prohibited under Article 18-A: the deciding officer cannot be the requester, outgoing IO, or incoming IO.', 1;
+        THROW 50413, 'Self-approval is prohibited under Article 18A: the Competent Authority cannot be the requester, board recommender, outgoing IO, or incoming IO.', 1;
 
       DECLARE @today DATE = CAST(SYSDATETIME() AS DATE);
       DECLARE @now DATETIME2(0) = CAST(SYSDATETIME() AS DATETIME2(0));
@@ -408,13 +522,14 @@ BEGIN
         IF @final_to_io IS NULL
           THROW 50410, 'An incoming Primary Investigation Officer (to_officer_id) must be specified to approve a Change of Investigation.', 1;
 
-        -- Refresh current active Primary IO in case it changed before decision
-        DECLARE @live_primary_io INT = (
-          SELECT TOP 1 a.officer_id
-          FROM dbo.case_assignments a
-          WHERE a.case_id = @case_id AND a.assignment_type = 'Primary' AND a.end_date IS NULL
-          ORDER BY a.assignment_id DESC
-        );
+        DECLARE @live_primary_io INT = NULL, @live_primary_rank TINYINT = NULL;
+        SELECT TOP 1 @live_primary_io = a.officer_id, @live_primary_rank = rk.rank_level
+        FROM dbo.case_assignments a
+        JOIN dbo.officers o ON o.officer_id = a.officer_id
+        JOIN dbo.ranks rk   ON rk.rank_id = o.rank_id
+        WHERE a.case_id = @case_id AND a.assignment_type = 'Primary' AND a.end_date IS NULL
+        ORDER BY a.assignment_id DESC;
+
         IF @live_primary_io IS NOT NULL AND @final_to_io = @live_primary_io
           THROW 50410, 'Incoming Investigation Officer is already the current active Primary IO on this case.', 1;
 
@@ -427,9 +542,13 @@ BEGIN
         IF @to_status IS NULL OR @to_status <> 'Active'
           THROW 50415, 'Incoming Primary IO must exist and have Active duty status.', 1;
 
-        -- Enforce Pakistani Investigation Officer & Murder / serious-offence rank rules
         IF @to_rank < 3
           THROW 50415, 'Incoming Investigation Officer must hold rank ASI (level 3) or above.', 1;
+
+        -- Statutory Art. 18A rank-floor check: incoming IO must NOT be junior to the outgoing IO
+        DECLARE @min_prev_rank TINYINT = COALESCE(@live_primary_rank, @prev_io_rank);
+        IF @min_prev_rank IS NOT NULL AND @to_rank < @min_prev_rank
+          THROW 50616, 'Police Order 2002 Art. 18A violation: the incoming Investigation Officer must be of equal or higher rank than the previous Primary IO.', 1;
 
         DECLARE @cat_name VARCHAR(100), @is_serious BIT = 0, @has_murder_sec BIT = 0;
         SELECT TOP 1 @cat_name = cc.category_name, @is_serious = cc.is_serious
@@ -461,21 +580,17 @@ BEGIN
            )
           THROW 50415, 'Murder cases (PPC 302) require an incoming Primary IO of rank Inspector (level 5) or above, or an approved Inspector+ JIT.', 1;
 
-        -- Atomically close old active Primary IO assignment (never DELETE)
         UPDATE dbo.case_assignments
         SET end_date = CASE WHEN start_date > @today THEN start_date ELSE @today END
         WHERE case_id = @case_id AND assignment_type = 'Primary' AND end_date IS NULL;
 
-        -- If incoming officer held an active Support/Temporary Cover assignment on this case, close it cleanly first
         UPDATE dbo.case_assignments
         SET end_date = CASE WHEN start_date > @today THEN start_date ELSE @today END
         WHERE case_id = @case_id AND officer_id = @final_to_io AND end_date IS NULL;
 
-        -- Insert new Primary IO assignment
         INSERT INTO dbo.case_assignments (case_id, officer_id, assigned_by, leave_id, assignment_type, start_date, end_date)
         VALUES (@case_id, @final_to_io, @decided_by, NULL, 'Primary', @today, NULL);
 
-        -- Move unassigned case status to assigned if applicable
         IF @case_status_id IN (1, 9)
         BEGIN
           DECLARE @next_st INT = CASE WHEN @case_status_id = 1 THEN 2 ELSE 10 END;
@@ -483,12 +598,12 @@ BEGIN
         END;
 
         UPDATE dbo.investigation_transfers
-        SET status        = 'Approved',
+        SET status          = 'Approved',
             from_officer_id = COALESCE(@live_primary_io, @from_io),
-            to_officer_id = @final_to_io,
-            decided_by    = @decided_by,
-            decided_at    = @now,
-            decision_note = LTRIM(RTRIM(@decision_note))
+            to_officer_id   = @final_to_io,
+            decided_by      = @decided_by,
+            decided_at      = @now,
+            decision_note   = LTRIM(RTRIM(@decision_note))
         WHERE transfer_id = @transfer_id;
 
         INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
@@ -497,7 +612,7 @@ BEGIN
           @decided_by,
           CASE WHEN @case_status_id IN (1, 9) THEN @case_status_id ELSE NULL END,
           CASE WHEN @case_status_id = 1 THEN 2 WHEN @case_status_id = 9 THEN 10 ELSE NULL END,
-          CONCAT('Art. 18-A Transfer #', @tnum, ' APPROVED by ', @board, ' Board (', @dec_name, '): Primary IO transferred to ', @to_name, '. Note: ', LEFT(LTRIM(RTRIM(@decision_note)), 250))
+          CONCAT('Art. 18A Tier-', @tnum, ' APPROVED by ', @dec_name, ' (after ', @board, ' ', @board_rec, '): Primary IO transferred to ', @to_name, '. Speaking Order: ', LEFT(LTRIM(RTRIM(@decision_note)), 220))
         );
       END
       ELSE
@@ -508,6 +623,15 @@ BEGIN
             decided_at    = @now,
             decision_note = LTRIM(RTRIM(@decision_note))
         WHERE transfer_id = @transfer_id;
+
+        INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
+        VALUES (
+          @case_id,
+          @decided_by,
+          NULL,
+          NULL,
+          CONCAT('Art. 18A Tier-', @tnum, ' REJECTED by ', @dec_name, ' (after ', @board, ' ', @board_rec, '). Speaking Order: ', LEFT(LTRIM(RTRIM(@decision_note)), 250))
+        );
       END;
 
       DECLARE @uid INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @decided_by);

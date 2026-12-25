@@ -20,18 +20,18 @@ INSERT @r VALUES ('1.2 Lahore District has 1,772 km^2 area + DIG Operations & DI
 SELECT @n = COUNT(*), @area = SUM(area_sq_km) FROM dbo.police_divisions WHERE district_id = 1 AND sp_ops_officer_id IS NOT NULL AND sp_inv_officer_id IS NOT NULL;
 INSERT @r VALUES ('1.3 All 6 real Lahore Police Divisions seeded with SP Ops + SP Inv totaling 1,772 km^2', CASE WHEN @n = 6 AND @area = 1772.00 THEN 'PASS' ELSE 'FAIL' END, CONCAT('divisions=', @n, ', total_area=', @area));
 
--- 4. SDPO Circle Offices (DSP residence/workplace) & Dual-Wing DSPs
+-- 4. SDPO Circle Offices (DSP/ASP residence/workplace) & Dual-Wing DSPs (10 official Lahore circles)
 SELECT @n = COUNT(*) FROM dbo.sub_divisions WHERE division_id IS NOT NULL AND sdpo_office_address IS NOT NULL AND sdpo_officer_id IS NOT NULL AND dsp_inv_officer_id IS NOT NULL;
-INSERT @r VALUES ('1.4 All 6 SDPO Circles linked to Divisions with real SDPO Circle Office addresses & DSP Ops/Inv', CASE WHEN @n = 6 THEN 'PASS' ELSE 'FAIL' END, CONCAT('circles=', @n));
+INSERT @r VALUES ('1.4 All 10 SDPO Circles linked to Divisions with real SDPO Circle Office addresses & DSP Ops/Inv', CASE WHEN @n = 10 THEN 'PASS' ELSE 'FAIL' END, CONCAT('circles=', @n));
 
--- 5. All 10 Police Stations have GPS coordinates, area_sq_km, SHO (Ops) & In-Charge Investigation
+-- 5. All 11 representative Lahore Police Stations (of 84) have GPS coordinates, area_sq_km, SHO (Ops) & In-Charge Investigation
 SELECT @n = COUNT(*) FROM dbo.police_stations WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND area_sq_km > 0 AND sho_officer_id IS NOT NULL AND ic_inv_officer_id IS NOT NULL;
-INSERT @r VALUES ('1.5 All 10 Lahore Police Stations have GPS coords, area_sq_km, SHO (Ops) & I/C Investigation', CASE WHEN @n = 10 THEN 'PASS' ELSE 'FAIL' END, CONCAT('stations=', @n));
+INSERT @r VALUES ('1.5 All 11 representative Lahore Police Stations have GPS coords, area_sq_km, SHO (Ops) & I/C Investigation', CASE WHEN @n = 11 THEN 'PASS' ELSE 'FAIL' END, CONCAT('stations=', @n));
 
--- 6. All 11 ranks carry typical_office & ASP equivalence on DSP (rank_id = 6)
+-- 6. All 12 ranks carry typical_office & distinct ASP (rank_id = 12) and DSP (rank_id = 6) at BPS-17
 SELECT @n = COUNT(*) FROM dbo.ranks WHERE typical_office IS NOT NULL AND equivalent_title IS NOT NULL;
-SELECT @n2 = COUNT(*) FROM dbo.ranks WHERE rank_id = 6 AND equivalent_title LIKE '%ASP%';
-INSERT @r VALUES ('1.6 All 11 ranks carry workplace office metadata and ASP (BPS-17) equivalence on DSP', CASE WHEN @n = 11 AND @n2 = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('ranks=', @n, ', asp_ref=', @n2));
+SELECT @n2 = COUNT(*) FROM dbo.ranks WHERE short_code IN ('ASP', 'DSP') AND bps_scale = 17 AND rank_level = 6;
+INSERT @r VALUES ('1.6 All 12 ranks carry workplace office metadata and distinct ASP/DSP at BPS-17 (level 6)', CASE WHEN @n = 12 AND @n2 = 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT('ranks=', @n, ', asp_dsp=', @n2));
 
 -- 7. Dual-Wing RBAC Separation (Police Order 2002 Art. 18)
 INSERT @r VALUES ('2.1 In-Charge Investigation (64) CAN assign IOs & forward challans in Gulberg, CANNOT register FIRs (Ops only)',
@@ -54,15 +54,15 @@ INSERT @r VALUES ('2.3 DIG Investigation (62) CAN approve challans & create JITs
         AND dbo.fn_officer_can(60, 'case.assign') = 0 THEN 'PASS' ELSE 'FAIL' END,
   'DIG & IGP executive separation');
 
--- 8. Phase 1 Views return complete expected rows
+-- 8. Phase 1 Views return complete expected rows (11 representative stations across 6 divisions)
 SELECT @n = COUNT(*) FROM dbo.v_lahore_command_hierarchy;
 SELECT @n2 = COUNT(*) FROM dbo.v_wing_comparison;
-INSERT @r VALUES ('3.1 v_lahore_command_hierarchy (10 stations) and v_wing_comparison (6 divisions) return complete datasets',
-  CASE WHEN @n = 10 AND @n2 = 6 THEN 'PASS' ELSE 'FAIL' END, CONCAT('hierarchy=', @n, ', divisions=', @n2));
+INSERT @r VALUES ('3.1 v_lahore_command_hierarchy (11 stations) and v_wing_comparison (6 divisions) return complete datasets',
+  CASE WHEN @n = 11 AND @n2 = 6 THEN 'PASS' ELSE 'FAIL' END, CONCAT('hierarchy=', @n, ', divisions=', @n2));
 
 SELECT @n = COUNT(*) FROM dbo.v_station_map_markers WHERE latitude BETWEEN 31.3 AND 31.7 AND longitude BETWEEN 74.1 AND 74.5;
-INSERT @r VALUES ('3.2 v_station_map_markers returns all 10 stations with valid Lahore GPS coordinates',
-  CASE WHEN @n = 10 THEN 'PASS' ELSE 'FAIL' END, CONCAT('valid_markers=', @n));
+INSERT @r VALUES ('3.2 v_station_map_markers returns all 11 stations with valid Lahore GPS coordinates',
+  CASE WHEN @n = 11 THEN 'PASS' ELSE 'FAIL' END, CONCAT('valid_markers=', @n));
 
 SELECT * FROM @r ORDER BY n;
 GO

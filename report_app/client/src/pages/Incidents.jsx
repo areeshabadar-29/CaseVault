@@ -72,6 +72,7 @@ function ReviewModal({ incident, incidents, lookups, onClose }) {
   const [dup, setDup] = useState('');
   const [secs, setSecs] = useState([]);
   const [narr, setNarr] = useState(incident.complaint_summary || '');
+  const [delayReason, setDelayReason] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [aiRes, setAiRes] = useState(null);
   const [aiErr, setAiErr] = useState('');
@@ -101,10 +102,16 @@ function ReviewModal({ incident, incidents, lookups, onClose }) {
   const toggleSec = id => setSecs(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
 
   async function go(e) {
-    e.preventDefault(); setErr(''); setBusy(true);
+    e.preventDefault(); setErr('');
+    if (opening && !cognizable) {
+      setErr('Select at least one cognizable legal section (CrPC Second Schedule) before registering an FIR under s.154.');
+      return;
+    }
+    setBusy(true);
     try {
       await api('/incidents/' + incident.incident_id + '/review', { method: 'POST', body: {
-        outcome, reason, duplicate_of: dup, section_ids: opening ? secs : null, narrative: opening ? narr : null, station_id: incident.station_id
+        outcome, reason, duplicate_of: dup, section_ids: opening ? secs : null, narrative: opening ? narr : null,
+        delay_reason: opening ? (delayReason || null) : null, station_id: incident.station_id
       } });
       onClose(true);
     } catch (ex) { setErr(ex.message); setBusy(false); }
@@ -168,7 +175,8 @@ function ReviewModal({ incident, incidents, lookups, onClose }) {
               </div>
             )}
           </div>
-          <label className="f">Sections of Law (FIR under CrPC s.154)<span className="ctl">
+          <label className="f">Delay Explanation (required if &gt;24h after complaint, optional otherwise)<span className="ctl"><input placeholder="State lawful reason if FIR registration was delayed beyond 24 hours..." value={delayReason} onChange={e => setDelayReason(e.target.value)} /></span></label>
+          <label className="f">Sections of Law (FIR under CrPC s.154 — at least one cognizable section required)<span className="ctl">
             {lookups.sections.map(s => (
               <span className="check" key={s.section_id}>
                 <input type="checkbox" checked={secs.includes(s.section_id)}
@@ -223,7 +231,7 @@ function EtagReceiptModal({ receipt, stationName, onClose }) {
           <div><small>Public Tracker</small><b>#/track/{receipt.etag_code}</b></div>
         </div>
         <div className="note" style={{ marginTop: 14 }}>
-          <b>Important:</b> Hand or print this receipt for the citizen. The 6-digit PIN is stored as a one-way SHA-256 hash and cannot be retrieved again. Citizens can track live progress at <b>Track Complaint Status via E-Tag</b> using this E-Tag + either their CNIC last 4 digits or this 6-digit PIN.
+          <b>Important:</b> Hand or print this receipt for the citizen. The 6-digit PIN is stored as a one-way salted SHA-256 hash and cannot be retrieved again. Citizens can track live progress at <b>Track Complaint Status via E-Tag</b> using this E-Tag and 6-digit receipt PIN.
         </div>
         <div className="foot" style={{ marginTop: 16 }}>
           <button type="button" className="btn ghost" onClick={() => window.print()}>Print Receipt</button>

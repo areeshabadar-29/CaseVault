@@ -289,9 +289,9 @@ html[dir="rtl"] input[type="date"],html[dir="rtl"] input[type="datetime-local"]{
 /* the Leaflet map must never mirror its controls */
 .cv-map-host,.cv-map-host .leaflet-container{direction:ltr}
 
-/* smooth tab transitions (the panel re-mounts on every tab change) */
+/* smooth tab transitions (backwards fill-mode prevents transform containing-block trapping fixed modals) */
 @keyframes cv-fade-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.cv-dossier-panel{animation:cv-fade-in .25s ease both}
+.cv-dossier-panel{animation:cv-fade-in .25s ease backwards}
 
 /* loading skeleton shimmer */
 @keyframes cv-shimmer{0%{background-position:100% 50%}100%{background-position:0 50%}}

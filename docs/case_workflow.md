@@ -1,88 +1,62 @@
-# Case Workflow (Member B — Pakistani Punjab Police District Lifecycle)
+# Case Workflow (Punjab Police District & Public Prosecution Lifecycle)
 
-How a citizen complaint arrives at the Front Desk, becomes an FIR and case under SHO authority, progresses through IO investigation and lock-up custody, and concludes through the four-tier s.173 final report review and Magistrate decision. CaseVault enforces every step via `dbo.fn_officer_can` and `dbo.fn_officer_can_in_station` and never replaces the courts.
+How a citizen complaint arrives at the Front Desk, becomes an FIR under CrPC s.154 (or Roznamcha entry under s.155), progresses through Investigation Wing inquiry and verified lock-up custody, undergoes **7-stage CrPC s.173 & PCPSA 2006 Public Prosecutor scrutiny**, and records certified judicial dispositions. Every write is enforced via `dbo.fn_officer_can_in_station` and table triggers; CaseVault never replaces the courts.
 
-## 1. Lifecycle Overview
+## 1. End-to-End 7-Stage Lifecycle
 
 ```
-Citizen Complaint recorded at Front Desk / Shift Desk (sp_report_incident — incident.report)
-      |   [Duty Officer may flag urgent & notify SHO: sp_forward_urgent_incident]
+Citizen Complaint at Front Desk / Shift Desk (sp_report_incident + Complaint E-Tag & 6-digit PIN)
+      |   [Duty Officer may flag urgent: sp_forward_urgent_incident]
       v
-Initial Review by Station SHO (sp_review_incident — incident.review + fir.register)
+Initial Legal Review by Station SHO (sp_review_incident — incident.review + fir.register)
       |
-      +-- Cognizable legal section(s) -----> FIR Registered (CrPC s.154) -> Case Opened
-      |                                            |   [Station Clerk enters FIR in Register Book: sp_record_fir_in_register]
-      |                                            v
-      |                                      SHO assigns IO (sp_assign_officer: ASI+, SI+ serious, Insp+/JIT Murder)
-      |                                            |
-      |                                            v
-      |                                      Investigation In Progress (Assigned IO ONLY)
-      |                                      (sp_add_case_diary_update, sp_record_statement s.161,
-      |                                       evidence, summons, sp_identify_suspect, case_links, SP JIT)
-      |                                            |
-      |                                            v
-      |                                      Arrest / Lock-Up Entry (24h limit s.61)
-      |                                      [Custody Duty Officer records Magistrate production: sp_record_custody_production]
-      |                                            |
-      |                                            v
-      |                                      Magistrate Physical Remand (<=15d s.167) / Judicial Custody
-      |                                      (Bail court orders tracked separately in bail_records)
-      |                                            |
-      |                                            v
-      |                                      Final Report s.173 (Challan / Untraced / Cancellation Recommended / Insufficient Evidence)
-      |                                      Assigned IO prepares -> SHO forwards -> SDPO (DSP) reviews -> SP approves -> Magistrate decides
-      |                                            |
-      |                                            v
-      |                                      Closed by in-scope SHO / SDPO / SP (reopenable on new evidence)
+      +-- Cognizable legal section(s) REQUIRED (0 sections blocked: 50601; non-cognizable-only blocked: 50222)
+      |        -> FIR Registered (CrPC s.154; delay_reason captured; challan_due_at = +14d) -> Case Opened
+      |        -> Moharrir enters FIR Book No (sp_record_fir_in_register)
+      |        -> In-Charge Investigation assigns IO (sp_assign_officer: ASI+, SI+ serious, Insp+/JIT Murder)
+      |        -> Investigation In Progress (Assigned IO ONLY: diary, s.161 statements, s.164 Magistrate copies,
+      |           evidence/Malkhana/PFSA, summons, case_links, SP JIT, Art. 18A Standing Boards)
+      |        -> Per-Suspect Arrest/Custody (24h s.61, <=15d s.167 with mandatory court_order_no: 50610)
+      |           & Per-Suspect Bail Orders (bail_records — NEVER changes whole-case status: 50620)
+      |        -> 7-Stage Final Report (CrPC s.173 — Complete / Interim / Supplementary) & Prosecution:
+      |             Stage 1: Assigned IO prepares (sp_prepare_final_report)
+      |             Stage 2: In-Charge Investigation forwards (sp_forward_final_report)
+      |             Stage 3: DSP Investigation / SP Inv reviews (sp_check_final_report; skip-forward blocked: 50602)
+      |             Stage 4: SP Inv / DIG Inv approves (sp_approve_final_report; self-approve blocked: 50369)
+      |             Stage 5: Submitted to Public Prosecutor (sp_submit_to_prosecution; skip-approval blocked: 50603)
+      |                      -> 3-day statutory scrutiny (PCPSA 2006 s.9): Return for Correction <-> Resubmit OR Accept
+      |             Stage 6: Public Prosecutor files in Competent Court (sp_file_report_in_court -> sets court_submitted_at)
+      |             Stage 7: Magistrate Order recorded (sp_record_magistrate_decision; skip-filing blocked: 50606)
+      |                      -> Certified Judicial Disposition (sp_record_judicial_disposition: Under Trial / Acquitted / Convicted / Cancelled)
       |
       +-- Non-cognizable legal section(s) -> Daily Register / Roznamcha (CrPC s.155) + Referred to Magistrate
-      +-- Duplicate -----------------------> Linked to original incident / case (never creates a second case)
+      +-- Duplicate -----------------------> Linked via case_incidents (never spawns duplicate case or chains)
       +-- Invalid -------------------------> Kept on record as final
 ```
 
-Classification as cognizable vs non-cognizable always comes from `legal_sections.is_cognizable`, never from the complaint title. Separate FIRs are never merged and FIRs can never be deleted (`trg_firs_block_delete`, error `50351`).
+## 2. Case Statuses (27 Statuses — Separating Police Stages, Prosecution & Judicial Outcomes)
 
-## 2. Statuses
+- **Legacy / Active Police Stages (`1–14`, `17–19`):** `Open Unassigned`, `Open Assigned`, `Under Investigation`, `On Hold`, `Closed`, `Reopened`, `Complaint Submitted`, `Under Initial Review`, `FIR Registered`, `Investigation Assigned`, `Investigation In Progress`, `Suspect Identified`, `Arrested`, `Awaiting Court Proceedings`, `Challan Submitted`, `Untraced`, `Cancellation Recommended`.
+- **Blocked Whole-Case Bail Statuses (`15–16`):** `Bail Granted` and `Bail Rejected` are retained as historical lookup IDs but **blocked on `sp_change_case_status` and `trg_cases_compliance_guards` (`50620`)** so multi-suspect bail is tracked strictly per suspect on `bail_records` & `suspect_details.bail_state`.
+- **Public Prosecution & Certified Judicial Statuses (`20–27`):** `20 Under Prosecution Scrutiny`, `21 Returned by Prosecutor`, `22 Challan Filed in Court`, `23 Under Trial`, `24 Cancelled by Magistrate`, `25 Acquitted`, `26 Convicted`, `27 Disposed by Court` (`24–27` blocked on `sp_change_case_status` with `50621` — set strictly via `sp_record_judicial_disposition`).
 
-### Incident Statuses
-| ID | Incident Status | Meaning |
-| :---: | :--- | :--- |
-| 1 | Reported | Complaint recorded at Front Desk (`sp_report_incident`) or Shift Desk |
-| 2 | Under Review | SHO is reviewing the complaint |
-| 3 | Case Opened | Cognizable offence; FIR registered under s.154 and case opened |
-| 4 | Duplicate | Same event as another incident |
-| 5 | No Investigation Required | Daily Register (Roznamcha, s.155) entry / non-cognizable referral to Magistrate |
-| 6 | Invalid | False/unverified complaint; final, kept on record |
+## 3. Compliance Error Code Reference (`50600–50649`)
 
-### Case Statuses
-Legacy IDs `1..6` (`Open Unassigned`, `Open Assigned`, `Under Investigation`, `On Hold`, `Closed`, `Reopened`) are preserved alongside Pakistani workflow statuses `7..19`:
-`7 Complaint Submitted`, `8 Under Initial Review`, `9 FIR Registered`, `10 Investigation Assigned`, `11 Investigation In Progress`, `12 Suspect Identified`, `13 Arrested`, `14 Awaiting Court Proceedings`, `15 Bail Granted`, `16 Bail Rejected`, `17 Challan Submitted`, `18 Untraced`, `19 Cancellation Recommended`, `5 Closed`.
+| Error Code | Guardrail Enforced |
+| :---: | :--- |
+| `50601` | FIR registration under CrPC s.154 requires at least one cognizable legal section |
+| `50602` | DSP/SP Investigation cannot review a final report before In-Charge Investigation forwards it |
+| `50603` | Final report requires SP/DIG Investigation approval before submission to Public Prosecutor (and valid resubmission note) |
+| `50604` | Only an Active Public Prosecutor can scrutinize reports; Return for Correction requires written deficiencies |
+| `50605` | Formal court filing requires Public Prosecutor (`prosecution.file_court`), Accepted status, and `court_filing_no` |
+| `50606` | Magistrate decision blocked before internal SP/DIG approval AND Public Prosecutor court filing |
+| `50608` / `50609` | Prosecution review records are immutable once decided and cannot be deleted |
+| `50610` | Physical remand under CrPC s.167 requires BOTH Court/Magistrate identification AND `court_order_no` |
+| `50615` | Article 18A Standing Board recommendation by a sitting board member is mandatory before Competent Authority order |
+| `50616` | Article 18A incoming Investigation Officer cannot hold a lower rank than the outgoing Primary IO |
+| `50619` | `transfer_standing_boards` rows cannot be deleted |
+| `50620` | Whole-case `Bail Granted` / `Bail Rejected` status blocked — record bail per individual suspect |
+| `50621` / `50622` | Judicial outcomes blocked on `sp_change_case_status`; require `sp_record_judicial_disposition` with court case ref |
+| `50625` | CrPC s.161 vs s.164 authority separation (`Police IO` vs `Judicial Magistrate` + `magistrate_order_ref`) |
 
-## 3. Who May Do What (Permission-Driven Procedures)
-
-| Action | Procedure | Permission & Scope Rule |
-| :--- | :--- | :--- |
-| Report citizen complaint (front desk) | `sp_report_incident` | `incident.report` in area's station (`50360`/`50361`). Reuses person by `national_id` or creates new; allows anonymous (`NULL`). |
-| Flag urgent incident to SHO | `sp_forward_urgent_incident` | `incident.forward_urgent` (Duty Officer, own station). |
-| Record shift handover note | `sp_record_duty_handover` | `shift.handover` (Duty Officer, own station). |
-| Enter SHO-approved FIR in Register Book | `sp_record_fir_in_register` | `fir.record_register` (Station Clerk / Moharrir, HC+, own station). |
-| Daily Diary / s.155 & Register XIX property | `sp_record_daily_register_entry`, `sp_record_property` | `register.daily` / `property.record` (Station Clerk / Moharrir, own station). |
-| Beat patrol field notes | `sp_record_beat_report` | `beat.report` (Beat Officer, assigned beat area only). |
-| Review incident / authorize FIR (s.154) | `sp_review_incident`, `sp_mark_duplicate` | `incident.review` + `fir.register` (in-scope SHO only; `50140`, `50222`, `50361`). |
-| Assign / Reassign IO to case | `sp_assign_officer` | `case.assign` (SHO) or `case.reassign` (SHO/SDPO/SP) in scope (`50102`, `50361`). ASI+ normal (`50355`), SI+ serious (`50356`), Inspector+/JIT Murder (`50357`). |
-| Case diary & suspect identification | `sp_add_case_diary_update`, `sp_identify_suspect` | `case.update_diary` / `suspect.identify` + active assignment on case (`50360`, `50364`). |
-| Record s.161 statement | `sp_record_statement` | `statement.record` + active assignment on case. Immutable once recorded. |
-| Issue summons / record outcome | `sp_issue_summons`, `sp_record_summons_outcome` | Assigned IO (`summons.issue`) or in-scope SHO (`summons.approve`). |
-| Custody entry, production, remand, exit | `sp_start_custody`, `sp_record_custody_production`, `sp_grant_remand`, `sp_end_custody` | Assigned IO (`arrest.record`/`remand.apply`), Custody Duty Officer (`custody.record_entry`/`production`/`exit`), or SHO (`custody.supervise`). 24h s.61 & 15d s.167 rules enforced. |
-| Record court bail petition / decision | `sp_record_bail_application`, `sp_record_bail_decision` | Assigned IO / SHO (`bail.record`) or SDPO/SP (`finalreport.review`). Court decision only; allowed even for Murder. |
-| Link related cases / Form JIT | `sp_link_cases_coordination`, `sp_create_case_team_member` | `case.link` (FIRs never merged); JIT requires High/Critical priority + in-scope SHO (`case.assign`) + SP (`team.create`). |
-| Final report (s.173) 4-tier workflow | `sp_prepare_final_report` -> `sp_forward_final_report` -> `sp_check_final_report` -> `sp_approve_final_report` -> `sp_record_magistrate_decision` | Assigned IO (`finalreport.prepare`) -> SHO (`finalreport.forward`) -> SDPO (`finalreport.review`) -> SP (`finalreport.approve`) -> Magistrate order recorded. Self-review/self-approval blocked (`50358`, `50313`, `50359`, `50369`). |
-| Close or reopen a case | `sp_change_case_status` | In-scope SHO / SDPO / SP (`case.close`, `50186`, `50361`). Needs SDPO-reviewed final report, no suspect in custody, all evidence disposed; Cancellation/Untraced requires Magistrate `Accepted` (`50365`). |
-| Manage positions & accounts | `sp_assign_officer_designation`, `sp_end_officer_designation`, `sp_admin_*` | Administrator (`admin.designations`, `admin.users`, `admin.stations`). No case actions. |
-
-## 4. Error Code Ranges (Phase 10–11 Additions)
-- `50350`–`50359`: Designation deletion block, FIR deletion block, complaint authority, IO rank thresholds (`50355`–`50357`), final report forwarding & distinct-reviewer guards.
-- `50360`–`50369`: Data-driven RBAC permission denied (`50360`), geographic scope denied (`50361`), active case assignment required (`50364`), Magistrate acceptance required before closing Cancellation/Untraced (`50365`), front-desk / register / urgent validation (`50366`–`50368`), SP final approval validation (`50369`).
-- `50370`–`50388`: Bail immutability & rules, JIT/Specialized Team rules, case coordination links, single current SHO/SDPO & minimum rank rules.
-
-See also: `docs/police_hierarchy.md`, `docs/suspect_custody_rules.md`, `docs/court_rules.md`.
+See also: [PAKISTAN_POLICE_COMPLIANCE.md](PAKISTAN_POLICE_COMPLIANCE.md), [police_hierarchy.md](police_hierarchy.md), [suspect_custody_rules.md](suspect_custody_rules.md), [court_rules.md](court_rules.md).

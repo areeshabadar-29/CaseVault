@@ -180,17 +180,42 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       ]
     },
     {
-      username: 'sdpo.cantt', label: 'SDPO Cantt Circle (DSP Ops)',
+      username: 'sdpo.gulberg', label: 'SDPO Gulberg Circle (ASP Ops)',
       expectedPerms: ['subdivision.read', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
       allowGets: ['/dashboard', '/cases', '/cases/1/summary', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/leaves'],
-      forbidGets: ['/audit', '/admin/users', '/cases/1/statements', '/cases/1/bail', '/cases/1/links', '/cases/1/teams', '/cases/1/transfers', '/cases/1/graph', '/evidence', '/bail', '/summons'],
+      forbidGets: ['/audit', '/admin/users', '/cases/1/statements', '/cases/1/bail', '/cases/1/links', '/cases/1/teams', '/cases/1/transfers', '/cases/1/graph', '/evidence', '/bail', '/summons', '/court', '/pfsa'],
       forbidPosts: [
         ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
         ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
         ['/cases/1/status', { new_status: 'Closed', note: 'x', closure_outcome: 'Solved' }],
         ['/final-reports/1/check', {}],
         ['/final-reports/1/approve', {}],
-        ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 15 }]
+        ['/cases/2/teams', { officer_id: 18, team_role: 'Lead', sho_approved_by: 1, sp_approved_by: 72 }]
+      ]
+    },
+    {
+      username: 'sdpo.cantt', label: 'SDPO Cantt Circle (DSP Ops)',
+      expectedPerms: ['subdivision.read', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
+      allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/leaves'],
+      forbidGets: ['/audit', '/admin/users', '/evidence', '/bail', '/summons', '/court', '/pfsa'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/final-reports/1/check', {}],
+        ['/final-reports/1/approve', {}]
+      ]
+    },
+    {
+      username: 'adpp.lahore', label: 'Public Prosecutor (ADPP Lahore)',
+      expectedPerms: ['prosecution.review', 'prosecution.file_court', 'district.read', 'fir.view'],
+      allowGets: ['/dashboard', '/prosecution/queue', '/prosecutors', '/cases', '/fir'],
+      forbidGets: ['/audit', '/admin/users'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/final-reports/1/forward', {}],
+        ['/final-reports/1/check', {}],
+        ['/final-reports/1/approve', {}]
       ]
     },
     {
@@ -365,8 +390,8 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
   const dspOut = await req('GET', '/cases/1/statements', dspInv.token);
   record('dsp.inv.modeltown', 'DSP Inv Model Town (Scope)', 'SCOPE GET /cases/1/statements', '404', String(dspOut.status), dspOut.status === 404);
 
-  // Phase 1 Item 3: Operations command (SDPO, SP_OPS, DIG_OPS) gets summary-only on GET /cases/:id (in-scope case; no names/statements/evidence/diary)
-  for (const [opsUser, cid] of [['sdpo.cantt', 1], ['sp.operations', 4], ['dig.ops.lahore', 1]]) {
+  // Phase 1 Item 3: Operations command (SDPO Gulberg, SP_OPS Model Town Div, DIG_OPS) gets summary-only on GET /cases/:id (in-scope case; no names/statements/evidence/diary)
+  for (const [opsUser, cid] of [['sdpo.gulberg', 1], ['sp.operations', 1], ['sp.operations', 4], ['dig.ops.lahore', 1]]) {
     const auth = await login(opsUser);
     const det = await req('GET', `/cases/${cid}`, auth.token);
     const isSummaryOnly = det.status === 200 && det.data?.summary_only === true && Boolean(det.data?.case?.case_id) &&
@@ -374,10 +399,16 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
     record(opsUser, 'Operations Summary-Only', `SUMMARY GET /cases/${cid}`, 'summary', det.data?.summary_only ? 'summary' : String(det.status), isSummaryOnly);
   }
 
-  // SP Division scope guard: SP Operations (Div 2 Model Town) cannot read Case 1 (Div 1 Cantt)
+  // Official Lahore Directory Division/Circle scope guards:
+  // SP Operations (Div 2 Model Town -> Gulberg & Model Town) CANNOT read Case 6 (Div 3 City, New Anarkali)
   const spOpsAuth = await login('sp.operations');
-  const spOpsOut = await req('GET', '/cases/1/summary', spOpsAuth.token);
-  record('sp.operations', 'SP Ops Div 2 (Scope)', 'SCOPE GET /cases/1/summary', '404', String(spOpsOut.status), spOpsOut.status === 404);
+  const spOpsOut = await req('GET', '/cases/6/summary', spOpsAuth.token);
+  record('sp.operations', 'SP Ops Div 2 (Scope)', 'SCOPE GET /cases/6/summary', '404', String(spOpsOut.status), spOpsOut.status === 404);
+
+  // SDPO Cantt Circle (Div 1 Cantt) CANNOT read Case 1 (Gulberg Circle, Model Town Div)
+  const sdpoCanttAuth = await login('sdpo.cantt');
+  const sdpoCanttOut = await req('GET', '/cases/1/summary', sdpoCanttAuth.token);
+  record('sdpo.cantt', 'SDPO Cantt (Gulberg Out-Of-Scope)', 'SCOPE GET /cases/1/summary', '404', String(sdpoCanttOut.status), sdpoCanttOut.status === 404);
 
   // Phase 1 Item 5: Two Beat Officers in same station (Area 1 Gulberg vs Area 2 Garden Town) see strictly disjoint beat areas
   const b1 = await login('beat.gulberg');

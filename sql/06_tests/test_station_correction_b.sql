@@ -26,8 +26,8 @@ SET @old_station = (SELECT station_id FROM incidents WHERE incident_id = @A);
 SET @new_station = (SELECT TOP 1 station_id FROM police_stations WHERE station_id <> @old_station ORDER BY station_id);
 SET @audits_before = (SELECT COUNT(*) FROM audit_logs WHERE action = 'CORRECT_STATION');
 
--- 1. correct the station while opening the case
-EXEC dbo.sp_review_incident @A, 'Case Opened', 21, NULL, NULL, @c OUTPUT, @new_station;
+-- 1. correct the station while opening the case (supplying valid cognizable section 3 = PPC 379)
+EXEC dbo.sp_review_incident @A, 'Case Opened', 21, NULL, NULL, @c OUTPUT, @new_station, '3';
 INSERT @r VALUES ('Incident station is corrected', CAST((SELECT station_id FROM incidents WHERE incident_id = @A) AS VARCHAR(20)),
   CASE WHEN (SELECT station_id FROM incidents WHERE incident_id = @A) = @new_station THEN 'PASS' ELSE 'FAIL' END);
 INSERT @r VALUES ('The case takes the corrected station (via its Original incident)',
@@ -38,7 +38,7 @@ INSERT @r VALUES ('The correction is audited (CORRECT_STATION)',
   CASE WHEN (SELECT COUNT(*) FROM audit_logs WHERE action = 'CORRECT_STATION') = @audits_before + 1 THEN 'PASS' ELSE 'FAIL' END);
 
 -- 2. leaving @station_id out changes nothing
-EXEC dbo.sp_review_incident @B, 'Case Opened', 21, NULL, NULL, @c2 OUTPUT;
+EXEC dbo.sp_review_incident @B, 'Case Opened', 21, NULL, NULL, @c2 OUTPUT, NULL, '3';
 INSERT @r VALUES ('Without @station_id the station is unchanged', CAST((SELECT station_id FROM incidents WHERE incident_id = @B) AS VARCHAR(20)),
   CASE WHEN (SELECT station_id FROM incidents WHERE incident_id = @B) = @old_station THEN 'PASS' ELSE 'FAIL' END);
 

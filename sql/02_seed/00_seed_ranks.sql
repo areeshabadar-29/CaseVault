@@ -1,9 +1,9 @@
 -- 00_seed_ranks.sql  (Phase 1) Runs before the officers are inserted.
 SET IDENTITY_INSERT ranks ON;
 INSERT INTO ranks (rank_id, rank_name, rank_level, bps_scale) VALUES
- (1, 'Constable',                    1,  5),
- (2, 'Head Constable',               2,  7),
- (3, 'Assistant Sub-Inspector',      3,  9),
+ (1, 'Constable',                    1,  7),
+ (2, 'Head Constable',               2,  9),
+ (3, 'Assistant Sub-Inspector',      3, 11),
  (4, 'Sub-Inspector',                4, 14),
  (5, 'Inspector',                    5, 16),
  (6, 'Deputy Superintendent',        6, 17),

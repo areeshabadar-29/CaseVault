@@ -79,7 +79,11 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
   const canFwdFR     = has('finalreport.forward');
   const canRevFR     = has('finalreport.review');
   const canAppFR     = has('finalreport.approve');
-  const canMagDec    = hasAny('finalreport.forward', 'finalreport.review', 'finalreport.approve');
+  const canSubPros   = has('prosecution.submit');
+  const canProsRev   = has('prosecution.review');
+  const canProsFile  = has('prosecution.file_court');
+  const canJudDisp   = has('case.judicial_dispose');
+  const canMagDec    = hasAny('finalreport.forward', 'finalreport.review', 'finalreport.approve', 'prosecution.file_court');
   const canHearing   = hasAny('hearing.record', 'case.status');
   const canLink      = hasAny('case.link', 'case.status');
   const canTeam      = has('team.create');
@@ -97,13 +101,15 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
   const open = m => setModal(m);
   const close = ok => { setModal(null); if (ok) { setMsg('Saved.'); s.reload(); xfer.reload(); } };
   const caseId = c.case_id;
-  const xferData = xfer.data || { transfers: [], approved_count: 0, has_pending: false, next_transfer_number: 1, next_board_level: 'SP Investigation' };
+  const xferData = xfer.data || { transfers: [], approved_count: 0, decided_tiers: 0, has_pending: false, next_transfer_number: 1, next_board_level: 'District Standing Board (DIG Inv)' };
   const xferList = xferData.transfers || [];
+  const prosReviews = d.prosecutionReviews || [];
   const suspects = d.participants.filter(p => p.role_in_case === 'Suspect');
   const inCustody = d.custody.some(x => x.status === 'In Custody');
   const shosAndAbove = L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 4);
   const spOfficers   = L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 7);
 
+  // Bail is tracked per suspect (never as whole-case status); judicial verdicts use Record Judicial Disposition
   const statusChoices = canClose
     ? ['Investigation In Progress', 'Suspect Identified', 'Arrested', 'Awaiting Court Proceedings',
        'Challan Submitted', 'Untraced', 'Cancellation Recommended', 'On Hold', 'Under Investigation', 'Closed', 'Reopened']
@@ -155,27 +161,30 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       ]}
       onSubmit={v => post('/summons/' + m.summons_id + '/outcome', v)} />,
 
-    statement: <FormModal title="Record Statement (CrPC s.161 / s.164)" sub="Assigned IO only. Statements are immutable once recorded; Confession-164 requires naming a Magistrate or Court." submit="Save statement" onClose={close}
+    statement: <FormModal title="Record s.161 Statement / Attach Certified s.164 Confession" sub="CrPC s.161 statements are recorded by the assigned IO. CrPC s.164 confessions are recorded solely by a Judicial Magistrate — police only log/attach the certified judicial record." submit="Save statement" onClose={close}
       initial={{ statement_type: 'Witness-161' }}
       fields={[
         { name: 'participant_id', label: 'Participant', type: 'select', required: true, options: opts(d.participants, 'participant_id', p => p.full_name + ' (' + p.role_in_case + ')') },
         { name: 'statement_type', label: 'Statement Type', type: 'select', required: true, options: [
-          { value: 'Witness-161', label: 'Witness-161 (CrPC s.161)' },
-          { value: 'Suspect-161', label: 'Suspect-161 (CrPC s.161)' },
-          { value: 'Complainant-161', label: 'Complainant-161 (CrPC s.161)' },
-          { value: 'Confession-164', label: 'Confession-164 (CrPC s.164 — Magistrate/Court required)' }
+          { value: 'Witness-161', label: 'Witness-161 (Police IO under CrPC s.161)' },
+          { value: 'Suspect-161', label: 'Suspect-161 (Police IO under CrPC s.161)' },
+          { value: 'Complainant-161', label: 'Complainant-161 (Police IO under CrPC s.161)' },
+          { value: 'Confession-164', label: 'Confession-164 (Recorded by Judicial Magistrate — Police Logs Certified Copy)' }
         ] },
         { name: 'court_id', label: 'Court (required for Confession-164 unless Magistrate named)', type: 'select', options: opts(L.courts, 'court_id', x => `${x.court_name} (${x.court_type})`) },
-        { name: 'magistrate_name', label: 'Magistrate Name (required for Confession-164 unless Court selected)', placeholder: 'e.g. Judicial Magistrate Section 30, Lahore' },
-       { name: 'statement_text', label: 'Statement text / summary', type: 'textarea', required: true, voice: true }
+        { name: 'magistrate_name', label: 'Judicial Magistrate Name (required for Confession-164 unless Court selected)', placeholder: 'e.g. Judicial Magistrate Section 30, Lahore' },
+        { name: 'magistrate_order_ref', label: 'Certified Magistrate Order / Exhibit Ref (for s.164)', placeholder: 'e.g. S164-JM-2026-041' },
+        { name: 'statement_text', label: 'Statement text / certified summary', type: 'textarea', required: true, voice: true }
       ]}
       onSubmit={v => post('/cases/' + caseId + '/statements', v)} />,
 
     custody: <FormModal title="Start custody (Arrest / Lock-Up Entry)" sub="Police custody is limited to 24 hours (CrPC s.61) before production before a Magistrate." submit="Record arrest" onClose={close}
       fields={[
         { name: 'participant_id', label: 'Suspect', type: 'select', required: true, options: opts(suspects, 'participant_id', p => p.full_name) },
-        { name: 'grounds', label: 'Grounds of arrest', type: 'textarea', required: true },
-        { name: 'arrested_at', label: 'Arrest time (leave empty for now)', type: 'datetime' }
+        { name: 'grounds', label: 'Grounds of arrest *', type: 'textarea', required: true },
+        { name: 'lockup_register_no', label: 'Lock-Up Register No (optional — auto-generated if blank)', placeholder: 'e.g. LKUP-1-2026-0014' },
+        { name: 'arrested_at', label: 'Arrest time (leave empty for now)', type: 'datetime' },
+        { name: 'delay_exception_reason', label: 'CrPC s.61 Journey / Exception Note (optional)', placeholder: 'Only if lawful transit exception applies' }
       ]}
       onSubmit={v => post('/custody', v)} />,
 
@@ -186,23 +195,31 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       ]}
       onSubmit={v => post('/custody/' + m.custody_id + '/production', v)} />,
 
-    remand: m => <FormModal title="Record Magistrate remand" sub={m.full_name + '. Total physical remand cannot exceed 15 days (CrPC s.167).'} submit="Record remand" onClose={close}
+    remand: m => <FormModal title="Record Magistrate Remand Order (CrPC s.167)" sub={m.full_name + '. Police cannot grant remand: Magistrate/Court AND verified Court Order No are mandatory (max 15 days total physical remand).'} submit="Record remand order" onClose={close}
+      initial={{ order_date: today(), remand_type: 'Physical Remand', court_id: (L.courts && L.courts[0]?.court_id) || 1 }}
       fields={[
-        { name: 'days', label: 'Days granted (1 to 15)', type: 'number', required: true },
-        { name: 'court_id', label: 'Court', type: 'select', options: opts(L.courts, 'court_id', 'court_name') },
-        { name: 'magistrate', label: 'Magistrate', placeholder: 'Name of Magistrate' },
-        { name: 'order_note', label: 'Order note', type: 'textarea' }
+        { name: 'days', label: 'Days granted (1 to 15) *', type: 'number', required: true },
+        { name: 'remand_type', label: 'Remand Type', type: 'select', required: true, options: [{ value: 'Physical Remand', label: 'Physical Remand (Police Custody)' }, { value: 'Judicial Remand', label: 'Judicial Remand' }] },
+        { name: 'court_id', label: 'Authorizing Magistrate Court *', type: 'select', required: true, options: opts(L.courts, 'court_id', 'court_name') },
+        { name: 'magistrate', label: 'Magistrate Name *', required: true, placeholder: 'e.g. Judicial Magistrate Section 30 Lahore' },
+        { name: 'court_order_no', label: 'Verified Court Order No *', required: true, placeholder: 'e.g. REM-JM-2026-0118' },
+        { name: 'order_date', label: 'Order Authorization Date', type: 'date' },
+        { name: 'order_note', label: 'Magistrate Order Terms', type: 'textarea' }
       ]}
       onSubmit={v => post('/custody/' + m.custody_id + '/remand', v)} />,
 
-    endCustody: m => <FormModal title="End police custody" sub={m.full_name} submit="End custody" onClose={close}
+    endCustody: m => <FormModal title="End Police Custody" sub={m.full_name} submit="End custody" onClose={close}
+      initial={{ outcome: 'Sent to Judicial Custody', release_type: 'Judicial Custody Transfer' }}
       fields={[
-        { name: 'outcome', label: 'Outcome', type: 'select', required: true, options: [{ value: 'Released', label: 'Released' }, { value: 'Sent to Judicial Custody', label: 'Sent to judicial custody' }] },
-        { name: 'note', label: 'Note', type: 'textarea' }
+        { name: 'outcome', label: 'Outcome', type: 'select', required: true, options: [{ value: 'Released', label: 'Released' }, { value: 'Sent to Judicial Custody', label: 'Sent to Judicial Custody (Prison)' }] },
+        { name: 'release_type', label: 'Legal Basis / Release Type', type: 'select', options: ['Judicial Custody Transfer', 'Court Bail', 'Personal Bond s.169', 'Discharge by Magistrate', 'Other Lawful Release'].map(x => ({ value: x, label: x })) },
+        { name: 'judicial_prison_name', label: 'Receiving Prison / Jail (if Judicial Custody)', placeholder: 'e.g. District Jail (Camp Jail), Lahore / Central Jail Kot Lakhpat' },
+        { name: 'jail_warrant_no', label: 'Jail Warrant No (if Judicial Custody)', placeholder: 'e.g. JW-LHR-2026-091' },
+        { name: 'note', label: 'Order / Release Note', type: 'textarea' }
       ]}
       onSubmit={v => post('/custody/' + m.custody_id + '/end', v)} />,
 
-    bailApp: <FormModal title="Record Bail Application" sub="Records a court bail petition. Bail is decided exclusively by courts; the application never grants bail." submit="Record application" onClose={close}
+    bailApp: <FormModal title="Record Bail Application" sub="Records a court bail petition for one specific suspect (does not alter case status). Courts decide bail exclusively." submit="Record application" onClose={close}
       fields={[
         { name: 'participant_id', label: 'Accused (Suspect)', type: 'select', required: true, options: opts(suspects, 'participant_id', p => p.full_name) },
         { name: 'bail_type', label: 'Bail Type', type: 'select', required: true, options: [{ value: 'Pre-arrest', label: 'Pre-arrest' }, { value: 'Post-arrest', label: 'Post-arrest' }] },
@@ -212,34 +229,90 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       ]}
       initial={{ application_date: today() }} onSubmit={v => post('/cases/' + caseId + '/bail', v)} />,
 
-    bailDec: m => <FormModal title="Record Court Bail Decision" sub={`${m.accused_name} · ${m.bail_type} bail at ${m.court_name}`} submit="Save court order" onClose={close}
+    bailDec: m => <FormModal title="Record Court Bail Decision" sub={`${m.accused_name} · ${m.bail_type} bail at ${m.court_name} (updates only this suspect's bail state)`} submit="Save court order" onClose={close}
       fields={[
         { name: 'decision', label: 'Court Decision', type: 'select', required: true, options: [{ value: 'Granted', label: 'Granted (by Court)' }, { value: 'Rejected', label: 'Rejected (by Court)' }] },
         { name: 'decided_on', label: 'Decided On', type: 'date', required: true },
+        { name: 'court_order_no', label: 'Court Bail Order No', placeholder: 'e.g. BAIL-ASJ-2026-304' },
+        { name: 'judge_name', label: 'Presiding Judge / Magistrate', placeholder: 'e.g. Additional Sessions Judge Lahore' },
+        { name: 'surety_amount', label: 'Surety Bond Amount PKR (if Granted)', type: 'number', placeholder: '100000' },
         { name: 'conditions_note', label: 'Court Conditions / Surety Note', type: 'textarea' }
       ]}
       initial={{ decided_on: today() }} onSubmit={v => post('/bail/' + m.bail_id + '/decision', v)} />,
 
-    report: <FormModal title="Prepare Final Report (CrPC s.173)" sub="Assigned IO prepares the report; In-Charge Investigation forwards it; DSP Investigation reviews it; SP / DIG Investigation approves; Magistrate decides." submit="Prepare report" onClose={close}
+    report: <FormModal title="Prepare Final Report (CrPC s.173)" sub="7-stage statutory pipeline: IO prepares → In-Charge Inv forwards → DSP Inv reviews → SP/DIG Inv approves → Public Prosecutor scrutinizes (PCPSA 2006 s.9) → Filed in Court → Magistrate decides." submit="Prepare report" onClose={close}
+      initial={{ report_stage: 'Complete', report_type: 'Challan' }}
       fields={[
+        { name: 'report_stage', label: 'Report Stage (CrPC s.173)', type: 'select', required: true,
+          options: [{ value: 'Complete', label: 'Complete Report (within 14 days)' }, { value: 'Interim', label: 'Interim Report (days 15–17 window)' }, { value: 'Supplementary', label: 'Supplementary Challan' }] },
         { name: 'report_type', label: 'Outcome Type', type: 'select', required: true,
           options: ['Challan', 'Untraced', 'Cancellation Recommended', 'Insufficient Evidence Against a Suspect'].map(x => ({ value: x, label: x })) },
-        { name: 'summary', label: 'Findings summary', type: 'textarea', required: true }
+        { name: 'summary', label: 'Findings summary *', type: 'textarea', required: true }
       ]}
       onSubmit={v => post('/cases/' + caseId + '/final-reports', v)} />,
 
     forward: m => <Confirm title="Forward Final Report to DSP Investigation" text={`Confirm In-Charge Investigation forwarding of ${m.report_type} report #${m.report_id} to DSP Investigation for review.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/forward', {})} />,
-    check:   m => <Confirm title="DSP Investigation Review of Final Report" text={`Confirm DSP Investigation / SP Investigation review of ${m.report_type} report #${m.report_id}.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/check', {})} />,
-    approve: m => <Confirm title="SP / DIG Investigation Final Approval" text={`Confirm SP Investigation / DIG Investigation district approval of reviewed ${m.report_type} report #${m.report_id}.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/approve', {})} />,
+    check:   m => <Confirm title="DSP Investigation Review of Final Report" text={`Confirm DSP Investigation / SP Investigation review of forwarded ${m.report_type} report #${m.report_id}.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/check', {})} />,
+    approve: m => <Confirm title="SP / DIG Investigation Final Approval" text={`Confirm SP Investigation / DIG Investigation approval of reviewed ${m.report_type} report #${m.report_id} prior to Public Prosecutor scrutiny.`} onClose={close} onYes={() => post('/final-reports/' + m.report_id + '/approve', {})} />,
 
-    decision: m => <FormModal title="Record Magistrate Decision" sub={m.report_type + ' report #' + m.report_id} submit="Save court decision" onClose={close}
+    submitPros: m => <FormModal title={`Submit Report #${m.report_id} to Public Prosecutor`} sub="Mandatory statutory scrutiny under Punjab Criminal Prosecution Service Act, 2006 s.9 (3-day window)." submit="Submit for Scrutiny" onClose={close}
+      initial={{ prosecutor_id: (L.prosecutors && L.prosecutors[0]?.prosecutor_id) || 1 }}
+      fields={[
+        { name: 'prosecutor_id', label: 'Assigned Public Prosecutor (ADPP / DDPP)', type: 'select', required: true,
+          options: opts(L.prosecutors || [], 'prosecutor_id', p => `${p.full_name} (${p.prosecutor_rank} · ${p.office_name})`) }
+      ]}
+      onSubmit={v => post('/final-reports/' + m.report_id + '/submit-prosecution', v)} />,
+
+    resubmitPros: m => <FormModal title={`Resubmit Report #${m.report_id} After Corrections`} sub="Appends a new scrutiny cycle preserving full return/correction audit history." submit="Resubmit to Prosecutor" onClose={close}
+      initial={{ prosecutor_id: m.prosecutor_id || (L.prosecutors && L.prosecutors[0]?.prosecutor_id) || 1 }}
+      fields={[
+        { name: 'prosecutor_id', label: 'Public Prosecutor', type: 'select', required: true,
+          options: opts(L.prosecutors || [], 'prosecutor_id', p => `${p.full_name} (${p.prosecutor_rank})`) },
+        { name: 'correction_note', label: 'Written Summary of Deficiencies Rectified *', type: 'textarea', required: true }
+      ]}
+      onSubmit={v => post('/final-reports/' + m.report_id + '/resubmit-prosecution', v)} />,
+
+    prosReview: m => <FormModal title={`Public Prosecutor Scrutiny — Report #${m.report_id}`} sub={`Cycle #${m.cycle_no || 1} under PCPSA 2006 s.9(5). Return with written defects OR Accept for court filing.`} submit="Record Scrutiny Decision" onClose={close}
+      initial={{ decision: 'Accepted for Filing' }}
+      fields={[
+        { name: 'decision', label: 'Prosecutor Decision', type: 'select', required: true, options: [{ value: 'Accepted for Filing', label: 'Accepted for Filing in Court' }, { value: 'Returned for Correction', label: 'Returned for Correction (Defects Found)' }] },
+        { name: 'deficiencies_note', label: 'Deficiencies (required if Returned for Correction)', type: 'textarea' },
+        { name: 'review_remarks', label: 'Scrutiny Remarks', type: 'textarea' }
+      ]}
+      onSubmit={v => post('/prosecution/' + m.review_id + '/review', v)} />,
+
+    fileCourt: m => <FormModal title={`File Report #${m.report_id} in Competent Court`} sub="Records official court institution timestamp (used for 14-day CrPC s.173 SLA compliance)." submit="File in Court" onClose={close}
+      initial={{ court_id: (L.courts && L.courts[0]?.court_id) || 1, court_filing_no: `DPP-LHR-${new Date().getFullYear()}-${String(m.report_id).padStart(4, '0')}` }}
+      fields={[
+        { name: 'court_id', label: 'Competent Court', type: 'select', required: true, options: opts(L.courts, 'court_id', ct => `${ct.court_name} (${ct.court_type})`) },
+        { name: 'court_filing_no', label: 'Court Filing / Institution No *', required: true },
+        { name: 'filing_note', label: 'Filing Note (optional)', type: 'textarea' }
+      ]}
+      onSubmit={v => post('/final-reports/' + m.report_id + '/file-court', v)} />,
+
+    decision: m => <FormModal title="Record Magistrate Decision" sub={m.report_type + ' report #' + m.report_id + ' (Court Ref: ' + (m.court_filing_no || 'Filed') + ')'} submit="Save court decision" onClose={close}
       fields={[
         { name: 'decision', label: 'Magistrate Decision', type: 'select', required: true, options: [{ value: 'Accepted', label: 'Accepted' }, { value: 'Rejected', label: 'Rejected' }] },
         { name: 'court_id', label: 'Court', type: 'select', options: opts(L.courts, 'court_id', 'court_name') },
+        { name: 'judicial_order_no', label: 'Magistrate Order No', placeholder: 'e.g. JM-LHR-2026-0215' },
         { name: 'decided_on', label: 'Decided on', type: 'date' },
         { name: 'note', label: 'Magistrate Order Note', type: 'textarea' }
       ]}
       onSubmit={v => post('/final-reports/' + m.report_id + '/decision', v)} />,
+
+    judicialDisp: <FormModal title="Record Certified Judicial Disposition / Trial Outcome" sub={`Case ${caseId} — courts decide verdicts exclusively; records court case number, judgment summary, and optional per-suspect outcome.`} submit="Save Judicial Disposition" onClose={close}
+      initial={{ disposition_status: 'Under Trial', court_id: (L.courts && L.courts[0]?.court_id) || 1, judgment_date: today() }}
+      fields={[
+        { name: 'disposition_status', label: 'Judicial Status / Verdict *', type: 'select', required: true,
+          options: ['Under Trial', 'Cancelled by Magistrate', 'Acquitted', 'Convicted', 'Disposed by Court'].map(x => ({ value: x, label: x })) },
+        { name: 'court_id', label: 'Competent Court *', type: 'select', required: true, options: opts(L.courts, 'court_id', ct => `${ct.court_name} (${ct.court_type})`) },
+        { name: 'court_case_no', label: 'Certified Court Case / Judgment No *', required: true, placeholder: 'e.g. SC-LHR-2026-884' },
+        { name: 'judgment_date', label: 'Order / Judgment Date', type: 'date' },
+        { name: 'participant_id', label: 'Specific Accused (optional — updates individual suspect outcome)', type: 'select', options: opts(suspects, 'participant_id', p => p.full_name) },
+        { name: 'suspect_outcome', label: 'Individual Suspect Outcome (optional)', type: 'select', options: ['Pending Trial', 'Discharged', 'Acquitted', 'Convicted', 'Compounded', 'Proceedings Dropped'].map(x => ({ value: x, label: x })) },
+        { name: 'judgment_summary', label: 'Certified Court Order / Judgment Summary *', type: 'textarea', required: true }
+      ]}
+      onSubmit={v => post('/cases/' + caseId + '/judicial-disposition', v)} />,
 
     hearing: <FormModal title="Schedule Court Hearing" sub={'Case ' + caseId} submit="Schedule" onClose={close}
       fields={[
@@ -305,31 +378,44 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       targetLabel={`s.161 Statement #${m.statement_id} (${m.participant_name})`} defaultMode="record" onClose={close} />,
 
     requestTransfer: <FormModal
-      title="Request Change of Investigation (Art. 18-A)"
-      sub={`Case ${caseId} · Transfer #${xferData.next_transfer_number || '-'} will be routed to ${xferData.next_board_level || 'Board'} Standing Board (max 3 transfers under Police Order 2002 Art. 18-A).`}
-      submit="Submit Art. 18-A Request"
+      title="Request Change of Investigation (Art. 18A)"
+      sub={`Case ${caseId} · Tier #${xferData.next_transfer_number || '-'} will be routed to ${xferData.next_board_level || 'Standing Board'} (Punjab-amended Police Order 2002 Art. 18A; incoming IO rank must be >= outgoing IO rank).`}
+      submit="Submit Art. 18A Application"
       onClose={close}
       fields={[
         { name: 'requested_by_party', label: 'Requested By Party', type: 'select', required: true,
           options: ['Complainant', 'Accused', 'Officer'].map(x => ({ value: x, label: x })) },
-        { name: 'to_officer_id', label: 'Proposed Incoming Primary IO (optional; Board may choose)', type: 'select',
+        { name: 'to_officer_id', label: 'Proposed Incoming Primary IO (optional; rank >= current IO)', type: 'select',
           options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== c.primary_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
-        { name: 'reason', label: 'Grounds / Reason for Transfer Request', type: 'textarea', required: true, placeholder: 'State specific grounds alleging bias, delay, or need for impartial investigation...' }
+        { name: 'reason', label: 'Written Grounds for Transfer Application *', type: 'textarea', required: true, placeholder: 'State specific grounds alleging bias, delay, or need for impartial investigation...' }
       ]}
       onSubmit={v => post('/cases/' + caseId + '/transfers', v)} />,
 
+    recommendTransfer: m => <FormModal
+      title={`Art. 18A Standing Board Recommendation — Tier #${m.transfer_number}`}
+      sub={`${m.board_name || m.board_level} (Chair: ${m.chairperson_name || '-'}). Required prior to ${m.competent_authority_title || m.competent_authority_role} final speaking order.`}
+      submit="Record Recommendation"
+      onClose={close}
+      initial={{ recommendation: 'Recommend Approve' }}
+      fields={[
+        { name: 'recommendation', label: 'Standing Board Recommendation', type: 'select', required: true,
+          options: [{ value: 'Recommend Approve', label: 'Recommend Approve — Transfer Investigation' }, { value: 'Recommend Reject', label: 'Recommend Reject — Retain Current IO' }] },
+        { name: 'recommendation_note', label: 'Written Board Deliberation Findings *', type: 'textarea', required: true }
+      ]}
+      onSubmit={v => post('/transfers/' + m.transfer_id + '/recommend', v)} />,
+
     decideTransfer: m => <FormModal
-      title={`Art. 18-A Standing Board Decision — Transfer #${m.transfer_number}`}
-      sub={`Board: ${m.board_level} · Case ${caseId} · Requested by ${m.requested_by_party} (${m.requested_by_name}). Self-approval is prohibited.`}
-      submit="Record Board Order"
+      title={`Art. 18A Competent Authority Speaking Order — Tier #${m.transfer_number}`}
+      sub={`Authority: ${m.competent_authority_title || m.competent_authority_role} · Board Recommendation: ${m.board_recommendation}. Self-approval is prohibited.`}
+      submit="Issue Speaking Order"
       onClose={close}
       initial={{ decision: 'Approved', to_officer_id: m.to_officer_id || '' }}
       fields={[
-        { name: 'decision', label: 'Board Order', type: 'select', required: true,
+        { name: 'decision', label: 'Final Speaking Order', type: 'select', required: true,
           options: [{ value: 'Approved', label: 'Approved — Atomically Transfer Primary IO' }, { value: 'Rejected', label: 'Rejected — Retain Current IO' }] },
-        { name: 'to_officer_id', label: 'Incoming Primary IO (required if Approved; ASI+ / SI+ serious / Insp+ Murder)', type: 'select',
+        { name: 'to_officer_id', label: 'Incoming Primary IO (required if Approved; rank >= outgoing IO)', type: 'select',
           options: opts(L.officers.filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== m.from_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
-        { name: 'decision_note', label: 'Standing Board Order / Reason', type: 'textarea', required: true, placeholder: 'Enter official Standing Board order remarks...' }
+        { name: 'decision_note', label: 'Official Speaking Order & Reasons *', type: 'textarea', required: true, placeholder: 'Enter official Competent Authority speaking order...' }
       ]}
       onSubmit={v => post('/transfers/' + m.transfer_id + '/decide', v)} />
   };
@@ -429,8 +515,6 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       </Card>
       {msg && <div className="ok">{msg}</div>}
 
-      <div className="tabs">{TABS.map(t => <button key={t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => { setTab(t); setModal(null); }}>{t}</button>)}</div>
-
       <CasePoBanner caseId={caseId} />
 
       <div className="cv-dossier">
@@ -457,7 +541,6 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
 
         <div className="cv-dossier-main">
           <div className="cv-dossier-panel" key={tab}>
-      <CasePoBanner caseId={caseId} />
       {tab === 'Overview' && (<>
         <Card title="Case details" action={<div className="row-actions">{c.fir_label && canPrintFir && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'fir', id: caseId })}>Print FIR</button>}{btn(canAssign, 'Assign / Reassign IO', 'assign')}{btn(canDiary, 'Add Diary Note', 'diary', null, 'btn sm gold')}{btn(canStatus, 'Change status', 'status', null, 'btn sm ghost')}</div>}>
           <div className="kv">
@@ -497,11 +580,14 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
         </Card>)}
 
       {tab === 'Participants & Summons' && (<>
-        <Card title="Participants" action={<div className="row-actions">{btn(canSuspect, 'Identify Suspect', 'suspect', null, 'btn sm gold')}{btn(canSummons, 'Issue summons', 'summons')}</div>}>
+        <Card title="Participants & Individual Suspect Status (Separate from Case Status)" action={<div className="row-actions">{btn(canSuspect, 'Identify Suspect', 'suspect', null, 'btn sm gold')}{btn(canSummons, 'Issue summons', 'summons')}</div>}>
           <Table rows={d.participants} cols={[
-            { h: 'Person', f: r => <b>{r.full_name}</b> }, { h: 'Role', k: 'role_in_case' }, { h: 'Times summoned', k: 'times_called' },
-            { h: 'Appeared', k: 'times_appeared' }, { h: 'Did not appear', k: 'times_not_appeared' },
-            { h: 'Waiting', k: 'waiting' }, { h: 'Last summons', f: r => fmtDate(r.last_summons_on) }
+            { h: 'Person', f: r => <span><b>{r.full_name}</b>{r.alias ? <div className="muted small">Alias: {r.alias}</div> : ''}</span> },
+            { h: 'Role', k: 'role_in_case' },
+            { h: 'Custody State', f: r => r.role_in_case === 'Suspect' ? <Pill kind={r.custody_state === 'Police Custody' ? 'red' : r.custody_state === 'Judicial Custody' ? 'amber' : 'grey'}>{r.custody_state || 'Not Arrested'}</Pill> : '-' },
+            { h: 'Bail State', f: r => r.role_in_case === 'Suspect' ? <Pill kind={(r.bail_state || '').includes('Granted') ? 'green' : r.bail_state === 'Rejected' ? 'red' : r.bail_state === 'Pending' ? 'amber' : 'grey'}>{r.bail_state || 'None'}</Pill> : '-' },
+            { h: 'Judicial Outcome', f: r => r.judicial_outcome ? <span><Pill kind={r.judicial_outcome === 'Convicted' ? 'red' : r.judicial_outcome === 'Acquitted' ? 'green' : 'blue'}>{r.judicial_outcome}</Pill>{r.judicial_order_no ? <div className="muted small">{r.judicial_order_no}</div> : ''}</span> : '-' },
+            { h: 'Summons (Called / App)', f: r => `${r.times_called} / ${r.times_appeared}` }
           ]} />
         </Card>
         <Card title="Summons history">
@@ -521,19 +607,19 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       </>)}
 
       {tab === 'Statements (s.161)' && (
-        <Card title="Statements (CrPC s.161 & s.164)" action={btn(canStmt, 'Record Statement', 'statement')}>
-          <p className="note" style={{ marginTop: 0 }}>s.161 / s.164 text statements and attached voice audio recordings are immutable once saved and protected with a SHA-256 integrity hash. CrPC s.164 confessions require a named Magistrate or Court.</p>
+        <Card title="Statements (CrPC s.161 Police IO vs. CrPC s.164 Judicial Magistrate)" action={btn(canStmt, 'Record / Attach Statement', 'statement')}>
+          <p className="note" style={{ marginTop: 0 }}>s.161 statements are recorded by the assigned Police IO. CrPC s.164 judicial confessions are recorded solely by a Judicial Magistrate — CaseVault explicitly distinguishes the recording authority from the officer who logged the certified record.</p>
           <Table rows={d.statements} empty="No statements recorded yet." cols={[
             { h: '#', k: 'statement_id' },
-            { h: 'Type & Section', f: r => (
+            { h: 'Type & Recording Authority', f: r => (
               <div>
                 <Pill kind={r.statement_type === 'Confession-164' ? 'red' : 'blue'}>{r.statement_type || 'Witness-161'}</Pill>
-                <div className="muted small">{r.section_ref}</div>
-                {(r.magistrate_name || r.court_name) && <div className="small"><b>Magistrate/Court:</b> {[r.magistrate_name, r.court_name].filter(Boolean).join(' · ')}</div>}
+                <div className="small"><b>{r.recorded_by_authority || (r.statement_type === 'Confession-164' ? 'Judicial Magistrate (CrPC s.164)' : 'Police IO (CrPC s.161)')}</b></div>
+                {(r.magistrate_name || r.court_name) && <div className="small">{[r.magistrate_name, r.court_name].filter(Boolean).join(' · ')}{r.magistrate_order_ref ? ` (Ref: ${r.magistrate_order_ref})` : ''}</div>}
               </div>
             ) },
             { h: 'Person', f: r => <span><b>{r.participant_name}</b> <span className="muted small">({r.role_in_case})</span></span> },
-            { h: 'Recorded By (IO)', f: r => <span>{r.recorded_by_name} <span className="muted small">({r.recorded_by_rank})</span></span> },
+            { h: 'Logged By (IO)', f: r => <span>{r.recorded_by_name} <span className="muted small">({r.recorded_by_rank})</span></span> },
             { h: 'Date', f: r => fmtDT(r.recorded_at) },
             { h: 'Summary & Audio Recordings', f: r => {
               const atts = (d.attachments || []).filter(a => a.statement_id === r.statement_id);
@@ -550,16 +636,22 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
 
       {tab === 'Custody & Remand' && (<>
         <Card title="Custody (24-Hour Limit s.61)" action={btn(canArrest && suspects.length > 0, 'Record Arrest', 'custody')}>
-          <p className="note" style={{ marginTop: 0 }}>Police custody is limited to 24 hours (CrPC s.61). Only a Magistrate can extend it by remand, up to 15 days total (s.167). Overdue custody is flagged for the SHO and SDPO.</p>
+          <p className="note" style={{ marginTop: 0 }}>Police custody is limited to 24 hours (CrPC s.61). Only a Magistrate can extend it by remand (verified court order required, max 15 days total under s.167). Late custody is flagged and audited, never concealed.</p>
           <Table rows={d.custody} empty="No custody records." cols={[
-            { h: 'Suspect', f: r => <b>{r.full_name}</b> }, { h: 'Arrested', f: r => fmtDT(r.arrested_at) },
-            { h: 'Deadline', f: r => fmtDT(r.current_deadline) }, { h: 'Remand days', k: 'remand_days' },
-            { h: 'Produced', f: r => r.produced_before_magistrate_at ? <span>{fmtDT(r.produced_before_magistrate_at)}<div className="muted small">{r.production_court}</div></span> : 'Not yet' },
-            { h: 'State', f: r => <Pill>{r.deadline_state}</Pill> },
-            { h: 'Status', f: r => <Pill>{r.status}</Pill> },
+            { h: 'Suspect & Lock-Up Ref', f: r => <span><b>{r.full_name}</b>{r.lockup_register_no && <div className="muted small">{r.lockup_register_no}</div>}</span> },
+            { h: 'Arrested', f: r => fmtDT(r.arrested_at) },
+            { h: 'Deadline', f: r => fmtDT(r.current_deadline) }, { h: 'Remand', f: r => `${r.remand_days}/15d` },
+            { h: 'Produced / Exit', f: r => (
+              <div>
+                {r.produced_before_magistrate_at ? <div className="small">Prod: {fmtDT(r.produced_before_magistrate_at)} ({r.production_court})</div> : <span className="muted small">Not produced yet</span>}
+                {r.judicial_prison_name && <div className="small"><b>Jail:</b> {r.judicial_prison_name} {r.jail_warrant_no ? `(${r.jail_warrant_no})` : ''}</div>}
+                {r.release_type && <div className="muted small">{r.release_type}</div>}
+              </div>
+            ) },
+            { h: 'State & Status', f: r => <div><Pill>{r.deadline_state}</Pill> <Pill>{r.status}</Pill></div> },
             { h: '', f: r => (
               <div className="row-actions">
-                {canPrintCus && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'custody', id: r.custody_id })}>Print Custody Sheet</button>}
+                {canPrintCus && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'custody', id: r.custody_id })}>Print Sheet</button>}
                 {r.status === 'In Custody' && <>
                   {btn(canProd, 'Production', 'production', r, 'btn sm gold')}
                   {btn(canRemand, 'Remand', 'remand', r)}
@@ -569,59 +661,117 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
             ) }
           ]} />
         </Card>
-        <Card title="Magistrate Remand Orders">
+        <Card title="Verified Magistrate Remand Orders (CrPC s.167)">
           <Table rows={d.remands} empty="No remand granted." cols={[
-            { h: 'From', f: r => fmtDT(r.remand_from) }, { h: 'Days', k: 'days_granted' }, { h: 'Until', f: r => fmtDT(r.remand_until) },
-            { h: 'Magistrate', k: 'magistrate' }, { h: 'Order', k: 'order_note', cls: 'small' }
+            { h: 'Order No & Date', f: r => <span><b>{r.court_order_no || '-'}</b><div className="muted small">{fmtDate(r.order_date)} · {r.remand_type || 'Physical Remand'}</div></span> },
+            { h: 'From → Until', f: r => `${fmtDT(r.remand_from)} → ${fmtDT(r.remand_until)}` },
+            { h: 'Days', k: 'days_granted' },
+            { h: 'Magistrate / Court', f: r => <span>{r.magistrate || '-'}{r.court_name ? <div className="muted small">{r.court_name}</div> : ''}</span> },
+            { h: 'Order', k: 'order_note', cls: 'small' }
           ]} />
         </Card>
       </>)}
 
       {tab === 'Bail Records' && (
-        <Card title="Court Bail Records (Separate from Investigation Status)" action={btn(canBail && suspects.length > 0, 'Record Bail Application', 'bailApp')}>
-          <p className="note" style={{ marginTop: 0 }}>Only court bail outcomes are recorded here. CaseVault never grants or denies bail. Bail court orders can be recorded for any offence including Murder.</p>
+        <Card title="Court Bail Records (Per-Suspect — Separate from Investigation Status)" action={btn(canBail && suspects.length > 0, 'Record Bail Application', 'bailApp')}>
+          <p className="note" style={{ marginTop: 0 }}>Only court bail outcomes are recorded here per individual accused. CaseVault never grants or denies bail; non-bailable offences may still receive court bail under CrPC s.497/498.</p>
           <Table rows={d.bail} empty="No bail petitions recorded." cols={[
             { h: '#', k: 'bail_id' }, { h: 'Accused', f: r => <b>{r.accused_name}</b> }, { h: 'Type', k: 'bail_type' },
-            { h: 'Court', k: 'court_name' }, { h: 'Applied', f: r => fmtDate(r.application_date) },
-            { h: 'Court Decision', f: r => <Pill kind={r.decision === 'Granted' ? 'green' : r.decision === 'Rejected' ? 'red' : 'amber'}>{r.decision}</Pill> },
+            { h: 'Court & Judge', f: r => <span>{r.court_name}{r.judge_name ? <div className="muted small">{r.judge_name}</div> : ''}</span> },
+            { h: 'Applied', f: r => fmtDate(r.application_date) },
+            { h: 'Court Decision & Order', f: r => (
+              <div>
+                <Pill kind={r.decision === 'Granted' ? 'green' : r.decision === 'Rejected' ? 'red' : 'amber'}>{r.decision}</Pill>
+                {r.court_order_no && <div className="small">Ref: <b>{r.court_order_no}</b></div>}
+                {r.surety_amount != null && <div className="muted small">Surety: PKR {Number(r.surety_amount).toLocaleString()}</div>}
+              </div>
+            ) },
             { h: 'Decided On', f: r => fmtDate(r.decided_on) }, { h: 'Conditions', k: 'conditions_note', cls: 'small' },
             { h: '', f: r => r.decision === 'Pending' ? btn(canBail, 'Record Court Decision', 'bailDec', r) : '' }
           ]} />
         </Card>)}
 
-      {tab === 'Final Report' && (
-        <Card title="Final Reports (CrPC s.173)" action={btn(canPrepFR, 'Prepare Final Report', 'report')}>
+      {tab === 'Final Report' && (<>
+        <Card title="Final Reports (CrPC s.173) & 7-Stage Prosecution Pipeline" action={btn(canPrepFR, 'Prepare Final Report', 'report')}>
           <p className="note" style={{ marginTop: 0 }}>
-            Workflow: Assigned IO prepares final report → In-Charge Investigation forwards → DSP Investigation reviews → SP / DIG Investigation approves → Magistrate decision is recorded.
-            An officer cannot review or approve their own report.{inCustody ? ' Closing is blocked while a suspect is in custody.' : ''}
+            Strict 7-Stage Pipeline: <b>1. IO Prepares</b> → <b>2. In-Charge Inv Forwards</b> → <b>3. DSP Inv Reviews</b> → <b>4. SP/DIG Inv Approves</b> → <b>5. Public Prosecutor Scrutiny (PCPSA 2006 s.9)</b> → <b>6. Filed in Competent Court</b> → <b>7. Magistrate Judicial Order</b>. No stage may be bypassed.{inCustody ? ' Closing is blocked while a suspect is in custody.' : ''}
           </p>
           <Table rows={d.reports} empty="No final report yet." cols={[
-            { h: '#', k: 'report_id' }, { h: 'Type', k: 'report_type' },
-            { h: 'Prepared (IO)', f: r => <span>{fmtDate(r.prepared_at)}<div className="muted small">{r.prepared_by_name}</div></span> },
-            { h: 'Forwarded (IC Inv)', f: r => r.forwarded_at ? <span>{fmtDate(r.forwarded_at)}<div className="muted small">{r.forwarded_by_name}</div></span> : <Pill kind="amber">Not forwarded</Pill> },
-            { h: 'Reviewed (DSP Inv)', f: r => r.checked_at ? <span>{fmtDate(r.checked_at)}<div className="muted small">{r.checked_by_name}</div></span> : <Pill kind="amber">Awaiting DSP Inv</Pill> },
-            { h: 'Approved (SP/DIG Inv)', f: r => r.approved_at ? <span>{fmtDate(r.approved_at)}<div className="muted small">{r.approved_by_name}</div></span> : <Pill kind="grey">Pending Approval</Pill> },
-            { h: 'Magistrate', f: r => <span><Pill>{r.magistrate_decision}</Pill>{r.decided_on && <div className="muted small">{fmtDate(r.decided_on)}</div>}</span> },
-            { h: '', f: r => (
-              <div className="row-actions">
-                {canPrintChl && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'challan', id: r.report_id })}>Print Challan</button>}
-                {!r.forwarded_at && !r.checked_at && btn(canFwdFR, 'Forward (IC Inv)', 'forward', r)}
-                {!r.checked_at && btn(canRevFR, 'Review (DSP Inv)', 'check', r)}
-                {r.checked_at && !r.approved_at && btn(canAppFR, 'Approve (SP/DIG Inv)', 'approve', r, 'btn sm gold')}
-                {r.checked_at && r.magistrate_decision === 'Pending' && btn(canMagDec, 'Magistrate Order', 'decision', r, 'btn sm ghost')}
+            { h: '#', f: r => <span><b>#{r.report_id}</b><div className="muted small">{r.report_stage || 'Complete'}</div></span> },
+            { h: 'Type', k: 'report_type' },
+            { h: 'Police Chain (IO → IC → DSP → SP)', f: r => (
+              <div className="small">
+                <div>1. IO: <b>{r.prepared_by_name}</b> ({fmtDate(r.prepared_at)})</div>
+                <div>2. Fwd: {r.forwarded_at ? `${r.forwarded_by_name} (${fmtDate(r.forwarded_at)})` : <Pill kind="amber">Pending IC Inv</Pill>}</div>
+                <div>3. Rev: {r.checked_at ? `${r.checked_by_name} (${fmtDate(r.checked_at)})` : <Pill kind="grey">Pending DSP Inv</Pill>}</div>
+                <div>4. App: {r.approved_at ? `${r.approved_by_name} (${fmtDate(r.approved_at)})` : <Pill kind="grey">Pending SP/DIG</Pill>}</div>
+              </div>
+            ) },
+            { h: '5–6. Public Prosecutor & Court Filing', f: r => (
+              <div className="small">
+                <Pill kind={r.prosecution_status === 'Filed in Court' ? 'green' : r.prosecution_status === 'Returned for Correction' ? 'red' : r.prosecution_status === 'Under Scrutiny' ? 'amber' : 'blue'}>{r.prosecution_status || 'Not Submitted'}</Pill>
+                {r.prosecutor_name && <div>{r.prosecutor_name}</div>}
+                {r.court_submitted_at && <div><b>Filed:</b> {fmtDate(r.court_submitted_at)} ({r.court_filing_no})</div>}
+              </div>
+            ) },
+            { h: '7. Magistrate', f: r => <span><Pill kind={r.magistrate_decision === 'Accepted' ? 'green' : r.magistrate_decision === 'Rejected' ? 'red' : 'amber'}>{r.magistrate_decision}</Pill>{r.decided_on && <div className="muted small">{fmtDate(r.decided_on)}{r.judicial_order_no ? ` · ${r.judicial_order_no}` : ''}</div>}</span> },
+            { h: '', f: r => {
+              const openRev = prosReviews.find(pr => pr.report_id === r.report_id && pr.status === 'Under Scrutiny');
+              return (
+                <div className="row-actions">
+                  {canPrintChl && <button className="btn sm ghost" onClick={() => setPrintDoc({ type: 'challan', id: r.report_id })}>Print</button>}
+                  {r.is_current && !r.forwarded_at && btn(canFwdFR, 'Forward (IC Inv)', 'forward', r)}
+                  {r.is_current && r.forwarded_at && !r.checked_at && btn(canRevFR, 'Review (DSP Inv)', 'check', r)}
+                  {r.is_current && r.checked_at && !r.approved_at && btn(canAppFR, 'Approve (SP/DIG)', 'approve', r, 'btn sm gold')}
+                  {r.is_current && r.approved_at && r.prosecution_status === 'Not Submitted' && btn(canSubPros, 'Send to Prosecutor', 'submitPros', r, 'btn sm gold')}
+                  {r.is_current && r.prosecution_status === 'Returned for Correction' && btn(canSubPros || canPrepFR, 'Resubmit Fixed', 'resubmitPros', r, 'btn sm gold')}
+                  {r.is_current && openRev && btn(canProsRev, 'Prosecutor Scrutiny', 'prosReview', openRev, 'btn sm gold')}
+                  {r.is_current && r.prosecution_status === 'Accepted for Filing' && btn(canProsFile, 'File in Court', 'fileCourt', r, 'btn sm')}
+                  {r.is_current && r.court_submitted_at && r.magistrate_decision === 'Pending' && btn(canMagDec, 'Magistrate Order', 'decision', r, 'btn sm ghost')}
+                </div>
+              );
+            } }
+          ]} />
+        </Card>
+        <Card title={`Public Prosecutor Scrutiny Audit Trail (PCPSA 2006 s.9 · ${prosReviews.length} cycle(s))`}>
+          <Table rows={prosReviews} empty="No prosecution scrutiny submissions yet." cols={[
+            { h: 'Cycle', f: r => <b>#{r.cycle_no}</b> },
+            { h: 'Prosecutor', f: r => <span><b>{r.prosecutor_name}</b> <span className="muted small">({r.prosecutor_rank})</span></span> },
+            { h: 'Submitted / 3d Due', f: r => <span>{fmtDT(r.submitted_at)}<div className="muted small">Due: {fmtDT(r.scrutiny_due_at)}</div></span> },
+            { h: 'Status', f: r => <Pill kind={r.status === 'Filed in Court' ? 'green' : r.status === 'Returned for Correction' ? 'red' : 'amber'}>{r.status}</Pill> },
+            { h: 'Deficiencies / Corrections / Court Ref', f: r => (
+              <div className="small">
+                {r.deficiencies_note && <div><b>Defects:</b> {r.deficiencies_note}</div>}
+                {r.correction_note && <div><b>Corrections:</b> {r.correction_note}</div>}
+                {r.review_remarks && <div><b>Remarks:</b> {r.review_remarks}</div>}
+                {r.court_filing_no && <div><b>Court Filing:</b> {r.court_filing_no} at {r.court_name} ({fmtDT(r.filed_in_court_at)})</div>}
               </div>
             ) }
           ]} />
-        </Card>)}
+        </Card>
+      </>)}
 
-      {tab === 'Court' && (
+      {tab === 'Court' && (<>
+        <Card title="Certified Judicial Disposition & Trial Record" action={btn(canJudDisp, 'Record Judicial Disposition', 'judicialDisp', null, 'btn sm gold')}>
+          <p className="note" style={{ marginTop: 0 }}>Completing a police investigation never determines guilt. Trial outcomes (Under Trial, Cancelled by Magistrate, Acquitted, Convicted, Disposed by Court) are recorded solely against certified court orders after formal court filing.</p>
+          {c.court_case_no ? (
+            <div className="kv">
+              <div><small>Judicial Status</small><Pill>{c.status_name}</Pill></div>
+              <div><small>Court Case / Order No</small><b>{c.court_case_no}</b></div>
+              <div><small>Court</small><b>{c.judicial_court_name || '-'}</b></div>
+              <div><small>Judgment / Order Date</small>{fmtDate(c.judgment_date)}</div>
+              <div><small>Judgment Summary</small>{c.judgment_summary}</div>
+            </div>
+          ) : <div className="empty">No certified judicial disposition recorded yet.</div>}
+        </Card>
         <Card title="Court Hearings" action={btn(canHearing, 'Schedule Hearing', 'hearing')}>
           <Table rows={d.hearings} empty="No hearings scheduled." cols={[
             { h: 'Date', f: r => <b>{fmtDate(r.hearing_date)}</b> }, { h: 'Court', k: 'court_name' }, { h: 'Purpose', k: 'purpose' },
             { h: 'Status', f: r => <Pill>{r.status}</Pill> }, { h: 'Outcome', k: 'outcome_note', cls: 'small' },
             { h: '', f: r => r.status === 'Scheduled' ? btn(canHearing, 'Record outcome', 'hearingOutcome', r) : '' }
           ]} />
-        </Card>)}
+        </Card>
+      </>)}
 
       {tab === 'Related Cases' && (<>
         <CaseLinkGraph caseId={caseId} />
@@ -681,37 +831,49 @@ export default function CaseDetail({ id, user, perms, activeCode }) {
       {tab === 'Evidence' && <PfsaPanel caseId={caseId} evidence={d.evidence} perms={perms} />}
       {tab === 'Change of Investigation (Art. 18-A)' && (
         <Card
-          title="Change of Investigation Board (Police Order 2002, Article 18-A)"
+          title="Change of Investigation Standing Boards (Police Order 2002, Art. 18A — Lahore Capital City)"
           action={
             <div className="row-actions">
-              <Pill kind={xferData.approved_count >= 3 ? 'red' : 'blue'}>Approved Transfers: {xferData.approved_count} / 3</Pill>
+              <Pill kind={(xferData.decided_tiers || 0) >= 3 ? 'red' : 'blue'}>Review Tiers Used: {xferData.decided_tiers || 0} / 3</Pill>
               {xferData.next_board_level && !xferData.has_pending && (
-                <Pill kind="amber">Next Board: {xferData.next_board_level}</Pill>
+                <Pill kind="amber">Next Tier: {xferData.next_board_level}</Pill>
               )}
-              {!isClosed && !xferData.has_pending && xferData.approved_count < 3 && btn(canReqXfer, '+ Request Change of Investigation', 'requestTransfer', null, 'btn sm gold')}
+              {!isClosed && !xferData.has_pending && (xferData.decided_tiers || 0) < 3 && btn(canReqXfer, '+ Request Change of Investigation', 'requestTransfer', null, 'btn sm gold')}
             </div>
           }
         >
           <p className="note" style={{ marginTop: 0 }}>
-            Under <b>Police Order 2002 Article 18-A</b>, investigation may be changed at most 3 times:
-            <b> 1st</b> by the District Standing Board (<b>SP Investigation</b>, rank ≥ 7),
-            <b> 2nd</b> by the Regional/Capital Board (<b>DIG Investigation</b>, rank ≥ 9), and
-            <b> 3rd</b> only by the Provincial Board (<b>IGP</b>, rank 11). Self-approval is blocked and serious-offence / Murder rank rules are enforced atomically.
+            Under <b>Punjab-amended Police Order 2002 Article 18A (Capital City District Lahore)</b>, each application is deliberated by a 3-member <b>Standing Board</b> before the Competent Authority issues a written speaking order:
+            <b> Tier 1</b> District Standing Board (SP Chair + 2 DSPs) → <b>DIG Investigation</b> (7 working days);
+            <b> Tier 2</b> Regional/Capital Board (SP Chair + 2 SPs) → <b>CCPO Lahore</b> exercising RPO powers (7 working days);
+            <b> Tier 3</b> Provincial Standing Review Board (DIG Chair + 2 SP+) → <b>IGP Punjab</b> (30 days). Escalation follows prior decisions and incoming IO rank must be &ge; outgoing IO rank.
           </p>
           <Table
             rows={xferList}
-            empty="No Change of Investigation requests filed for this case."
+            empty="No Change of Investigation applications filed for this case."
             cols={[
-              { h: 'Transfer #', f: r => <b>#{r.transfer_number}</b> },
-              { h: 'Standing Board', f: r => <Pill kind={r.transfer_number === 3 ? 'red' : r.transfer_number === 2 ? 'amber' : 'blue'}>{r.board_level}</Pill> },
-              { h: 'Requested By', f: r => <span><b>{r.requested_by_party}</b><div className="muted small">Logged by {r.requested_by_name} · {fmtDate(r.requested_at)}</div></span> },
-              { h: 'IO Change', f: r => <span>{r.from_officer_name || 'Unassigned'} → <b>{r.to_officer_name || 'Board to Assign'}</b></span> },
-              { h: 'Reason', k: 'reason', cls: 'small' },
+              { h: 'Tier #', f: r => <b>Tier #{r.transfer_number}</b> },
+              { h: '3-Member Standing Board', f: r => (
+                <div>
+                  <Pill kind={r.transfer_number === 3 ? 'red' : r.transfer_number === 2 ? 'amber' : 'blue'}>{r.board_name || r.board_level}</Pill>
+                  {r.chairperson_name && <div className="muted small">Chair: {r.chairperson_name} · {r.member_1_name}, {r.member_2_name}</div>}
+                  {r.due_by_date && <div className="small">Due: {fmtDate(r.due_by_date)} ({r.statutory_days || 7}d)</div>}
+                </div>
+              ) },
+              { h: 'Board Recommendation', f: r => r.board_recommendation
+                ? <div><Pill kind={r.board_recommendation === 'Recommend Approve' ? 'green' : 'red'}>{r.board_recommendation}</Pill><div className="muted small">{r.board_recommended_by_name}: {r.board_recommendation_note}</div></div>
+                : <Pill kind="amber">Awaiting Board Recommendation</Pill> },
+              { h: 'IO Change', f: r => <span>{r.from_officer_name || 'Unassigned'} ({r.from_officer_rank || '-'}) → <b>{r.to_officer_name || 'Board to Assign'}</b></span> },
               { h: 'Status', f: r => <Pill kind={r.status === 'Approved' ? 'green' : r.status === 'Rejected' ? 'red' : 'amber'}>{r.status}</Pill> },
-              { h: 'Board Order', f: r => r.decided_by_name
+              { h: 'Competent Authority Order', f: r => r.decided_by_name
                 ? <span><b>{r.decided_by_name}</b> ({r.decided_by_rank})<div className="muted small">{fmtDate(r.decided_at)}{r.decision_note ? ' · ' + r.decision_note : ''}</div></span>
-                : <span className="muted small">Awaiting {r.board_level}</span> },
-              { h: '', f: r => r.can_decide ? btn(true, 'Decide (Board)', 'decideTransfer', r, 'btn sm gold') : '' }
+                : <span className="muted small">Awaiting {r.competent_authority_title || r.competent_authority_role}</span> },
+              { h: '', f: r => (
+                <div className="row-actions">
+                  {r.can_recommend && btn(true, 'Board Recommendation', 'recommendTransfer', r, 'btn sm')}
+                  {r.can_decide && btn(true, `Final Order (${r.competent_authority_role})`, 'decideTransfer', r, 'btn sm gold')}
+                </div>
+              ) }
             ]}
           />
         </Card>

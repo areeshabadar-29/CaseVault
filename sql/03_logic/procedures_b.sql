@@ -263,7 +263,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_review_incident
   @case_id                  INT = NULL OUTPUT,
   @station_id               INT = NULL,
   @section_ids              VARCHAR(200) = NULL,
-  @fir_narrative            VARCHAR(1000) = NULL
+  @fir_narrative            VARCHAR(1000) = NULL,
+  @delay_reason             VARCHAR(500) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -282,24 +283,26 @@ BEGIN
     IF @outcome = 'Duplicate' AND @duplicate_of_incident_id IS NULL
       THROW 50143, 'Say which incident this is a duplicate of.', 1;
 
-    -- Check legal sections before changing anything (classification from legal sections, never title)
-    IF @section_ids IS NOT NULL
+    -- Check legal sections before changing anything (classification strictly from legal sections, never complaint title)
+    DECLARE @clean_secs VARCHAR(200) = NULLIF(LTRIM(RTRIM(@section_ids)), '');
+    IF @clean_secs IS NOT NULL
     BEGIN
       IF @outcome <> 'Case Opened'
         THROW 50225, 'Legal sections can only be given when the outcome is Case Opened.', 1;
-      IF EXISTS (SELECT 1 FROM STRING_SPLIT(@section_ids, ',') s
+      IF EXISTS (SELECT 1 FROM STRING_SPLIT(@clean_secs, ',') s
                  WHERE TRY_CAST(LTRIM(RTRIM(s.value)) AS INT) IS NULL
                     OR NOT EXISTS (SELECT 1 FROM legal_sections l
                                    WHERE l.section_id = TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)))
         THROW 50221, 'One of the legal section ids does not exist.', 1;
-      IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@section_ids, ',') s
+      IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@clean_secs, ',') s
                      JOIN legal_sections l ON l.section_id = TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)
                      WHERE l.is_cognizable = 1)
         THROW 50222, 'Every section given is non-cognizable. Police cannot register an FIR for these without a Magistrate''s order. Record it in the daily register (s.155) instead.', 1;
     END
-    ELSE IF @outcome = 'Case Opened' AND EXISTS (SELECT 1 FROM dbo.incident_sections WHERE incident_id = @incident_id)
+    ELSE IF @outcome = 'Case Opened'
     BEGIN
-      -- If sections were already attached by the Reporting Officer, verify at least one is cognizable
+      IF NOT EXISTS (SELECT 1 FROM dbo.incident_sections WHERE incident_id = @incident_id)
+        THROW 50601, 'At least one cognizable legal section (CrPC Second Schedule) must be attached before registering an FIR under CrPC s.154.', 1;
       IF NOT EXISTS (SELECT 1 FROM dbo.incident_sections ins
                      JOIN dbo.legal_sections l ON l.section_id = ins.section_id
                      WHERE ins.incident_id = @incident_id AND l.is_cognizable = 1)
@@ -407,17 +410,19 @@ BEGIN
       FROM firs WITH (UPDLOCK, HOLDLOCK)
       WHERE station_id = @fir_station AND fir_year = YEAR(@fir_time);
 
-      INSERT INTO firs (station_id, incident_id, registered_by, fir_no, registered_at, narrative)
+      DECLARE @clean_delay VARCHAR(500) = NULLIF(LTRIM(RTRIM(@delay_reason)), '');
+      INSERT INTO firs (station_id, incident_id, registered_by, fir_no, registered_at, narrative, delay_reason)
       VALUES (@fir_station, @incident_id, @fir_by, @fir_no, @fir_time,
               ISNULL(NULLIF(LTRIM(RTRIM(@fir_narrative)), ''),
-                     CONCAT('FIR registered under CrPC s.154 on review of incident ', @incident_id, '.')));
+                     CONCAT('FIR registered under CrPC s.154 on review of incident ', @incident_id, '.')),
+              @clean_delay);
       SET @fir_id = SCOPE_IDENTITY();
 
-      IF @section_ids IS NOT NULL
+      IF @clean_secs IS NOT NULL
         INSERT INTO fir_sections (fir_id, section_id)
         SELECT DISTINCT @fir_id, TRY_CAST(LTRIM(RTRIM(s.value)) AS INT)
-        FROM STRING_SPLIT(@section_ids, ',') s;
-      ELSE IF EXISTS (SELECT 1 FROM dbo.incident_sections WHERE incident_id = @incident_id)
+        FROM STRING_SPLIT(@clean_secs, ',') s;
+      ELSE
         INSERT INTO fir_sections (fir_id, section_id)
         SELECT DISTINCT @fir_id, section_id FROM dbo.incident_sections WHERE incident_id = @incident_id;
 
@@ -616,20 +621,28 @@ BEGIN
     IF @old_id = @new_id
       THROW 50184, 'The case already has that status.', 1;
 
-    -- Allowed transitions (legacy 1..6 + Pakistani 7..19; Closed(5) can ONLY move to Reopened(6))
+    -- Separate whole-case status from individual suspect bail status
+    IF @new_id IN (15, 16)
+      THROW 50620, 'Case status cannot be set to Bail Granted or Bail Rejected. Record bail outcomes per individual suspect in bail_records.', 1;
+
+    -- Separate police status transitions from judicial court verdicts
+    IF @new_id IN (24, 25, 26, 27)
+      THROW 50621, 'Judicial outcomes (Cancelled by Magistrate, Acquitted, Convicted, Disposed by Court) cannot be selected as ordinary police status changes. Use sp_record_judicial_disposition with a certified court order.', 1;
+
+    -- Allowed transitions (legacy 1..6 + Pakistani police stages; Closed(5)/terminal court statuses can ONLY move to Reopened(6))
     DECLARE @allowed BIT = 0;
-    IF @old_id = 5 AND @new_id = 6 SET @allowed = 1;
+    IF @old_id IN (5, 24, 25, 26, 27) AND @new_id = 6 SET @allowed = 1;
     ELSE IF @old_id = 1 AND @new_id IN (5, 9) SET @allowed = 1;
     ELSE IF @old_id = 2 AND @new_id IN (3, 4, 5, 11) SET @allowed = 1;
-    ELSE IF @old_id = 3 AND @new_id IN (4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19) SET @allowed = 1;
+    ELSE IF @old_id = 3 AND @new_id IN (4, 5, 11, 12, 13, 14, 17, 18, 19) SET @allowed = 1;
     ELSE IF @old_id = 4 AND @new_id IN (3, 5, 11, 12, 13, 14, 17, 18, 19) SET @allowed = 1;
     ELSE IF @old_id = 6 AND @new_id IN (3, 4, 5, 10, 11, 12, 13, 14, 17, 18, 19) SET @allowed = 1;
     ELSE IF @old_id = 7 AND @new_id IN (8, 5) SET @allowed = 1;
     ELSE IF @old_id = 8 AND @new_id IN (9, 5) SET @allowed = 1;
     ELSE IF @old_id = 9 AND @new_id IN (10, 5) SET @allowed = 1;
     ELSE IF @old_id = 10 AND @new_id IN (11, 3, 4, 5) SET @allowed = 1;
-    ELSE IF @old_id IN (11, 12, 13, 14, 15, 16) AND @new_id IN (4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19) SET @allowed = 1;
-    ELSE IF @old_id = 17 AND @new_id IN (14, 5) SET @allowed = 1;
+    ELSE IF @old_id IN (11, 12, 13, 14, 15, 16) AND @new_id IN (4, 5, 11, 12, 13, 14, 17, 18, 19) SET @allowed = 1;
+    ELSE IF @old_id IN (17, 20, 21, 22, 23) AND @new_id IN (11, 14, 18, 19, 23, 5) SET @allowed = 1;
     ELSE IF @old_id = 18 AND @new_id IN (6, 11, 5) SET @allowed = 1; -- Untraced stays reopenable on new evidence
     ELSE IF @old_id = 19 AND @new_id IN (11, 5) SET @allowed = 1;
 
@@ -641,7 +654,7 @@ BEGIN
     IF @new_id IN (5, 6)
     BEGIN
       IF dbo.fn_officer_can(@changed_by, 'case.close') = 0
-        THROW 50186, 'Only an Active SHO, In-Charge Investigation, DSP Investigation, SP Investigation, or DIG Investigation with case.close permission can close or reopen a case.', 1;
+        THROW 50186, 'Only an Active SHO or SP Investigation with case.close permission can close or reopen a case.', 1;
       IF dbo.fn_officer_can_in_station(@changed_by, 'case.close', @chg_st) = 0
         THROW 50361, 'Scope denied: you cannot close or reopen a case outside your station or sub-division.', 1;
     END
@@ -668,18 +681,21 @@ BEGIN
       IF dbo.fn_case_has_open_evidence(@case_id) = 1
         THROW 50192, 'Case cannot be closed: some evidence has no final disposition.', 1;
       IF NOT EXISTS (SELECT 1 FROM final_reports
-                     WHERE case_id = @case_id AND is_current = 1 AND checked_at IS NOT NULL
+                     WHERE case_id = @case_id AND is_current = 1
+                       AND approved_at IS NOT NULL
+                       AND court_submitted_at IS NOT NULL
+                       AND prosecution_status = 'Filed in Court'
                        AND magistrate_decision <> 'Rejected')
-        THROW 50301, 'Case cannot be closed: it needs a final report reviewed by DSP Investigation / SP Investigation.', 1;
+        THROW 50301, 'Case cannot be closed: it requires an SP/DIG-approved s.173 final report scrutinized by the Public Prosecutor and formally filed in court.', 1;
 
-      -- Cancellation / Untraced recommendation does not close by itself: Magistrate decision must be Accepted
+      -- Cancellation / Untraced / Insufficient Evidence reports require a recorded Magistrate Acceptance before closing
       IF (@old_id IN (18, 19)
           OR EXISTS (SELECT 1 FROM final_reports
                      WHERE case_id = @case_id AND is_current = 1
-                       AND report_type IN ('Cancellation', 'Cancellation Recommended')))
+                       AND report_type IN ('Cancellation', 'Cancellation Recommended', 'Untraced', 'Insufficient Evidence', 'Insufficient Evidence Against a Suspect')))
          AND NOT EXISTS (SELECT 1 FROM final_reports
                          WHERE case_id = @case_id AND is_current = 1 AND magistrate_decision = 'Accepted')
-        THROW 50365, 'Cancellation or Untraced recommendations require a recorded Magistrate decision (Accepted) before closing the case.', 1;
+        THROW 50365, 'Cancellation, Untraced, or Insufficient Evidence closure requires a recorded Magistrate Acceptance order first.', 1;
 
       IF EXISTS (SELECT 1 FROM custody_records c JOIN case_participants p ON p.participant_id = c.participant_id
                  WHERE p.case_id = @case_id AND c.status = 'In Custody')

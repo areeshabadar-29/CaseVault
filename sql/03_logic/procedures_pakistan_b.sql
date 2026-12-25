@@ -176,6 +176,11 @@ BEGIN
     VALUES (@case_id, @participant_id, @bail_type, @court_id, @application_date, 'Pending', @conditions_note, @recorded_by);
     SET @bail_id = SCOPE_IDENTITY();
 
+    -- Track pending bail on the individual suspect (never modifies whole-case status)
+    UPDATE dbo.suspect_details
+    SET bail_state = 'Pending'
+    WHERE participant_id = @participant_id AND bail_state = 'None';
+
     INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
     VALUES (@case_id, @recorded_by, NULL, NULL, CONCAT(@bail_type, ' bail application recorded (awaiting court decision).'));
 
@@ -191,12 +196,16 @@ END;
 GO
 
 -- 4. sp_record_bail_decision: records the court's bail outcome (Granted or Rejected). Allowed even for Murder.
+-- Syncs individual suspect_details.bail_state without changing whole-case status.
 CREATE OR ALTER PROCEDURE dbo.sp_record_bail_decision
   @bail_id         INT,
   @decision        VARCHAR(20),
   @recorded_by     INT,
   @decided_on      DATE = NULL,
-  @conditions_note VARCHAR(500) = NULL
+  @conditions_note VARCHAR(500) = NULL,
+  @court_order_no  VARCHAR(60)  = NULL,
+  @surety_amount   DECIMAL(14,2) = NULL,
+  @judge_name      VARCHAR(120) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -205,10 +214,13 @@ BEGIN
   BEGIN TRY
     IF @decision IS NULL OR @decision NOT IN ('Granted', 'Rejected')
       THROW 50374, 'Court bail decision must be Granted or Rejected.', 1;
+    IF @surety_amount IS NOT NULL AND @surety_amount < 0
+      THROW 50374, 'Surety bond amount cannot be negative.', 1;
 
     BEGIN TRANSACTION;
-    DECLARE @case_id INT, @current VARCHAR(20), @app_date DATE, @bail_type VARCHAR(20);
-    SELECT @case_id = case_id, @current = decision, @app_date = application_date, @bail_type = bail_type
+    DECLARE @case_id INT, @part_id INT, @current VARCHAR(20), @app_date DATE, @bail_type VARCHAR(20);
+    SELECT @case_id = case_id, @part_id = participant_id, @current = decision,
+           @app_date = application_date, @bail_type = bail_type
     FROM dbo.bail_records WITH (UPDLOCK, HOLDLOCK)
     WHERE bail_id = @bail_id;
 
@@ -229,13 +241,27 @@ BEGIN
     UPDATE dbo.bail_records
     SET decision = @decision,
         decided_on = @decided_on,
-        conditions_note = COALESCE(NULLIF(LTRIM(RTRIM(@conditions_note)), ''), conditions_note)
+        conditions_note = COALESCE(NULLIF(LTRIM(RTRIM(@conditions_note)), ''), conditions_note),
+        court_order_no  = COALESCE(NULLIF(LTRIM(RTRIM(@court_order_no)), ''), court_order_no),
+        surety_amount   = COALESCE(@surety_amount, surety_amount),
+        judge_name      = COALESCE(NULLIF(LTRIM(RTRIM(@judge_name)), ''), judge_name),
+        bail_bond_verified_at = CASE WHEN @decision = 'Granted' THEN SYSDATETIME() ELSE bail_bond_verified_at END
     WHERE bail_id = @bail_id;
 
-    -- Note: Bail status is recorded in bail_records and does NOT overwrite the investigation status automatically.
+    -- Update ONLY this individual suspect's bail_state (never modifies whole-case status or other suspects)
+    UPDATE dbo.suspect_details
+    SET bail_state = CASE
+          WHEN @decision = 'Granted' AND @bail_type = 'Pre-arrest'  THEN 'Pre-arrest Granted'
+          WHEN @decision = 'Granted' AND @bail_type = 'Post-arrest' THEN 'Post-arrest Granted'
+          ELSE 'Rejected'
+        END
+    WHERE participant_id = @part_id;
+
     INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
     VALUES (@case_id, @recorded_by, NULL, NULL,
-            CONCAT('Court outcome recorded for ', @bail_type, ' bail #', @bail_id, ': ', @decision, '. ', ISNULL(@conditions_note, '')));
+            CONCAT('Court outcome recorded for ', @bail_type, ' bail #', @bail_id, ': ', @decision,
+                   CASE WHEN @court_order_no IS NOT NULL THEN ' (Order ' + @court_order_no + ')' ELSE '' END,
+                   '. ', ISNULL(@conditions_note, '')));
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @recorded_by);
     EXEC dbo.sp_write_audit @user_id, 'RECORD_BAIL_DECISION', 'bail_records', @bail_id;

@@ -112,6 +112,7 @@ CREATE OR ALTER VIEW dbo.v_bail_register AS
 SELECT b.bail_id, b.case_id, b.participant_id, p.full_name AS accused_name,
        b.bail_type, b.court_id, ct.court_name, ct.court_type,
        b.application_date, b.decision, b.decided_on, b.conditions_note,
+       b.court_order_no, b.surety_amount, b.judge_name, b.bail_bond_verified_at,
        b.recorded_by, rec.full_name AS recorded_by_name, b.recorded_at,
        co.fir_label, co.category_name, co.station_id, co.station_name, co.sub_division_id, co.district_id
 FROM dbo.bail_records b
@@ -122,11 +123,13 @@ JOIN dbo.officers rec         ON rec.officer_id = b.recorded_by
 LEFT JOIN dbo.v_case_overview co ON co.case_id = b.case_id;
 GO
 
--- 5. Statements (CrPC s.161 / s.164) view
+-- 5. Statements (CrPC s.161 Police IO vs s.164 Judicial Magistrate) view
 CREATE OR ALTER VIEW dbo.v_statements_s161 AS
 SELECT s.statement_id, cp.case_id, s.participant_id, p.full_name AS participant_name, cp.role_in_case,
-       s.section_ref, s.statement_type, s.court_id, ct.court_name, s.magistrate_name,
-       s.recorded_by, o.full_name AS recorded_by_name, r.rank_name AS recorded_by_rank,
+       s.section_ref, s.statement_type, s.recorded_by_authority, s.court_id, ct.court_name,
+       s.magistrate_name, s.magistrate_order_ref,
+       s.recorded_by, COALESCE(s.logged_by_officer_id, s.recorded_by) AS logged_by_officer_id,
+       o.full_name AS recorded_by_name, r.rank_name AS recorded_by_rank,
        s.recorded_at, COALESCE(s.summary, LEFT(CAST(s.statement_text AS VARCHAR(MAX)), 500)) AS summary,
        s.statement_text,
        co.station_id, co.station_name, co.sub_division_id, co.district_id
@@ -249,18 +252,18 @@ LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
 WHERE w.open_cases >= 5
 
 UNION ALL
--- 7f. Overdue Challan (open case, no current Challan report, past challan_due_at)
+-- 7f. Overdue Challan (open case, not yet filed in court via Public Prosecutor, past challan_due_at)
 SELECT CAST('OVERDUE_CHALLAN' AS VARCHAR(30)),
        CAST('High' AS VARCHAR(15)),
        ps.station_id, ps.station_name, sd.sub_division_id, sd.sub_division_name, sd.district_id,
        CAST('cases' AS VARCHAR(30)),
        c.case_id,
        c.case_id,
-       CAST('In-charge Investigation' AS VARCHAR(40)),
-       CAST(CONCAT('Case #', c.case_id, ' (FIR ', f.fir_no, '/', f.fir_year, ') challan past due since ',
+       CAST('In-Charge Investigation' AS VARCHAR(40)),
+       CAST(CONCAT('Case #', c.case_id, ' (FIR ', f.fir_no, '/', f.fir_year, ') challan not filed in court since due date ',
                    CONVERT(VARCHAR(10), c.challan_due_at, 23), ' (',
                    DATEDIFF(DAY, CAST(c.challan_due_at AS DATE), CAST(SYSDATETIME() AS DATE)),
-                   'd overdue). In-charge Investigation to review IO progress.') AS VARCHAR(400)),
+                   'd overdue). In-Charge Investigation to expedite filing.') AS VARCHAR(400)),
        c.challan_due_at
 FROM dbo.cases c
 JOIN dbo.case_incidents ci     ON ci.case_id = c.case_id AND ci.link_type = 'Original'
@@ -268,13 +271,55 @@ JOIN dbo.incidents i           ON i.incident_id = ci.incident_id
 JOIN dbo.firs f                ON f.incident_id = i.incident_id
 JOIN dbo.police_stations ps    ON ps.station_id = i.station_id
 LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
-WHERE c.status_id <> 5
+WHERE c.status_id NOT IN (5, 24, 25, 26, 27)
   AND c.challan_due_at IS NOT NULL
   AND CAST(SYSDATETIME() AS DATE) > CAST(c.challan_due_at AS DATE)
   AND NOT EXISTS (
     SELECT 1 FROM dbo.final_reports fr
-    WHERE fr.case_id = c.case_id AND fr.is_current = 1 AND fr.report_type = 'Challan'
-  );
+    WHERE fr.case_id = c.case_id AND fr.is_current = 1 AND fr.court_submitted_at IS NOT NULL
+  )
+
+UNION ALL
+-- 7g. Public Prosecutor scrutiny overdue (>3 days under PCPSA 2006 s.9(5))
+SELECT CAST('PROSECUTION_OVERDUE' AS VARCHAR(30)),
+       CAST('High' AS VARCHAR(15)),
+       ps.station_id, ps.station_name, sd.sub_division_id, sd.sub_division_name, sd.district_id,
+       CAST('prosecution_reviews' AS VARCHAR(30)),
+       pr.review_id,
+       pr.case_id,
+       CAST('Public Prosecutor' AS VARCHAR(40)),
+       CAST(CONCAT('Report #', pr.report_id, ' (Case #', pr.case_id, ') pending scrutiny with ', p.full_name,
+                   ' past 3-day PCPSA 2006 s.9(5) deadline (due ', CONVERT(VARCHAR(10), pr.scrutiny_due_at, 23), ').') AS VARCHAR(400)),
+       pr.scrutiny_due_at
+FROM dbo.prosecution_reviews pr
+JOIN dbo.prosecutors p         ON p.prosecutor_id = pr.prosecutor_id
+JOIN dbo.case_incidents ci     ON ci.case_id = pr.case_id AND ci.link_type = 'Original'
+JOIN dbo.incidents i           ON i.incident_id = ci.incident_id
+JOIN dbo.police_stations ps    ON ps.station_id = i.station_id
+LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+WHERE pr.status = 'Under Scrutiny'
+  AND SYSDATETIME() > pr.scrutiny_due_at
+
+UNION ALL
+-- 7h. Article 18A Standing Board transfer past statutory 7/7/30-day deadline
+SELECT CAST('ART18A_OVERDUE' AS VARCHAR(30)),
+       CAST('High' AS VARCHAR(15)),
+       ps.station_id, ps.station_name, sd.sub_division_id, sd.sub_division_name, sd.district_id,
+       CAST('investigation_transfers' AS VARCHAR(30)),
+       t.transfer_id,
+       t.case_id,
+       CAST(ISNULL(t.competent_authority_role, 'DIG_INV') AS VARCHAR(40)),
+       CAST(CONCAT('Art. 18A Transfer #', t.transfer_id, ' (Tier ', t.transfer_number, ', Case #', t.case_id,
+                   ') past statutory decision due date ', CONVERT(VARCHAR(10), t.due_by_date, 23), '.') AS VARCHAR(400)),
+       CAST(t.due_by_date AS DATETIME2(0))
+FROM dbo.investigation_transfers t
+JOIN dbo.case_incidents ci     ON ci.case_id = t.case_id AND ci.link_type = 'Original'
+JOIN dbo.incidents i           ON i.incident_id = ci.incident_id
+JOIN dbo.police_stations ps    ON ps.station_id = i.station_id
+LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+WHERE t.status = 'Pending'
+  AND t.due_by_date IS NOT NULL
+  AND CAST(SYSDATETIME() AS DATE) > t.due_by_date;
 GO
 
 -- 8. Lahore Crime Hotspots view (feeds GET /api/hotspots)

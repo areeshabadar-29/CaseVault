@@ -4,6 +4,8 @@ import { api } from '../api';
 import { Card, Table, Pill, FormModal, Confirm, useData, Loading, fmtDate, fmtDT } from '../ui';
 import { ReportIncidentModal } from './Incidents';
 import { CnicCheck } from './WarrantsPO';
+import { PfsaQueue } from './PfsaPanel';
+import PrintDocuments from '../PrintDocuments';
 
 const Bars = ({ items, label, value }) => {
   const max = Math.max(1, ...items.map(i => i[value] || 0));
@@ -21,44 +23,72 @@ const opts = (list, v, l) => (list || []).map(x => ({ value: x[v], label: typeof
 function PendingTransfersCard({ officers, boardLabel, onDecided }) {
   const q = useData('/transfers/pending');
   const [active, setActive] = useState(null);
+  const [recActive, setRecActive] = useState(null);
   const rows = q.data || [];
-  const actionable = rows.filter(r => r.can_decide);
+  const actionable = rows.filter(r => r.can_recommend || r.can_decide);
 
   return (
     <>
       <Card
-        title={`Pending Change of Investigation Board Queue — Art. 18-A (${actionable.length} actionable / ${rows.length} pending)`}
+        title={`Article 18A Standing Board & Transfer Queue (${actionable.length} actionable / ${rows.length} pending)`}
         action={<Pill kind={actionable.length > 0 ? 'amber' : 'green'}>{boardLabel}</Pill>}
       >
-        {q.loading && !q.data ? <div className="empty">Loading Art. 18-A queue...</div> : (
+        {q.loading && !q.data ? <div className="empty">Loading Art. 18A queue...</div> : (
           <Table
             rows={rows}
-            empty="No pending Article 18-A Change of Investigation petitions."
+            empty="No pending Article 18A Change of Investigation petitions."
             cols={[
               { h: 'Case / FIR', f: r => <span><a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a><div className="muted small">{r.fir_label ? `FIR ${r.fir_label}` : r.category_name}</div></span> },
               { h: 'Station', k: 'station_name' },
-              { h: 'Transfer & Board', f: r => <span><b>#{r.transfer_number}</b> <Pill kind={r.transfer_number === 3 ? 'red' : r.transfer_number === 2 ? 'amber' : 'blue'}>{r.board_level}</Pill></span> },
-              { h: 'Party & Reason', f: r => <span><b>{r.requested_by_party}</b><div className="muted small">{r.reason}</div></span> },
-              { h: 'Outgoing → Proposed IO', f: r => <span>{r.from_officer_name || 'Unassigned'} → <b>{r.to_officer_name || 'Select on approval'}</b></span> },
-              { h: '', f: r => r.can_decide
-                ? <button className="btn sm gold" onClick={() => setActive(r)}>Decide (Board)</button>
-                : <span className="muted small">Requires {r.board_level}</span> }
+              { h: 'Tier & Standing Board', f: r => (
+                <span>
+                  <b>Tier #{r.transfer_number}</b> <Pill kind={r.transfer_number === 3 ? 'red' : r.transfer_number === 2 ? 'amber' : 'blue'}>{r.board_name || r.board_level}</Pill>
+                  {r.chairperson_name && <div className="muted small">Chair: {r.chairperson_name} · Members: {r.member_1_name}, {r.member_2_name}</div>}
+                  {r.due_by_date && <div className="small">{r.is_overdue ? <Pill kind="red">OVERDUE ({fmtDate(r.due_by_date)})</Pill> : `Due ${fmtDate(r.due_by_date)} (${r.statutory_days || 7}d)`}</div>}
+                </span>
+              ) },
+              { h: 'Board Recommendation', f: r => r.board_recommendation
+                ? <span><Pill kind={r.board_recommendation === 'Recommend Approve' ? 'green' : 'red'}>{r.board_recommendation}</Pill><div className="muted small">{r.board_recommended_by_name}</div></span>
+                : <Pill kind="amber">Awaiting Board Deliberation</Pill> },
+              { h: 'Outgoing → Proposed IO', f: r => <span>{r.from_officer_name || 'Unassigned'} ({r.from_officer_rank || '-'}) → <b>{r.to_officer_name || 'Select on approval'}</b></span> },
+              { h: '', f: r => (
+                <div className="row-actions">
+                  {r.can_recommend && <button className="btn sm" onClick={() => setRecActive(r)}>Record Recommendation</button>}
+                  {r.can_decide && <button className="btn sm gold" onClick={() => setActive(r)}>Final Order ({r.competent_authority_role})</button>}
+                  {!r.can_recommend && !r.can_decide && <span className="muted small">{r.board_recommendation ? `Awaiting ${r.competent_authority_title || r.competent_authority_role}` : `Awaiting ${r.board_name || r.board_level}`}</span>}
+                </div>
+              ) }
             ]}
           />
         )}
       </Card>
+      {recActive && (
+        <FormModal
+          title={`Standing Board Recommendation — Case ${recActive.case_id} (Tier #${recActive.transfer_number})`}
+          sub={`${recActive.board_name || recActive.board_level} · Chair: ${recActive.chairperson_name}. Written board recommendation is required before ${recActive.competent_authority_title || recActive.competent_authority_role} issues the final speaking order.`}
+          submit="Record Recommendation"
+          initial={{ recommendation: 'Recommend Approve' }}
+          fields={[
+            { name: 'recommendation', label: 'Standing Board Recommendation', type: 'select', required: true,
+              options: [{ value: 'Recommend Approve', label: 'Recommend Approve — Transfer Investigation' }, { value: 'Recommend Reject', label: 'Recommend Reject — Retain Current IO' }] },
+            { name: 'recommendation_note', label: 'Written Standing Board Findings *', type: 'textarea', required: true }
+          ]}
+          onSubmit={v => api('/transfers/' + recActive.transfer_id + '/recommend', { method: 'POST', body: v })}
+          onClose={ok => { setRecActive(null); if (ok) { q.reload(); onDecided && onDecided(); } }}
+        />
+      )}
       {active && (
         <FormModal
-          title={`Art. 18-A Standing Board Order — Case ${active.case_id} (Transfer #${active.transfer_number})`}
-          sub={`Board: ${active.board_level} · Requested by ${active.requested_by_party} (${active.requested_by_name}). On Approved, Primary IO transfers atomically.`}
-          submit="Record Board Order"
+          title={`Competent Authority Speaking Order — Case ${active.case_id} (Tier #${active.transfer_number})`}
+          sub={`Authority: ${active.competent_authority_title || active.competent_authority_role} · Board recommended: ${active.board_recommendation}. Incoming IO rank must be >= outgoing IO rank.`}
+          submit="Issue Final Order"
           initial={{ decision: 'Approved', to_officer_id: active.to_officer_id || '' }}
           fields={[
-            { name: 'decision', label: 'Board Decision', type: 'select', required: true,
-              options: [{ value: 'Approved', label: 'Approved — Transfer Primary IO' }, { value: 'Rejected', label: 'Rejected — Retain Current IO' }] },
-            { name: 'to_officer_id', label: 'Incoming Primary IO (required if Approved)', type: 'select',
+            { name: 'decision', label: 'Final Speaking Order', type: 'select', required: true,
+              options: [{ value: 'Approved', label: 'Approved — Atomically Transfer Primary IO' }, { value: 'Rejected', label: 'Rejected — Retain Current IO' }] },
+            { name: 'to_officer_id', label: 'Incoming Primary IO (required if Approved; rank >= outgoing IO)', type: 'select',
               options: opts((officers || []).filter(o => o.duty_status === 'Active' && o.rank_level >= 3 && o.officer_id !== active.from_officer_id), 'officer_id', o => `${o.full_name} (${o.rank_code} · ${o.branch} · ${o.station_name})`) },
-            { name: 'decision_note', label: 'Official Standing Board Order Note', type: 'textarea', required: true }
+            { name: 'decision_note', label: 'Official Speaking Order & Written Reasons *', type: 'textarea', required: true }
           ]}
           onSubmit={v => api('/transfers/' + active.transfer_id + '/decide', { method: 'POST', body: v })}
           onClose={ok => { setActive(null); if (ok) { q.reload(); onDecided && onDecided(); } }}
@@ -108,30 +138,30 @@ function ChallanSlaWidget() {
     >
       <div className="cv-sla-grid">
         <div className="cv-sla-box sla-green">
-          <small>Submitted On Time (≤14d)</small>
+          <small>Filed in Court On Time (≤14d)</small>
           <b>{sm.submitted_on_time || 0}</b>
         </div>
         <div className="cv-sla-box sla-blue">
-          <small>Open On Track (≤14d)</small>
-          <b>{sm.open_on_track || 0}</b>
+          <small>Prosecutor Scrutiny / Open ≤14d</small>
+          <b>{(sm.under_prosecution || 0) + (sm.open_on_track || 0)}</b>
         </div>
         <div className="cv-sla-box sla-amber">
-          <small>Interim Window (15–17d)</small>
-          <b>{sm.interim_window || 0}</b>
+          <small>Interim (15–17d) / Returned</small>
+          <b>{(sm.interim_window || 0) + (sm.returned_prosecutor || 0)}</b>
         </div>
         <div className="cv-sla-box sla-orange">
-          <small>Submitted Late (&gt;14d)</small>
+          <small>Filed in Court Late (&gt;14d)</small>
           <b>{sm.submitted_late || 0}</b>
         </div>
         <div className="cv-sla-box sla-red">
-          <small>Overdue (&gt;17d)</small>
+          <small>Overdue (&gt;17d Unfiled)</small>
           <b>{sm.overdue || 0}</b>
         </div>
       </div>
 
       <div className="cv-sla-bar-wrap">
         <div className="small muted" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-          <span>Total FIR Cases Tracked: <b>{sm.total_cases || 0}</b> · Final Reports Submitted: <b>{sm.submitted_total || 0}</b></span>
+          <span>Total FIR Cases Tracked: <b>{sm.total_cases || 0}</b> · Actually Filed in Court: <b>{sm.submitted_total || 0}</b> · Under Prosecutor Scrutiny: <b>{sm.under_prosecution || 0}</b></span>
           <span>Overall On-Track + On-Time: <b>{sm.compliance_pct || 0}%</b></span>
         </div>
         <div className="cv-sla-bar">
@@ -782,11 +812,11 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           <div className="card kpi" style={{ marginBottom: 0 }}><small><T>High / Critical Open</T></small><b>{(d.highPriorityCases || []).length}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small><T>Active Flags</T></small><b>{k.active_flags}</b></div>
         </div>
-        {['SP_INV', 'DIG_INV'].includes(code) && (
+        {['DSP_INV', 'SP_INV', 'DIG_INV'].includes(code) && (
           <PendingTransfersCard
             officers={L.officers}
-            boardLabel={code === 'DIG_INV' ? 'Regional/Capital Board (1st & 2nd)' : 'District Standing Board (1st Transfer)'}
-            onDecided={() => { setMsg('Article 18-A Standing Board decision saved and Primary IO updated.'); s.reload(); }}
+            boardLabel={code === 'DIG_INV' ? 'Tier-1 Competent Authority (DIG Inv)' : code === 'SP_INV' ? 'Standing Board Member / Chair (SP Inv)' : 'Standing Board Member (DSP Inv)'}
+            onDecided={() => { setMsg('Article 18A Standing Board action recorded.'); s.reload(); }}
           />
         )}
         <ChallanSlaWidget />
@@ -802,18 +832,19 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           </Card>
         )}
         {!isOpsCmd && canActFR && (
-          <Card title={isInvSP ? 'Final Reports Awaiting SP / DIG Investigation Approval or DSP Investigation Review' : 'Final Reports Waiting for DSP Investigation Review'}>
-            <Table rows={isInvSP ? [...awaitingSP, ...awaitingDSP] : awaitingDSP} empty="No final reports pending action." cols={[
+          <Card title={isInvSP ? 'Final Reports Awaiting SP/DIG Approval, DSP Review, or Prosecutor Submission' : 'Final Reports Waiting for DSP Investigation Review'}>
+            <Table rows={isInvSP ? (d.reportsQueue || []).filter(r => r.forwarded_at && r.prosecution_status === 'Not Submitted') : awaitingDSP.filter(r => r.forwarded_at)} empty="No final reports pending action." cols={[
               { h: 'Case', f: r => <a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a> },
               { h: 'Station', k: 'station_name' },
-              { h: 'Type', k: 'report_type' },
+              { h: 'Stage & Type', f: r => <span>{r.report_stage || 'Complete'} {r.report_type}</span> },
               { h: 'Prepared (IO)', k: 'prepared_by_name' },
-              { h: 'Forwarded (IC Inv)', f: r => r.forwarded_by_name || <Pill kind="grey">Direct</Pill> },
+              { h: 'Forwarded (IC Inv)', f: r => r.forwarded_by_name || <Pill kind="red">Not Forwarded</Pill> },
               { h: 'State', f: r => <Pill kind="amber">{r.report_state}</Pill> },
               { h: '', f: r => (
                 <div className="row-actions">
-                  {!r.checked_at && has('finalreport.review') && <button className="btn sm" onClick={() => setModal({ k: 'chk', row: r })}>Review (DSP Inv)</button>}
+                  {r.forwarded_at && !r.checked_at && has('finalreport.review') && <button className="btn sm" onClick={() => setModal({ k: 'chk', row: r })}>Review (DSP Inv)</button>}
                   {r.checked_at && !r.approved_at && has('finalreport.approve') && <button className="btn sm gold" onClick={() => setModal({ k: 'app', row: r })}>Approve (SP/DIG Inv)</button>}
+                  {r.approved_at && r.prosecution_status === 'Not Submitted' && has('prosecution.submit') && <button className="btn sm" onClick={() => setModal({ k: 'subPros', row: r })}>Send to Prosecutor</button>}
                 </div>
               ) }
             ]} />
@@ -862,6 +893,18 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             onYes={() => api('/final-reports/' + modal.row.report_id + '/approve', { method: 'POST', body: {} })}
             onClose={ok => done(ok, 'Final report approved by SP / DIG Investigation.')} />
         )}
+        {modal?.k === 'subPros' && (
+          <FormModal title={`Submit Report #${modal.row.report_id} to Public Prosecutor`}
+            sub={`Case ${modal.row.case_id} (${modal.row.report_type}) — statutory scrutiny under Punjab Criminal Prosecution Service Act, 2006 s.9 (3-day window).`}
+            submit="Submit to Prosecutor"
+            initial={{ prosecutor_id: (L.prosecutors && L.prosecutors[0]?.prosecutor_id) || 1 }}
+            fields={[
+              { name: 'prosecutor_id', label: 'Assigned Public Prosecutor (ADPP / DDPP)', type: 'select', required: true,
+                options: opts(L.prosecutors || [], 'prosecutor_id', p => `${p.full_name} (${p.prosecutor_rank} · ${p.office_name})`) }
+            ]}
+            onSubmit={v => api('/final-reports/' + modal.row.report_id + '/submit-prosecution', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Approved final report submitted to Public Prosecutor for scrutiny.')} />
+        )}
       </>
     );
   }
@@ -892,11 +935,11 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
           <div className="card kpi" style={{ marginBottom: 0 }}><small><T>In Custody</T></small><b>{k.in_custody}</b></div>
           <div className="card kpi" style={{ marginBottom: 0 }}><small><T>District Flags</T></small><b>{k.active_flags}</b></div>
         </div>
-        {code === 'IGP' && (
+        {['CPO', 'DIG_OPS', 'IGP'].includes(code) && (
           <PendingTransfersCard
             officers={L.officers}
-            boardLabel="Provincial Standing Board (3rd Transfer)"
-            onDecided={() => { setMsg('Provincial Board (IGP) Article 18-A decision recorded.'); s.reload(); }}
+            boardLabel={code === 'IGP' ? 'Tier-3 Competent Authority (IGP Punjab)' : code === 'CPO' ? 'Tier-2 Competent Authority (CCPO Lahore / RPO Powers)' : 'Tier-3 Standing Review Board Chair (DIG Ops)'}
+            onDecided={() => { setMsg('Article 18A Standing Board action recorded.'); s.reload(); }}
           />
         )}
         <ChallanSlaWidget />
@@ -919,6 +962,94 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             { h: 'Table', k: 'table_name' }, { h: 'Record', k: 'record_id' }, { h: 'When', f: r => fmtDT(r.logged_at) }
           ]} />
         </Card>
+      </>
+    );
+  }
+
+  // ---- 10b. PUBLIC PROSECUTOR (ADPP / DDPP / DPP — PCPSA 2006 s.9 & s.10) ----
+  if (code === 'PROSECUTOR') {
+    const pq = d.prosecutionQueue || [];
+    const underScrutiny = pq.filter(x => x.status === 'Under Scrutiny');
+    const overdue = underScrutiny.filter(x => x.is_scrutiny_overdue);
+    const accepted = pq.filter(x => x.status === 'Accepted for Filing');
+    const returned = pq.filter(x => x.status === 'Returned for Correction');
+    const filed = pq.filter(x => x.status === 'Filed in Court');
+    return (
+      <>
+        {msg && <div className="ok">{msg}</div>}
+        <HeaderCard
+          subtitle="Punjab Criminal Prosecution Service (PCPSA 2006 s.9 & s.10): independently scrutinize approved s.173 police reports within 3 days, return defective challans for correction, formally file accepted reports in competent courts, and record court outcomes."
+          actions={<a className="btn sm" href="#/cases">Browse Case Files</a>}
+        />
+        <div className="grid g5" style={{ marginBottom: 18 }}>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Pending 3-Day Scrutiny</small><b>{underScrutiny.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Overdue (&gt;72h PCPSA)</small><b>{overdue.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Accepted — To File</small><b>{accepted.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Returned for Correction</small><b>{returned.length}</b></div>
+          <div className="card kpi" style={{ marginBottom: 0 }}><small>Filed in Court</small><b>{filed.length}</b></div>
+        </div>
+        <Card title="Public Prosecutor Scrutiny & Court Filing Queue (PCPSA 2006)">
+          <Table rows={pq} empty="No police reports currently in the prosecution scrutiny queue." cols={[
+            { h: 'Case / FIR', f: r => <span><a className="link" href={'#/case/' + r.case_id}><b>Case {r.case_id}</b></a><div className="muted small">FIR {r.fir_label || '-'} · {r.station_name}</div></span> },
+            { h: 'Report & Cycle', f: r => <span><b>{r.report_stage || 'Complete'} {r.report_type}</b><div className="muted small">Report #{r.report_id} · Cycle #{r.cycle_no}</div></span> },
+            { h: 'Sections & Offence', f: r => <span>{r.category_name}<div className="muted small">{r.sections || '-'}</div></span> },
+            { h: '3-Day Statutory Clock', f: r => r.status === 'Under Scrutiny'
+              ? <Pill kind={r.is_scrutiny_overdue ? 'red' : r.hours_to_scrutiny_due <= 24 ? 'amber' : 'blue'}>{r.is_scrutiny_overdue ? 'OVERDUE (>3d)' : `${r.hours_to_scrutiny_due}h left`}</Pill>
+              : <span className="muted small">{fmtDate(r.reviewed_at || r.filed_in_court_at)}</span> },
+            { h: 'Scrutiny Status', f: r => (
+              <div>
+                <Pill kind={r.status === 'Filed in Court' ? 'green' : r.status === 'Returned for Correction' ? 'red' : r.status === 'Accepted for Filing' ? 'blue' : 'amber'}>{r.status}</Pill>
+                {r.court_filing_no && <div className="small">Ref: <b>{r.court_filing_no}</b></div>}
+                {r.deficiencies_note && <div className="muted small">Defects: {r.deficiencies_note}</div>}
+              </div>
+            ) },
+            { h: '', f: r => (
+              <div className="row-actions">
+                {r.status === 'Under Scrutiny' && has('prosecution.review') && (
+                  <>
+                    <button className="btn sm gold" onClick={() => setModal({ k: 'prosAccept', row: r })}>Accept</button>
+                    <button className="btn sm ghost" onClick={() => setModal({ k: 'prosReturn', row: r })}>Return</button>
+                  </>
+                )}
+                {r.status === 'Accepted for Filing' && has('prosecution.file_court') && (
+                  <button className="btn sm" onClick={() => setModal({ k: 'prosFile', row: r })}>File in Court</button>
+                )}
+              </div>
+            ) }
+          ]} />
+        </Card>
+        {modal?.k === 'prosAccept' && (
+          <FormModal title={`Accept Report #${modal.row.report_id} for Court Filing`}
+            sub={`Case ${modal.row.case_id} (${modal.row.report_type}, Cycle #${modal.row.cycle_no}) — confirms legal scrutiny completed under PCPSA 2006 s.9.`}
+            submit="Accept for Filing"
+            fields={[{ name: 'review_remarks', label: 'Prosecutor Scrutiny Remarks (optional)', type: 'textarea' }]}
+            onSubmit={v => api('/prosecution/' + modal.row.review_id + '/review', { method: 'POST', body: { decision: 'Accepted for Filing', review_remarks: v.review_remarks } })}
+            onClose={ok => done(ok, 'Report accepted for formal filing in court.')} />
+        )}
+        {modal?.k === 'prosReturn' && (
+          <FormModal title={`Return Report #${modal.row.report_id} for Correction (PCPSA s.9(5))`}
+            sub={`Case ${modal.row.case_id} (${modal.row.report_type}, Cycle #${modal.row.cycle_no}) — specify statutory defects for Investigation Officer to rectify.`}
+            submit="Return for Correction"
+            fields={[
+              { name: 'deficiencies_note', label: 'Specific Legal / Evidentiary Deficiencies *', type: 'textarea', required: true },
+              { name: 'review_remarks', label: 'Additional Directions (optional)', type: 'textarea' }
+            ]}
+            onSubmit={v => api('/prosecution/' + modal.row.review_id + '/review', { method: 'POST', body: { decision: 'Returned for Correction', ...v } })}
+            onClose={ok => done(ok, 'Report returned to Investigation Wing for correction.')} />
+        )}
+        {modal?.k === 'prosFile' && (
+          <FormModal title={`File Report #${modal.row.report_id} in Competent Court`}
+            sub={`Case ${modal.row.case_id} (${modal.row.report_stage || 'Complete'} ${modal.row.report_type}) — records official court institution timestamp and filing number.`}
+            submit="File in Court"
+            initial={{ court_id: (L.courts && L.courts[0]?.court_id) || 1, court_filing_no: `DPP-LHR-${new Date().getFullYear()}-${String(modal.row.report_id).padStart(4, '0')}` }}
+            fields={[
+              { name: 'court_id', label: 'Competent Court', type: 'select', required: true, options: opts(L.courts || [], 'court_id', ct => `${ct.court_name} (${ct.court_type})`) },
+              { name: 'court_filing_no', label: 'Court Filing / Institution Number *', required: true },
+              { name: 'filing_note', label: 'Filing Note (optional)', type: 'textarea' }
+            ]}
+            onSubmit={v => api('/final-reports/' + modal.row.report_id + '/file-court', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Final report formally filed in competent court.')} />
+        )}
       </>
     );
   }

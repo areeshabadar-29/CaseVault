@@ -47,6 +47,7 @@ const POS_DASH_TITLES = {
   DIG_INV: 'DIG Investigation Lahore Wing Command',
   CPO: 'CCPO / DPO District Oversight',
   IGP: 'IGP Punjab Provincial Executive Command',
+  PROSECUTOR: 'Public Prosecutor Scrutiny Console (PCPSA 2006)',
   ADMIN: 'Administrator Console',
   AUDIT: 'Auditor Read-Only Dashboard'
 };
@@ -237,7 +238,7 @@ export default function App() {
             ) : (
               <span className="pill p-amber">{activePosition?.designation_name || user.designation_name || user.role_name}</span>
             )}
-            {user.wing && <span className={'pill ' + (user.wing === 'Investigation' ? 'p-blue' : (user.wing === 'Executive' ? 'p-green' : 'p-grey'))}>{user.wing} Wing</span>}
+            {user.wing && <span className={'pill ' + (user.wing === 'Investigation' ? 'p-blue' : (user.wing === 'Executive' ? 'p-green' : 'p-grey'))}>{user.branch === 'Prosecution' ? 'Prosecution Dept' : `${user.wing} Wing`}</span>}
             <span title={user.office_location || ''}>{user.rank_code || user.rank_name} {user.full_name} · {user.division_name ? user.division_name + ' · ' : ''}{user.station_name}{user.district_name ? ' (' + user.district_name + ')' : ''}</span>
             <div className="avatar">{initials}</div>
           </div>

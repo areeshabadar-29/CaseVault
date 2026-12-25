@@ -148,5 +148,19 @@ export default {
   'Active Proclaimed Offenders (PO / Ishtihari)': 'فعال مشتہر ملزمان (اشتہاری)',
   'Arrest Warrants (your visibility scope)': 'گرفتاری کے وارنٹ',
   'Arrest Warrants and Proclaimed Offenders': 'گرفتاری کے وارنٹ اور مشتہر ملزمان',
-  'PFSA Forensics (Punjab Forensic Science Agency)': 'پنجاب فرانزک سائنس ایجنسی (پی ایف ایس اے)'
+  'PFSA Forensics (Punjab Forensic Science Agency)': 'پنجاب فرانزک سائنس ایجنسی (پی ایف ایس اے)',
+
+  // public prosecutor, standing boards & judicial outcomes
+  'Public Prosecutor Scrutiny Console (PCPSA 2006)': 'پبلک پراسیکیوٹر جانچ کنسول (پی سی پی ایس اے 2006)',
+  'Public Prosecutor': 'پبلک پراسیکیوٹر',
+  'Under Prosecution Scrutiny': 'پراسیکیوشن جانچ کے تحت',
+  'Returned by Prosecutor': 'پراسیکیوٹر کی جانب سے اصلاح کے لیے واپس',
+  'Challan Filed in Court': 'چالان عدالت میں دائر',
+  'Under Trial': 'زیرِ سماعت',
+  'Cancelled by Magistrate': 'مجسٹریٹ کی جانب سے منسوخ',
+  'Acquitted': 'بری',
+  'Convicted': 'سزا یافتہ',
+  'Disposed by Court': 'عدالت کی جانب سے نمٹایا گیا',
+  'Standing Board': 'اسٹینڈنگ بورڈ',
+  'Police Posts (Chaukis)': 'پولیس چوکیاں'
 };

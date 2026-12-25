@@ -6,11 +6,14 @@ module.exports = function mountFypB(router, ctx) {
   const { sql, rows, one, exec, execRows, h, requireAuth, canAny, scopeFilter, me, canReadCase, isOpsSummaryOnly, num } = ctx;
   const INT = sql.Int, TINYINT = sql.TinyInt, VC = sql.VarChar;
 
-  // Member B error wrapper: maps SQL authorization/self-approval errors (50413, 50414, 50416) to HTTP 403
+  // Member B error wrapper: maps SQL authorization/self-approval errors to HTTP 403
   const hb = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       const n = e.number || (e.originalError && e.originalError.info && e.originalError.info.number);
-      const status = [50360, 50361, 50402, 50413, 50414, 50416].includes(n) ? 403 : (n >= 50000 ? 400 : 500);
+      const msg = String(e.message || '');
+      const isAuthErr = [50360, 50361, 50402, 50413, 50414, 50416].includes(n)
+        || /^(Permission denied|Scope denied|Authority denied|Competent Authority denied|Conflict of interest)/i.test(msg);
+      const status = isAuthErr ? 403 : (n >= 50000 ? 400 : 500);
       res.status(status).json({ error: e.message, code: n });
     }
   };
@@ -89,26 +92,56 @@ module.exports = function mountFypB(router, ctx) {
   }));
 
   // =====================================================================
-  // Task B2: Article 18-A Police Order 2002 — Change of Investigation Board
+  // Task B2: Article 18A Police Order 2002 (Punjab Amendment — Capital City Lahore Standing Boards)
+  //   Tier 1: District Standing Board (SP Chair + 2 DSPs)          -> DIG Investigation (7d)
+  //   Tier 2: Regional / Capital Standing Board (SP Chair + 2 SPs) -> CCPO Lahore / CPO (7d)
+  //   Tier 3: Provincial Standing Review Board (DIG Chair + 2 SP+) -> IGP Punjab / PPO (30d)
   // =====================================================================
+  const userPostCodes = user => {
+    const set = new Set();
+    if (user?.designation_code) set.add(user.designation_code);
+    for (const p of (user?.positions || [])) {
+      if (p.short_code) set.add(p.short_code);
+    }
+    return set;
+  };
+
+  const canBoardRecommendRow = (user, row) => {
+    if (!row || row.status !== 'Pending' || row.board_recommendation) return false;
+    const oid = user.officer_id;
+    if (oid === row.requested_by || oid === row.from_officer_id || oid === row.to_officer_id) return false;
+    return [row.chairperson_officer_id, row.member_1_officer_id, row.member_2_officer_id].includes(oid);
+  };
+
   const canBoardDecideRow = (user, perms, row) => {
-    if (!row || row.status !== 'Pending') return false;
+    if (!row || row.status !== 'Pending' || !row.board_recommendation) return false;
     const oid = user.officer_id;
     const rank = Number(user.rank_level || 0);
-    if (oid === row.requested_by || oid === row.from_officer_id || oid === row.to_officer_id) return false;
-    if (row.transfer_number === 1) {
-      return rank >= 7 && (perms.has('case.reassign') || perms.has('finalreport.approve'));
-    }
-    if (row.transfer_number === 2) {
-      return rank >= 9 && (perms.has('case.reassign') || perms.has('finalreport.approve'));
-    }
-    if (row.transfer_number === 3) {
-      return rank === 11 && perms.has('district.read');
-    }
+    const posts = userPostCodes(user);
+    if (oid === row.requested_by || oid === row.board_recommended_by || oid === row.from_officer_id || oid === row.to_officer_id) return false;
+    if (row.transfer_number === 1) return posts.has('DIG_INV');
+    if (row.transfer_number === 2) return posts.has('CPO');
+    if (row.transfer_number === 3) return rank === 11 && posts.has('IGP');
     return false;
   };
 
-  // GET /api/cases/:id/transfers — list Art. 18-A transfer history & board state for a case
+  // GET /api/transfers/boards — Capital City Lahore Article 18A Standing Boards roster
+  router.get('/transfers/boards', requireAuth, hb(async (req, res) => {
+    res.json(await rows(`
+      SELECT b.board_id, b.board_tier, b.board_name, b.competent_authority_role, b.competent_authority_title,
+             b.statutory_days, b.legal_reference, b.is_active,
+             b.chairperson_officer_id, ch.full_name AS chairperson_name, crk.short_code AS chairperson_rank,
+             b.member_1_officer_id, m1.full_name AS member_1_name, m1rk.short_code AS member_1_rank,
+             b.member_2_officer_id, m2.full_name AS member_2_name, m2rk.short_code AS member_2_rank
+      FROM transfer_standing_boards b
+      JOIN officers ch ON ch.officer_id = b.chairperson_officer_id JOIN ranks crk ON crk.rank_id = ch.rank_id
+      JOIN officers m1 ON m1.officer_id = b.member_1_officer_id    JOIN ranks m1rk ON m1rk.rank_id = m1.rank_id
+      JOIN officers m2 ON m2.officer_id = b.member_2_officer_id    JOIN ranks m2rk ON m2rk.rank_id = m2.rank_id
+      WHERE b.is_active = 1
+      ORDER BY b.board_tier ASC`));
+  }));
+
+  // GET /api/cases/:id/transfers — list Art. 18A transfer history & Standing Board state for a case
   router.get('/cases/:id/transfers', requireAuth,
     canAny(['case.update_diary', 'station.read', 'subdivision.read', 'district.read']),
     hb(async (req, res) => {
@@ -120,7 +153,12 @@ module.exports = function mountFypB(router, ctx) {
         return res.status(404).json({ error: 'Case not found or outside your station / assignment scope.' });
       }
       const list = await rows(`
-        SELECT transfer_id, case_id, transfer_number, board_level, requested_by_party, reason,
+        SELECT transfer_id, case_id, transfer_number, board_level, board_id, board_name,
+               chairperson_officer_id, chairperson_name, member_1_officer_id, member_1_name, member_2_officer_id, member_2_name,
+               competent_authority_role, competent_authority_title, statutory_days, due_by_date, is_overdue,
+               previous_transfer_id, previous_io_rank_level,
+               board_recommendation, board_recommendation_note, board_recommended_by, board_recommended_by_name, board_recommended_at,
+               requested_by_party, reason,
                from_officer_id, from_officer_name, from_officer_rank,
                to_officer_id, to_officer_name, to_officer_rank,
                status, requested_by, requested_by_name, requested_at,
@@ -129,19 +167,23 @@ module.exports = function mountFypB(router, ctx) {
         WHERE case_id = @cid
         ORDER BY transfer_number ASC, transfer_id ASC`, { cid: caseId });
 
+      const decidedRows = list.filter(x => x.status === 'Approved' || x.status === 'Rejected');
+      const maxDecidedTier = decidedRows.length ? Math.max(...decidedRows.map(x => Number(x.transfer_number))) : 0;
       const approvedCount = list.filter(x => x.status === 'Approved').length;
       const hasPending = list.some(x => x.status === 'Pending');
-      const nextNum = approvedCount < 3 ? approvedCount + 1 : null;
-      const nextBoard = nextNum === 1 ? 'SP Investigation' : nextNum === 2 ? 'DIG Investigation' : nextNum === 3 ? 'IGP' : null;
+      const nextNum = maxDecidedTier < 3 ? maxDecidedTier + 1 : null;
+      const nextBoard = nextNum === 1 ? 'District Standing Board (DIG Inv)' : nextNum === 2 ? 'Regional Standing Board (CCPO Lahore)' : nextNum === 3 ? 'Standing Review Board (IGP Punjab)' : null;
 
       const enriched = list.map(x => ({
         ...x,
+        can_recommend: canBoardRecommendRow(req.user, x),
         can_decide: canBoardDecideRow(req.user, req.perms, x)
       }));
 
       res.json({
         case_id: caseId,
         approved_count: approvedCount,
+        decided_tiers: maxDecidedTier,
         has_pending: hasPending,
         next_transfer_number: nextNum,
         next_board_level: nextBoard,
@@ -150,7 +192,7 @@ module.exports = function mountFypB(router, ctx) {
     })
   );
 
-  // POST /api/cases/:id/transfers — file an Article 18-A Change of Investigation request
+  // POST /api/cases/:id/transfers — file an Article 18A Change of Investigation application
   router.post('/cases/:id/transfers', requireAuth,
     canAny(['case.assign', 'case.reassign', 'case.status', 'case.update_diary', 'finalreport.forward', 'finalreport.review', 'finalreport.approve']),
     hb(async (req, res) => {
@@ -182,15 +224,32 @@ module.exports = function mountFypB(router, ctx) {
     })
   );
 
-  // GET /api/transfers/pending — Pending Art. 18-A Standing Board queue for SP Inv / DIG Inv / IGP dashboards
+  // POST /api/transfers/:id/recommend — Standing Board member/chairperson records formal written recommendation
+  router.post('/transfers/:id/recommend', requireAuth, hb(async (req, res) => {
+    const transferId = num(req.params.id);
+    const b = req.body || {};
+    await exec('sp_record_board_recommendation', [
+      ['transfer_id', INT, transferId],
+      ['recommendation', VC(25), b.recommendation],
+      ['recommended_by', INT, me(req)],
+      ['recommendation_note', VC(500), b.recommendation_note]
+    ]);
+    res.json({ ok: true, transfer_id: transferId, recommendation: b.recommendation });
+  }));
+
+  // GET /api/transfers/pending — Pending Art. 18A Standing Board & Competent Authority queue
   router.get('/transfers/pending', requireAuth,
-    canAny(['case.reassign', 'finalreport.approve', 'district.read']),
+    canAny(['case.reassign', 'finalreport.approve', 'district.read', 'subdivision.read']),
     hb(async (req, res) => {
       const sc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
       const list = await rows(`
         SELECT transfer_id, case_id, fir_label, category_name, priority, case_status,
                station_name, sub_division_name,
-               transfer_number, board_level, requested_by_party, reason,
+               transfer_number, board_level, board_id, board_name,
+               chairperson_officer_id, chairperson_name, member_1_officer_id, member_1_name, member_2_officer_id, member_2_name,
+               competent_authority_role, competent_authority_title, statutory_days, due_by_date, is_overdue,
+               board_recommendation, board_recommendation_note, board_recommended_by, board_recommended_by_name, board_recommended_at,
+               requested_by_party, reason,
                from_officer_id, from_officer_name, from_officer_rank,
                to_officer_id, to_officer_name, to_officer_rank,
                status, requested_by, requested_by_name, requested_at
@@ -200,13 +259,14 @@ module.exports = function mountFypB(router, ctx) {
 
       const enriched = list.map(x => ({
         ...x,
+        can_recommend: canBoardRecommendRow(req.user, x),
         can_decide: canBoardDecideRow(req.user, req.perms, x)
       }));
       res.json(enriched);
     })
   );
 
-  // POST /api/transfers/:id/decide — Standing Board approves or rejects an Art. 18-A transfer
+  // POST /api/transfers/:id/decide — Competent Authority issues final speaking order after Standing Board recommendation
   router.post('/transfers/:id/decide', requireAuth, hb(async (req, res) => {
     const transferId = num(req.params.id);
     const b = req.body || {};
@@ -236,7 +296,7 @@ module.exports = function mountFypB(router, ctx) {
            WHERE station_id = @st`, { st: stationId }),
       incidentId
         ? one(`SELECT ce.etag_code, vt.filing_date, vt.incident_status, vt.fir_no,
-                      vt.case_status, vt.assigned_io_name, vt.assigned_io_rank, vt.next_court_hearing_date
+                      vt.case_status
                FROM v_incident_etags ce
                LEFT JOIN v_citizen_case_tracker vt ON vt.etag_code = ce.etag_code
                WHERE ce.incident_id = @inc`, { inc: incidentId })
@@ -358,11 +418,14 @@ module.exports = function mountFypB(router, ctx) {
       const byCase = req.query.by === 'case';
       const rep = await one(`
         SELECT TOP 1
-               fr.report_id, fr.case_id, fr.report_type, fr.summary, fr.is_current,
+               fr.report_id, fr.case_id, fr.report_type, fr.report_stage, fr.summary, fr.is_current,
                fr.prepared_at, po.full_name AS prepared_by_name, po.badge_number AS prepared_by_badge, prk.rank_name AS prepared_by_rank,
                fr.forwarded_at, fo.full_name AS forwarded_by_name, frk.rank_name AS forwarded_by_rank,
                fr.checked_at, cho.full_name AS checked_by_name, crk.rank_name AS checked_by_rank,
                fr.approved_at, ao.full_name AS approved_by_name, ark.rank_name AS approved_by_rank,
+               fr.submitted_to_prosecution_at, fr.prosecution_status, fr.prosecution_reviewed_at,
+               pr.full_name AS prosecutor_name, pr.prosecutor_rank, pr.office_name AS prosecutor_office,
+               fr.court_submitted_at, fr.court_filing_no, fr.judicial_order_no,
                fr.magistrate_decision, fr.decided_on, fr.decision_note,
                ct.court_name, ct.court_type, ct.city AS court_city,
                co.fir_label, co.category_name, co.sections, co.priority, co.status_name AS case_status,
@@ -377,6 +440,7 @@ module.exports = function mountFypB(router, ctx) {
         LEFT JOIN ranks crk      ON crk.rank_id = cho.rank_id
         LEFT JOIN officers ao    ON ao.officer_id = fr.approved_by
         LEFT JOIN ranks ark      ON ark.rank_id = ao.rank_id
+        LEFT JOIN prosecutors pr ON pr.prosecutor_id = fr.prosecutor_id
         LEFT JOIN courts ct      ON ct.court_id = fr.court_id
         WHERE ${byCase ? 'fr.case_id = @id' : 'fr.report_id = @id'}
         ORDER BY fr.is_current DESC, fr.report_id DESC`, { id });
@@ -435,7 +499,8 @@ module.exports = function mountFypB(router, ctx) {
       }
 
       const [remands, meta] = await Promise.all([
-        rows(`SELECT rm.remand_id, rm.remand_from, rm.days_granted, rm.remand_until, rm.magistrate, rm.order_note,
+        rows(`SELECT rm.remand_id, rm.remand_from, rm.days_granted, rm.remand_until, rm.magistrate,
+                     rm.court_order_no, rm.order_date, rm.remand_type, rm.order_note,
                      ct.court_name
               FROM custody_remands rm
               LEFT JOIN courts ct ON ct.court_id = rm.court_id
@@ -460,12 +525,14 @@ module.exports = function mountFypB(router, ctx) {
     hb(async (req, res) => {
       const sc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
       const all = await rows(`
-        SELECT case_id, fir_id, fir_label, fir_registered_at, case_status, priority, category_name,
+        SELECT case_id, fir_id, fir_label, fir_registered_at, challan_due_at, case_status, priority, category_name,
                station_id, station_name, sub_division_id, sub_division_name,
                division_id, division_name, district_id,
                primary_officer_id, primary_officer, primary_officer_rank,
-               report_id, report_type, challan_submitted_at, magistrate_decision,
-               days_since_fir, sla_band, sla_code
+               report_id, report_type, report_stage, prepared_at, approved_at,
+               submitted_to_prosecution_at, prosecution_status, court_submitted_at, challan_submitted_at,
+               court_filing_no, prosecutor_name, magistrate_decision,
+               days_to_prepare, days_since_fir, sla_band, sla_code
         FROM v_challan_sla_scorecard
         WHERE ${sc.sql}`, sc.params);
 
@@ -473,6 +540,8 @@ module.exports = function mountFypB(router, ctx) {
         total_cases: 0,
         submitted_on_time: 0,
         submitted_late: 0,
+        under_prosecution: 0,
+        returned_prosecutor: 0,
         open_on_track: 0,
         interim_window: 0,
         overdue: 0
@@ -482,6 +551,8 @@ module.exports = function mountFypB(router, ctx) {
         b.total_cases += 1;
         if (r.sla_code === 'SUBMITTED_ON_TIME') b.submitted_on_time += 1;
         else if (r.sla_code === 'SUBMITTED_LATE') b.submitted_late += 1;
+        else if (r.sla_code === 'UNDER_PROSECUTION') b.under_prosecution += 1;
+        else if (r.sla_code === 'RETURNED_PROSECUTOR') b.returned_prosecutor += 1;
         else if (r.sla_code === 'OPEN_ON_TRACK') b.open_on_track += 1;
         else if (r.sla_code === 'INTERIM_WINDOW') b.interim_window += 1;
         else b.overdue += 1;

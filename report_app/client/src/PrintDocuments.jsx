@@ -236,12 +236,12 @@ function ChallanLayout({ data, qrDataUrl, verifyUrl }) {
       />
 
       <div className="cv-doc-grid">
-        <div><small>Final Report ID / Type</small><b>Report #{r.report_id} · {r.report_type}</b></div>
+        <div><small>Final Report ID / Stage &amp; Type</small><b>Report #{r.report_id} · {r.report_stage || 'Complete'} {r.report_type}</b></div>
         <div><small>Case / FIR Reference</small><b>Case #{r.case_id}{r.fir_label ? ` · FIR ${r.fir_label}` : ''}</b></div>
         <div><small>Offence &amp; Priority</small><b>{r.category_name} ({r.priority})</b></div>
         <div><small>Applied Sections of Law</small><b>{r.sections || 'As per FIR'}</b></div>
-        <div><small>Target Court</small><b>{r.court_name ? `${r.court_name} (${r.court_type})` : 'Area Judicial Magistrate, Lahore'}</b></div>
-        <div><small>Case Opened / Status</small><b>{fmtDate(r.opened_at)} · {r.case_status}</b></div>
+        <div><small>Court Filing Ref &amp; Date</small><b>{r.court_filing_no ? `${r.court_filing_no} (${fmtDT(r.court_submitted_at)})` : 'Pending Public Prosecutor Filing'}</b></div>
+        <div><small>Target Court &amp; Status</small><b>{r.court_name ? `${r.court_name} (${r.court_type})` : 'Competent Court, Lahore'} · {r.case_status}</b></div>
       </div>
 
       <div className="cv-doc-section-title">Investigation Findings &amp; Report Summary</div>
@@ -263,7 +263,7 @@ function ChallanLayout({ data, qrDataUrl, verifyUrl }) {
         </tbody>
       </table>
 
-      <div className="cv-doc-section-title">4-Tier Police Forwarding &amp; Approval Chain (IO → SHO → SDPO → SP)</div>
+      <div className="cv-doc-section-title">Statutory Police &amp; Prosecution Scrutiny Chain (CrPC s.173 &amp; PCPSA 2006 s.9)</div>
       <div className="cv-doc-chain">
         <div className="cv-doc-chain-step">
           <div className="cv-doc-chain-badge">1. Investigation Officer (IO)</div>
@@ -272,27 +272,34 @@ function ChallanLayout({ data, qrDataUrl, verifyUrl }) {
           <div>Prepared: {fmtDT(r.prepared_at)}</div>
         </div>
         <div className="cv-doc-chain-step">
-          <div className="cv-doc-chain-badge">2. SHO / I/C Investigation</div>
+          <div className="cv-doc-chain-badge">2. In-Charge Investigation</div>
           <b>{r.forwarded_by_name ? `${r.forwarded_by_rank || ''} ${r.forwarded_by_name}`.trim() : 'Pending Forwarding'}</b>
           <div>{r.forwarded_at ? `Forwarded: ${fmtDT(r.forwarded_at)}` : 'Awaiting station forwarding'}</div>
         </div>
         <div className="cv-doc-chain-step">
-          <div className="cv-doc-chain-badge">3. SDPO / DSP Circle Review</div>
-          <b>{r.checked_by_name ? `${r.checked_by_rank || ''} ${r.checked_by_name}`.trim() : 'Pending SDPO Review'}</b>
+          <div className="cv-doc-chain-badge">3. DSP Investigation Review</div>
+          <b>{r.checked_by_name ? `${r.checked_by_rank || ''} ${r.checked_by_name}`.trim() : 'Pending DSP Inv Review'}</b>
           <div>{r.checked_at ? `Reviewed: ${fmtDT(r.checked_at)}` : 'Awaiting DSP scrutiny'}</div>
         </div>
         <div className="cv-doc-chain-step">
           <div className="cv-doc-chain-badge">4. SP / DIG Investigation</div>
-          <b>{r.approved_by_name ? `${r.approved_by_rank || ''} ${r.approved_by_name}`.trim() : 'Pending SP Approval'}</b>
-          <div>{r.approved_at ? `Approved: ${fmtDT(r.approved_at)}` : 'Awaiting SP/DIG endorsement'}</div>
+          <b>{r.approved_by_name ? `${r.approved_by_rank || ''} ${r.approved_by_name}`.trim() : 'Pending SP/DIG Approval'}</b>
+          <div>{r.approved_at ? `Approved: ${fmtDT(r.approved_at)}` : 'Awaiting SP/DIG approval'}</div>
         </div>
       </div>
 
-      <div className="cv-doc-section-title">Magistrate Judicial Order Box (Courts Decide — Police Only Record)</div>
+      <div className="cv-doc-box" style={{ marginTop: 10 }}>
+        <b>5. Public Prosecutor Scrutiny &amp; Court Filing (PCPSA 2006 s.9):</b>{' '}
+        {r.prosecutor_name ? `${r.prosecutor_rank || ''} ${r.prosecutor_name} (${r.prosecutor_office || 'DPP Office Lahore'})` : 'Pending Submission to Public Prosecutor'}
+        {' · '}<b>Status:</b> {r.prosecution_status || 'Not Submitted'}
+        {r.court_submitted_at ? ` · Filed in Court: ${fmtDT(r.court_submitted_at)} (Ref: ${r.court_filing_no || '-'})` : ''}
+      </div>
+
+      <div className="cv-doc-section-title">Magistrate / Court Judicial Order Box (Courts Decide — Police Only Record)</div>
       <div className="cv-doc-box cv-doc-court-box">
         <div className="cv-doc-grid" style={{ border: 'none', padding: 0, margin: '0 0 10px' }}>
           <div><small>Court</small><b>{r.court_name || 'Judicial Magistrate Court, Lahore'}</b></div>
-          <div><small>Judicial Decision</small><b>{r.magistrate_decision}</b></div>
+          <div><small>Judicial Decision</small><b>{r.magistrate_decision}{r.judicial_order_no ? ` (${r.judicial_order_no})` : ''}</b></div>
           <div><small>Order Date</small><b>{r.decided_on ? fmtDate(r.decided_on) : 'Pending Judicial Order'}</b></div>
         </div>
         <div><b>Judicial Order / Remarks:</b> {r.decision_note || '____________________________________________________________'}</div>

@@ -135,9 +135,10 @@ INSERT @r VALUES ('10.3 Trigger automatically sets cases.challan_due_at = FIR re
   CONCAT('registered=', CONVERT(VARCHAR(19), @fir_reg, 120), ', due=', CONVERT(VARCHAR(19), @due_val, 120)));
 
 -- 10.4 OVERDUE_CHALLAN boundary tests: BEFORE due date (not flagged), ON due date (not flagged), AFTER due date (flagged)
-DECLARE @f_before INT = 0, @f_on INT = 0, @f_after INT = 0, @f_desig VARCHAR(40) = NULL, @f_after_challan INT = 0;
+DECLARE @f_before INT = 0, @f_on INT = 0, @f_after INT = 0, @f_desig VARCHAR(40) = NULL,
+        @f_after_draft INT = 0, @f_after_filed INT = 0, @p3rev INT;
 BEGIN TRANSACTION;
-  -- Use open Case 1 (no current Challan report in seed)
+  -- Use open Case 1 (Station 1 Gulberg -> IC Inv 64, DSP Inv 73, SP Inv 5, ADPP 1/78)
   -- (a) Before due date (+3 days) -> NOT flagged
   UPDATE dbo.cases SET challan_due_at = DATEADD(DAY, 3, SYSDATETIME()) WHERE case_id = 1;
   SELECT @f_before = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'OVERDUE_CHALLAN' AND case_id = 1;
@@ -151,9 +152,18 @@ BEGIN TRANSACTION;
   SELECT @f_after = COUNT(*), @f_desig = MAX(action_designation)
   FROM dbo.v_system_flags WHERE flag_type = 'OVERDUE_CHALLAN' AND case_id = 1;
 
-  -- (d) Once a current Challan final report is prepared on Case 1 -> OVERDUE_CHALLAN flag clears!
-  EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Challan prepared to clear overdue flag.', @fr OUTPUT;
-  SELECT @f_after_challan = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'OVERDUE_CHALLAN' AND case_id = 1;
+  -- (d) Merely drafting a Challan does NOT clear OVERDUE_CHALLAN (CrPC s.173 requires court filing!)
+  EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Challan prepared; awaiting review and filing.', @fr OUTPUT;
+  SELECT @f_after_draft = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'OVERDUE_CHALLAN' AND case_id = 1;
+
+  -- (e) Completing Police Approval -> Public Prosecutor Scrutiny -> Court Filing DOES clear OVERDUE_CHALLAN!
+  EXEC dbo.sp_forward_final_report @fr, 64;
+  EXEC dbo.sp_check_final_report @fr, 73;
+  EXEC dbo.sp_approve_final_report @fr, 5;
+  EXEC dbo.sp_submit_to_prosecution @fr, 1, 5, @p3rev OUTPUT;
+  EXEC dbo.sp_prosecutor_review_report @p3rev, 'Accepted for Filing', 78, NULL, 'Verified for SLA test';
+  EXEC dbo.sp_file_report_in_court @fr, 78, 1, 'DPP-P3-SLA';
+  SELECT @f_after_filed = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'OVERDUE_CHALLAN' AND case_id = 1;
 ROLLBACK TRANSACTION;
 
 INSERT @r VALUES ('10.4 OVERDUE_CHALLAN boundary: BEFORE due date = 0 flags, ON due date = 0 flags',
@@ -164,9 +174,9 @@ INSERT @r VALUES ('10.5 OVERDUE_CHALLAN boundary: AFTER due date = 1 flag (actio
   CASE WHEN @f_after = 1 AND @f_desig = 'In-charge Investigation' THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('after=', @f_after, ', action_designation=', ISNULL(@f_desig, 'NULL')));
 
-INSERT @r VALUES ('10.6 Submitting a current Challan report clears OVERDUE_CHALLAN flag for the case',
-  CASE WHEN @f_after_challan = 0 THEN 'PASS' ELSE 'FAIL' END,
-  CONCAT('flags_after_challan=', @f_after_challan));
+INSERT @r VALUES ('10.6 Drafting Challan keeps OVERDUE_CHALLAN active; actual Court Filing via Public Prosecutor clears it (0 flags)',
+  CASE WHEN @f_after_draft = 1 AND @f_after_filed = 0 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('after_draft=', @f_after_draft, ', after_court_filing=', @f_after_filed));
 
 SELECT n, test_name, result, detail FROM @r ORDER BY n;
 SELECT SUM(CASE WHEN result = 'PASS' THEN 1 ELSE 0 END) AS passed,

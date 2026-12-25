@@ -22,14 +22,18 @@ WHERE d.short_code IN ('SP_OPS','SP_INV') AND od.is_current = 1 AND od.division_
 INSERT @r VALUES ('1.1 SP_OPS & SP_INV are Division-scoped and all active SP postings have division_id',
   CASE WHEN @n = 2 AND @n2 = 0 THEN 'PASS' ELSE 'FAIL' END, CONCAT('div_desigs=', @n, ', null_div_postings=', @n2));
 
--- 1.2 fn_officer_in_scope enforces Division boundaries (SP_INV 5 = Div 1 Cantt; SP_OPS 56 = Div 2 Model Town)
-DECLARE @s5_st1 BIT = dbo.fn_officer_in_scope(5, 1);   -- Gulberg (Div 1) -> 1
-DECLARE @s5_st2 BIT = dbo.fn_officer_in_scope(5, 2);   -- Model Town (Div 2) -> 0
+-- 1.2 fn_officer_in_scope enforces true Lahore Division boundaries:
+--     Model Town Div (Div 2: Gulberg St1 + Model Town St2) = SP_INV 5 & SP_OPS 56 (denied South Cantt St8 in Div 1)
+--     Cantt Div (Div 1: South Cantt St8 + Defence Area (A) St4) = SP_INV 74 (denied Gulberg St1 in Div 2)
+DECLARE @s5_st1  BIT = dbo.fn_officer_in_scope(5, 1);  -- Gulberg (Div 2) -> 1
+DECLARE @s5_st8  BIT = dbo.fn_officer_in_scope(5, 8);  -- South Cantt (Div 1) -> 0
 DECLARE @s56_st2 BIT = dbo.fn_officer_in_scope(56, 2); -- Model Town (Div 2) -> 1
-DECLARE @s56_st1 BIT = dbo.fn_officer_in_scope(56, 1); -- Gulberg (Div 1) -> 0
-INSERT @r VALUES ('1.2 fn_officer_in_scope restricts SP_INV (5) to Div 1 and SP_OPS (56) to Div 2',
-  CASE WHEN @s5_st1 = 1 AND @s5_st2 = 0 AND @s56_st2 = 1 AND @s56_st1 = 0 THEN 'PASS' ELSE 'FAIL' END,
-  CONCAT('sp5(st1=', @s5_st1, ',st2=', @s5_st2, '), sp56(st2=', @s56_st2, ',st1=', @s56_st1, ')'));
+DECLARE @s56_st8 BIT = dbo.fn_officer_in_scope(56, 8); -- South Cantt (Div 1) -> 0
+DECLARE @s74_st8 BIT = dbo.fn_officer_in_scope(74, 8); -- South Cantt (Div 1) -> 1
+DECLARE @s74_st1 BIT = dbo.fn_officer_in_scope(74, 1); -- Gulberg (Div 2) -> 0
+INSERT @r VALUES ('1.2 fn_officer_in_scope restricts SP_INV (5) & SP_OPS (56) to Model Town Div (2) and SP_INV (74) to Cantt Div (1)',
+  CASE WHEN @s5_st1 = 1 AND @s5_st8 = 0 AND @s56_st2 = 1 AND @s56_st8 = 0 AND @s74_st8 = 1 AND @s74_st1 = 0 THEN 'PASS' ELSE 'FAIL' END,
+  CONCAT('sp5(st1=', @s5_st1, ',st8=', @s5_st8, '), sp56(st2=', @s56_st2, ',st8=', @s56_st8, '), sp74(st8=', @s74_st8, ',st1=', @s74_st1, ')'));
 
 -- 1.3 sp_app_login returns visibility_scope = Division for imran.sheikh & sp.operations (not District)
 DECLARE @login TABLE (

@@ -4,7 +4,7 @@ DECLARE @r TABLE (id INT IDENTITY(1,1), test VARCHAR(100), result VARCHAR(4), de
 DECLARE @n INT, @total INT;
 
 SELECT @n = COUNT(*) FROM ranks;
-INSERT @r (test, result, detail) VALUES ('11 ranks are seeded', CASE WHEN @n = 11 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
+INSERT @r (test, result, detail) VALUES ('12 ranks are seeded (incl. distinct ASP and DSP at BPS-17)', CASE WHEN @n = 12 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
 
 INSERT @r (test, result, detail)
 SELECT 'Constable is level 1 and Inspector General is level 11',

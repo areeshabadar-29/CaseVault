@@ -26,10 +26,10 @@ DECLARE @inc INT, @case INT, @fr INT, @bail INT, @link INT, @tm INT, @cust INT, 
 -- 1. RANKS
 -- =====================================================================
 SELECT @n = COUNT(*) FROM dbo.ranks WHERE short_code IS NOT NULL AND rank_level BETWEEN 1 AND 11;
-INSERT @r VALUES ('1.1 All 11 ranks have level numbers and short codes', CASE WHEN @n = 11 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
+INSERT @r VALUES ('1.1 All 12 ranks (incl. distinct ASP & DSP) have level numbers and short codes', CASE WHEN @n = 12 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
 
 SELECT @n = COUNT(*) FROM dbo.ranks WHERE (rank_level >= 6 AND is_gazetted = 1) OR (rank_level < 6 AND is_gazetted = 0);
-INSERT @r VALUES ('1.2 Gazetted flag is 1 for DSP (level 6) and above, 0 for Inspector and below', CASE WHEN @n = 11 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' of 11 correct'));
+INSERT @r VALUES ('1.2 Gazetted flag is 1 for ASP/DSP (level 6) and above, 0 for Inspector and below', CASE WHEN @n = 12 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' of 12 correct'));
 
 -- =====================================================================
 -- 2. DESIGNATIONS & HISTORY (delete nothing, is_current)
@@ -75,16 +75,16 @@ INSERT @r VALUES ('3.1 Lahore district seeded with >= 4 sub-divisions (6 circles
 
 SELECT @n = COUNT(*) FROM dbo.police_stations ps
 WHERE ps.sub_division_id IS NOT NULL AND ps.sho_officer_id IS NOT NULL
-  AND ps.station_name IN ('Gulberg Police Station','Model Town Police Station','Defence Police Station','Johar Town Police Station',
-                          'Iqbal Town Police Station','Shalimar Police Station','Cantt Police Station','Ravi Road Police Station',
-                          'Anarkali Police Station','Township Police Station');
-INSERT @r VALUES ('3.2 All 10 required Lahore police stations seeded with circle and SHO', CASE WHEN @n = 10 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n, ' of 10'));
+  AND ps.station_name IN ('Gulberg Police Station','Model Town Police Station','Defence Area (A) Police Station','Johar Town Police Station',
+                          'Iqbal Town Police Station','Shalimar Police Station','South Cantt Police Station','Ravi Road Police Station',
+                          'New Anarkali Police Station','Old Anarkali Police Station','Township Police Station');
+INSERT @r VALUES ('3.2 All 11 representative Lahore police stations seeded with circle and SHO', CASE WHEN @n = 11 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n, ' of 11'));
 
 SELECT @n = COUNT(*) FROM dbo.police_stations ps
 WHERE (SELECT COUNT(*) FROM dbo.officers o WHERE o.station_id = ps.station_id) >= 3
   AND EXISTS (SELECT 1 FROM dbo.officers o WHERE o.station_id = ps.station_id AND o.branch = 'Investigation')
   AND EXISTS (SELECT 1 FROM dbo.officers o WHERE o.station_id = ps.station_id AND o.branch = 'Operations');
-INSERT @r VALUES ('3.3 Every station has >= 3 officers covering Investigation and Operations branches', CASE WHEN @n = 10 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' of 10 stations'));
+INSERT @r VALUES ('3.3 Every station has >= 3 officers covering Investigation and Operations branches', CASE WHEN @n = 11 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' of 11 stations'));
 
 SELECT @n = COUNT(*) FROM dbo.incidents WHERE YEAR(occurred_at) = 2026;
 SELECT @n2 = COUNT(DISTINCT MONTH(occurred_at)) FROM dbo.incidents WHERE YEAR(occurred_at) = 2026;
@@ -295,20 +295,25 @@ INSERT @r VALUES ('5.8 Final report chain: IO prepares, IC_INV forwards, DSP_INV
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'IO drafted report', @fr OUTPUT;
+EXEC dbo.sp_forward_final_report @fr, 70;
 BEGIN TRY EXEC dbo.sp_check_final_report @fr, 12; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.9 NEGATIVE: An officer cannot review or approve their own final report (50313)', CASE WHEN @err = 50313 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
--- 5.10 Cancellation / Untraced does NOT auto-close; requires Magistrate Accepted before IC_INV/DSP_INV/SP_INV closes; Untraced stays reopenable
-DECLARE @err_no_mag INT = 0, @st_closed INT = 0, @st_reopen INT = 0;
+-- 5.10 Cancellation / Untraced does NOT auto-close; requires full 7-stage filing + Magistrate Accepted before closing; stays reopenable
+DECLARE @err_no_mag INT = 0, @st_closed INT = 0, @st_reopen INT = 0, @p10rev INT;
 
 BEGIN TRANSACTION;
 EXEC dbo.sp_set_evidence_disposition 10, 'Returned', 11;
 EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 70;
 EXEC dbo.sp_check_final_report @fr, 68;
-BEGIN TRY EXEC dbo.sp_change_case_status 6, 'Closed', 70, 'Try closing before Magistrate order', 'Withdrawn'; END TRY
+EXEC dbo.sp_approve_final_report @fr, 62;
+EXEC dbo.sp_submit_to_prosecution @fr, 1, 62, @p10rev OUTPUT;
+EXEC dbo.sp_prosecutor_review_report @p10rev, 'Accepted for Filing', 78, NULL, 'Cancellation scrutinized under PCPSA s.9';
+EXEC dbo.sp_file_report_in_court @fr, 78, 1, 'DPP-P10-510A';
+BEGIN TRY EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'Try closing before Magistrate order', 'Withdrawn'; END TRY
 BEGIN CATCH SET @err_no_mag = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
@@ -317,10 +322,14 @@ EXEC dbo.sp_set_evidence_disposition 10, 'Returned', 11;
 EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint found civil in nature; cancellation recommended.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 70;
 EXEC dbo.sp_check_final_report @fr, 68;
-EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 70, NULL, 'Magistrate approved cancellation', 1;
-EXEC dbo.sp_change_case_status 6, 'Closed', 70, 'Closed after Magistrate order', 'Withdrawn';
+EXEC dbo.sp_approve_final_report @fr, 62;
+EXEC dbo.sp_submit_to_prosecution @fr, 1, 62, @p10rev OUTPUT;
+EXEC dbo.sp_prosecutor_review_report @p10rev, 'Accepted for Filing', 78, NULL, 'Cancellation scrutinized under PCPSA s.9';
+EXEC dbo.sp_file_report_in_court @fr, 78, 1, 'DPP-P10-510B';
+EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 70, NULL, 'Magistrate approved cancellation', 1, 'JM-P10-510B';
+EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'Closed after Magistrate order', 'Withdrawn';
 SELECT @st_closed = status_id FROM dbo.cases WHERE case_id = 6;
-EXEC dbo.sp_change_case_status 6, 'Reopened', 70, 'Reopened on fresh evidence';
+EXEC dbo.sp_change_case_status 6, 'Reopened', 23, 'Reopened on fresh evidence';
 SELECT @st_reopen = status_id FROM dbo.cases WHERE case_id = 6;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('5.10 Cancellation requires Magistrate Accepted before closing (50365), then closes and stays reopenable',
@@ -346,7 +355,7 @@ BEGIN TRANSACTION;
 DECLARE @ago30 DATETIME2(0) = DATEADD(HOUR, -30, SYSDATETIME());
 EXEC dbo.sp_start_custody 3, 1, 'Flag test >24h', 1, @ago30, @cust OUTPUT;
 SELECT @f24 = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'CUSTODY_OVER_24H' AND record_id = @cust AND action_designation = 'SHO';
-EXEC dbo.sp_grant_remand @cust, 15, 1, 'Area Magistrate', 'Max 15-day remand test', @rm OUTPUT, 1;
+EXEC dbo.sp_grant_remand @cust, 15, 1, 'Area Magistrate', 'Max 15-day remand test', @rm OUTPUT, 1, 'JM-P10-15D';
 SELECT @f15 = COUNT(*) FROM dbo.v_system_flags WHERE flag_type = 'REMAND_OVER_15D' AND record_id = @cust AND action_designation = 'SDPO';
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('6.3 Custody >24h flags CUSTODY_OVER_24H (SHO) and 15-day remand flags REMAND_OVER_15D (SDPO)',
@@ -374,7 +383,7 @@ INSERT @login EXEC dbo.sp_app_login 'clerk.gulberg';
 
 SELECT @n = COUNT(*) FROM @login
 WHERE (designation_code = 'SHO'      AND visibility_scope = 'Station'      AND district_name = 'Lahore')
-   OR (designation_code = 'SDPO'     AND visibility_scope = 'Sub-Division' AND sub_division_name = 'Cantt & Defence Circle')
+   OR (designation_code = 'SDPO'     AND visibility_scope = 'Sub-Division' AND sub_division_name = 'Cantt Circle')
    OR (designation_code = 'CPO'      AND visibility_scope = 'District'     AND is_gazetted = 1)
    OR (designation_code IN ('MOHARRIR','FDO') AND visibility_scope = 'Station');
 INSERT @r VALUES ('7.1 sp_app_login returns rank, designation, sub-division, district, and visibility_scope for all roles',

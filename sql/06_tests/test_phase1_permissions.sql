@@ -86,7 +86,7 @@ DECLARE @e_sp_app INT = 0, @e_sp_team INT = 0, @e_sp_asgn INT = 0, @e_sp_cls INT
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Challan for SP_OPS refusal test.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 64;
-EXEC dbo.sp_check_final_report @fr, 67;
+EXEC dbo.sp_check_final_report @fr, 73;
 BEGIN TRY EXEC dbo.sp_approve_final_report @fr, 56; END TRY BEGIN CATCH SET @e_sp_app = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 
@@ -106,15 +106,15 @@ INSERT @r VALUES ('1.5 NEGATIVE: SP_OPS (56) refused finalreport.approve (50360)
   CASE WHEN @e_sp_app = 50360 AND @e_sp_team = 50377 AND @e_sp_asgn = 50102 AND @e_sp_cls = 50186 THEN 'PASS' ELSE 'FAIL' END,
   CONCAT('app=', @e_sp_app, ', team=', @e_sp_team, ', asgn=', @e_sp_asgn, ', close=', @e_sp_cls));
 
--- 1.6 POSITIVE: Full Investigation chain IO (2) -> IC_INV (64) -> DSP_INV (67) -> DIG_INV (62)
+-- 1.6 POSITIVE: Full Investigation chain IO (2) -> IC_INV (64) -> DSP_INV Gulberg (73) -> DIG_INV (62)
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Challan ready for Investigation Wing chain.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 64;
-EXEC dbo.sp_check_final_report @fr, 67;
+EXEC dbo.sp_check_final_report @fr, 73;
 EXEC dbo.sp_approve_final_report @fr, 62;
-SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 64 AND checked_by = 67 AND approved_by = 62;
+SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 64 AND checked_by = 73 AND approved_by = 62;
 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('1.6 POSITIVE: Final-report chain IO (2) -> IC_INV (64) -> DSP_INV (67) -> DIG_INV (62) succeeds',
+INSERT @r VALUES ('1.6 POSITIVE: Final-report chain IO (2) -> IC_INV (64) -> DSP_INV Gulberg (73) -> DIG_INV (62) succeeds',
   CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('verified=', @n));
 
 -- =====================================================================

@@ -179,6 +179,7 @@ INSERT @r VALUES ('6.3 NEGATIVE: ASI (27) cannot be assigned as IO on a Murder c
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'IO self-approval test.', @fr OUTPUT;
+EXEC dbo.sp_forward_final_report @fr, 64;
 BEGIN TRY EXEC dbo.sp_check_final_report @fr, 2; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
@@ -253,23 +254,23 @@ INSERT @r VALUES ('10.1 Evidence Custodian (3): holds evidence.custody ONLY (no 
        THEN 'PASS' ELSE 'FAIL' END, 'Evidence Custodian scoped to Member C evidence workflow only');
 
 -- =====================================================================
--- 11. INVESTIGATION CHAIN (IC_INV 64, DSP_INV 67/63, SP_INV 5, DIG_INV 62) & OPS DENIALS (SDPO 15, SP_OPS 56)
+-- 11. INVESTIGATION CHAIN (IC_INV 64, DSP_INV 73 Gulberg / 63 Model Town, SP_INV 5, DIG_INV 62) & OPS DENIALS (SDPO 72/15, SP_OPS 56)
 -- =====================================================================
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'IO submits challan for full chain check.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 64;  -- In-Charge Investigation Gulberg forwards
-EXEC dbo.sp_check_final_report @fr, 67;    -- DSP Investigation Cantt reviews (second-level DSP check)
+EXEC dbo.sp_check_final_report @fr, 73;    -- DSP Investigation Gulberg Circle reviews (second-level DSP check)
 EXEC dbo.sp_approve_final_report @fr, 62;  -- DIG Investigation gives final district approval
-SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 64 AND checked_by = 67 AND approved_by = 62;
+SELECT @n = COUNT(*) FROM dbo.final_reports WHERE report_id = @fr AND forwarded_by = 64 AND checked_by = 73 AND approved_by = 62;
 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('11.1 Full 4-tier Investigation final report chain: IO (2) -> IC_INV (64) -> DSP_INV (67) -> DIG_INV (62)',
+INSERT @r VALUES ('11.1 Full 4-tier Investigation final report chain: IO (2) -> IC_INV (64) -> DSP_INV Gulberg (73) -> DIG_INV (62)',
   CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('verified=', @n));
 
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for out-of-circle DSP_INV denial test.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 64;
--- DSP Investigation Model Town (officer 63, Sub-Division 1) cannot review Station 1 (Sub-Division 2) report -> 50361
+-- DSP Investigation Model Town (officer 63, Sub-Division 1) cannot review Station 1 (Gulberg Circle, Sub-Division 7) report -> 50361
 BEGIN TRY EXEC dbo.sp_check_final_report @fr, 63; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
@@ -280,29 +281,29 @@ SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for DSP_INV approval denial test.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 64;
-EXEC dbo.sp_check_final_report @fr, 67;
--- DSP_INV (67) does NOT have finalreport.approve (SP_INV / DIG_INV only) -> 50360
-BEGIN TRY EXEC dbo.sp_approve_final_report @fr, 67; END TRY
+EXEC dbo.sp_check_final_report @fr, 73;
+-- DSP_INV (73) does NOT have finalreport.approve (SP_INV / DIG_INV only) -> 50360
+BEGIN TRY EXEC dbo.sp_approve_final_report @fr, 73; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('11.3 NEGATIVE: DSP_INV (67) cannot give SP/DIG-level finalreport.approve (50360)',
+INSERT @r VALUES ('11.3 NEGATIVE: DSP_INV (73) cannot give SP/DIG-level finalreport.approve (50360)',
   CASE WHEN @err = 50360 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for SDPO/SP_OPS denial test.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 64;
-BEGIN TRY EXEC dbo.sp_check_final_report @fr, 15; END TRY
+BEGIN TRY EXEC dbo.sp_check_final_report @fr, 72; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r VALUES ('11.4 NEGATIVE: SDPO Operations (15) is refused finalreport.review (50312)',
+INSERT @r VALUES ('11.4 NEGATIVE: SDPO Operations (72) is refused finalreport.review (50312)',
   CASE WHEN @err = 50312 THEN 'PASS' ELSE 'FAIL' END, CONCAT('err=', @err, ' ', @msg));
 
 SET @err = 0; SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 1, 'Challan', 2, 'Report for SP_OPS approval denial test.', @fr OUTPUT;
 EXEC dbo.sp_forward_final_report @fr, 64;
-EXEC dbo.sp_check_final_report @fr, 67;
+EXEC dbo.sp_check_final_report @fr, 73;
 BEGIN TRY EXEC dbo.sp_approve_final_report @fr, 56; END TRY
 BEGIN CATCH SET @err = ERROR_NUMBER(); SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;

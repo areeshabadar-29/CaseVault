@@ -27,11 +27,11 @@ INSERT #r (test_name, expected, actual)
 VALUES ('A1 case 6 holds open evidence', '1', CAST(dbo.fn_case_has_open_evidence(6) AS VARCHAR(80)));
 
 BEGIN TRY
-  EXEC dbo.sp_change_case_status 6, 'Closed', 5, 'S10: try to close with open evidence', 'Solved';
-  INSERT #r (test_name, expected, actual) VALUES ('A2 SP closes with open evidence', 'error 50192', 'accepted');
+  EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'S10: try to close with open evidence', 'Solved';
+  INSERT #r (test_name, expected, actual) VALUES ('A2 SHO closes with open evidence', 'error 50192', 'accepted');
 END TRY
 BEGIN CATCH
-  INSERT #r (test_name, expected, actual) VALUES ('A2 SP closes with open evidence', 'error 50192', CONCAT('error ', ERROR_NUMBER()));
+  INSERT #r (test_name, expected, actual) VALUES ('A2 SHO closes with open evidence', 'error 50192', CONCAT('error ', ERROR_NUMBER()));
 END CATCH;
 
 INSERT #r (test_name, expected, actual)
@@ -60,14 +60,22 @@ SELECT 'B2 evidence 10 is Returned', 'Returned', disposition_status FROM evidenc
 INSERT #r (test_name, expected, actual)
 VALUES ('B3 case 6 holds no open evidence any more', '0', CAST(dbo.fn_case_has_open_evidence(6) AS VARCHAR(80)));
 
--- ===== C. now the close succeeds =====
+-- ===== C. now the close succeeds (after full 7-stage s.173 + Public Prosecutor filing + Magistrate Accepted) =====
 BEGIN TRY
-  DECLARE @p6fr INT; EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @p6fr OUTPUT; EXEC dbo.sp_check_final_report @p6fr, 68;
-  EXEC dbo.sp_change_case_status 6, 'Closed', 5, 'S10: all evidence has a disposition, case solved', 'Solved';
-  INSERT #r (test_name, expected, actual) VALUES ('C1 SP closes case 6', 'ok', 'ok');
+  DECLARE @p6fr INT, @p6rev INT;
+  EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @p6fr OUTPUT;
+  EXEC dbo.sp_forward_final_report @p6fr, 70;
+  EXEC dbo.sp_check_final_report @p6fr, 68;
+  EXEC dbo.sp_approve_final_report @p6fr, 62;
+  EXEC dbo.sp_submit_to_prosecution @p6fr, 1, 62, @p6rev OUTPUT;
+  EXEC dbo.sp_prosecutor_review_report @p6rev, 'Accepted for Filing', 78, NULL, 'Untraced report scrutinized under PCPSA s.9';
+  EXEC dbo.sp_file_report_in_court @p6fr, 78, 1, 'DPP-S10-C6';
+  EXEC dbo.sp_record_magistrate_decision @p6fr, 'Accepted', 70, NULL, 'Magistrate accepted untraced report', 1, 'JM-S10-C6';
+  EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'S10: all evidence has a disposition, case solved', 'Solved';
+  INSERT #r (test_name, expected, actual) VALUES ('C1 SHO New Anarkali closes case 6', 'ok', 'ok');
 END TRY
 BEGIN CATCH
-  INSERT #r (test_name, expected, actual) VALUES ('C1 SP closes case 6', 'ok', CONCAT('error ', ERROR_NUMBER()));
+  INSERT #r (test_name, expected, actual) VALUES ('C1 SHO New Anarkali closes case 6', 'ok', CONCAT('error ', ERROR_NUMBER()));
 END CATCH;
 
 INSERT #r (test_name, expected, actual)
@@ -93,7 +101,7 @@ VALUES ('D1 evidence of case 6 is still all there', '2',
         CAST((SELECT COUNT(*) FROM evidence WHERE case_id = 6) AS VARCHAR(10)));
 
 BEGIN TRY
-  EXEC dbo.sp_change_case_status 6, 'Closed', 5, 'S10: close again', 'Solved';
+  EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'S10: close again', 'Solved';
   INSERT #r (test_name, expected, actual) VALUES ('D2 closing a closed case again', 'error 50184', 'accepted');
 END TRY
 BEGIN CATCH

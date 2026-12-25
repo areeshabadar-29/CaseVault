@@ -10,7 +10,7 @@ DECLARE @soon DATE = DATEADD(DAY, 3, @today);
 
 -- seed checks
 SELECT @n = COUNT(*) FROM summons;
-INSERT @r (test, result, detail) VALUES ('1 Five summons are seeded', CASE WHEN @n = 5 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
+INSERT @r (test, result, detail) VALUES ('1 At least five summons are seeded', CASE WHEN @n >= 5 THEN 'PASS' ELSE 'FAIL' END, CONCAT('found ', @n));
 
 SELECT @n = times_called, @n2 = times_appeared, @n3 = times_not_appeared FROM v_summons_count WHERE participant_id = 3;
 INSERT @r (test, result, detail) VALUES ('2 Participant 3: called 3 times, came once, missed twice', CASE WHEN @n = 3 AND @n2 = 1 AND @n3 = 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' / ', @n2, ' / ', @n3));

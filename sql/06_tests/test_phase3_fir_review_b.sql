@@ -43,24 +43,25 @@ INSERT @r (test, result, detail) VALUES ('2 The FIR number is the next one for t
 INSERT @r (test, result, detail) VALUES ('3 The given section is stored on the FIR', CASE WHEN @n2 = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows: ', @n2));
 INSERT @r (test, result, detail) VALUES ('4 The FIR shows in the FIR register with its case', CASE WHEN @vw = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows: ', @vw));
 
--- 5. Case Opened without sections still creates the FIR
-BEGIN TRANSACTION;
-EXEC dbo.sp_review_incident @B, 'Case Opened', 1, NULL, NULL, @case OUTPUT;
-SELECT @n = COUNT(*) FROM firs WHERE incident_id = @B;
-SELECT @n2 = COUNT(*) FROM fir_sections fs JOIN firs f ON f.fir_id = fs.fir_id WHERE f.incident_id = @B;
-ROLLBACK TRANSACTION;
-INSERT @r (test, result, detail) VALUES ('5 Without sections the FIR is still created (sections added later)', CASE WHEN @n = 1 AND @n2 = 0 THEN 'PASS' ELSE 'FAIL' END, CONCAT('FIRs ', @n, ', sections ', @n2));
-
--- 6. sections can be added later; a repeated section is rejected
-BEGIN TRANSACTION;
-EXEC dbo.sp_review_incident @B, 'Case Opened', 1, NULL, NULL, @case OUTPUT;
-SELECT @fir = fir_id FROM firs WHERE incident_id = @B;
-EXEC dbo.sp_add_fir_section @fir, @cog, 1;
-SELECT @n = COUNT(*) FROM fir_sections WHERE fir_id = @fir AND section_id = @cog;
+-- 5. Case Opened without sections is REJECTED under CrPC s.154 (error 50601)
 SET @msg = 'no error';
-BEGIN TRY EXEC dbo.sp_add_fir_section @fir, @cog, 1; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+BEGIN TRANSACTION;
+BEGIN TRY EXEC dbo.sp_review_incident @B, 'Case Opened', 1, NULL, NULL, @case OUTPUT; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+SELECT @n = COUNT(*) FROM firs WHERE incident_id = @B;
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-INSERT @r (test, result, detail) VALUES ('6a A section can be added to an FIR later', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows: ', @n));
+INSERT @r (test, result, detail) VALUES ('5 Without sections Case Opened is rejected (CrPC s.154 requires cognizable section)', CASE WHEN @msg LIKE '%cognizable legal section%' AND @n = 0 THEN 'PASS' ELSE 'FAIL' END, CONCAT('FIRs ', @n, '; ', @msg));
+
+-- 6. additional sections can be added later; a repeated section is rejected
+DECLARE @cog2 INT = (SELECT MIN(section_id) FROM legal_sections WHERE is_cognizable = 1 AND section_id > @cog);
+BEGIN TRANSACTION;
+EXEC dbo.sp_review_incident @B, 'Case Opened', 1, NULL, NULL, @case OUTPUT, NULL, @cog;
+SELECT @fir = fir_id FROM firs WHERE incident_id = @B;
+EXEC dbo.sp_add_fir_section @fir, @cog2, 1;
+SELECT @n = COUNT(*) FROM fir_sections WHERE fir_id = @fir AND section_id = @cog2;
+SET @msg = 'no error';
+BEGIN TRY EXEC dbo.sp_add_fir_section @fir, @cog2, 1; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+INSERT @r (test, result, detail) VALUES ('6a Additional section can be added to an FIR later', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows: ', @n));
 INSERT @r (test, result, detail) VALUES ('6b The same section cannot be added twice', CASE WHEN @msg LIKE '%already on the FIR%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
 -- 7. unknown section id is rejected and nothing is created
@@ -101,7 +102,7 @@ INSERT @r (test, result, detail) VALUES ('10 No Investigation Required appears i
 -- 11. station correction: the FIR follows the corrected station and is registered by an officer there
 SELECT TOP 1 @newst = o.station_id FROM officers o WHERE o.station_id <> @stA ORDER BY o.station_id;
 BEGIN TRANSACTION;
-EXEC dbo.sp_review_incident @A, 'Case Opened', 1, NULL, NULL, @case OUTPUT, @newst;
+EXEC dbo.sp_review_incident @A, 'Case Opened', 1, NULL, NULL, @case OUTPUT, @newst, @cog;
 SELECT @n = COUNT(*) FROM firs f JOIN officers o ON o.officer_id = f.registered_by
 WHERE f.incident_id = @A AND f.station_id = @newst AND o.station_id = @newst;
 ROLLBACK TRANSACTION;

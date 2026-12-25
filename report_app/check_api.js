@@ -43,12 +43,12 @@ const get = async (p, t) => {
     if (r.ok && p === '/hierarchy') {
       const divs = r.j?.divisions?.length || 0;
       const stns = r.j?.stations?.length || 0;
-      if (divs !== 6 || stns !== 10) { extraBad = true; extraMsg = `expected 6 divisions & 10 stations, got ${divs}/${stns}`; }
+      if (divs !== 6 || stns !== 11) { extraBad = true; extraMsg = `expected 6 divisions & 11 stations, got ${divs}/${stns}`; }
     }
     if (r.ok && p === '/hotspots') {
       const stns = r.j?.stations?.length || 0;
       const divs = r.j?.divisions?.length || 0;
-      if (stns !== 10 || divs !== 6) { extraBad = true; extraMsg = `expected 10 stations & 6 divisions in hotspots, got ${stns}/${divs}`; }
+      if (stns !== 11 || divs !== 6) { extraBad = true; extraMsg = `expected 11 stations & 6 divisions in hotspots, got ${stns}/${divs}`; }
     }
     if (!r.ok || extraBad) bad++;
     console.log((r.ok && !extraBad ? 'OK    ' : 'FAIL  ') + p + (r.ok && !extraBad ? '' : '  ->  ' + (extraMsg || (r.status + ' ' + (r.j && r.j.error)))));

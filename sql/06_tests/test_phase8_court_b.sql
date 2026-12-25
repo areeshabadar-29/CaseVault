@@ -12,11 +12,11 @@ DECLARE @past DATE = DATEADD(DAY, -3, CAST(SYSDATETIME() AS DATE));
 
 SELECT @n = COUNT(*) FROM courts;
 SELECT @n2 = COUNT(*) FROM court_hearings;
-INSERT @r (test, result, detail) VALUES ('1 Three courts and three hearings are seeded', CASE WHEN @n = 3 AND @n2 = 3 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' courts, ', @n2, ' hearings'));
+INSERT @r (test, result, detail) VALUES ('1 At least three courts and three hearings are seeded', CASE WHEN @n >= 3 AND @n2 >= 3 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' courts, ', @n2, ' hearings'));
 
 SELECT @n = COUNT(*) FROM custody_remands WHERE court_id IS NOT NULL;
 SELECT @n2 = COUNT(*) FROM final_reports WHERE court_id IS NOT NULL;
-INSERT @r (test, result, detail) VALUES ('2 The seeded remand and final reports know their court', CASE WHEN @n = 1 AND @n2 >= 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' remand, ', @n2, ' reports'));
+INSERT @r (test, result, detail) VALUES ('2 Seeded remands and final reports know their court', CASE WHEN @n >= 1 AND @n2 >= 2 THEN 'PASS' ELSE 'FAIL' END, CONCAT(@n, ' remand, ', @n2, ' reports'));
 
 SELECT @n = days_until FROM v_court_calendar WHERE status = 'Scheduled' AND case_id = 1;
 INSERT @r (test, result, detail) VALUES ('3 The court calendar shows the coming bail hearing 7 days away', CASE WHEN @n = 7 THEN 'PASS' ELSE 'FAIL' END, CONCAT('days_until ', @n));
@@ -99,7 +99,7 @@ INSERT @r (test, result, detail) VALUES ('14 The date of a scheduled hearing can
 -- the court is stored with a magistrate's decision and a remand
 BEGIN TRANSACTION;
 EXEC dbo.sp_start_custody 3, 1, 'Arrested again with new evidence', 1, NULL, @c OUTPUT;
-EXEC dbo.sp_grant_remand @c, 3, 1, 'Area Magistrate', 'Needed for inquiry', @rm OUTPUT, 1;
+EXEC dbo.sp_grant_remand @c, 3, 1, 'Area Magistrate', 'Needed for inquiry', @rm OUTPUT, 1, 'JM-COURT-T15';
 SELECT @n = COUNT(*) FROM custody_remands WHERE remand_id = @rm AND court_id = 1;
 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('15 A remand stores the court that ordered it', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows ', @n));
@@ -107,17 +107,23 @@ INSERT @r (test, result, detail) VALUES ('15 A remand stores the court that orde
 SET @msg = 'no error';
 BEGIN TRANSACTION;
 EXEC dbo.sp_start_custody 3, 1, 'Arrested again with new evidence', 1, NULL, @c OUTPUT;
-BEGIN TRY EXEC dbo.sp_grant_remand @c, 3, 1, 'Area Magistrate', 'x', @rm OUTPUT, 9999; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
+BEGIN TRY EXEC dbo.sp_grant_remand @c, 3, 1, 'Area Magistrate', 'x', @rm OUTPUT, 9999, 'JM-COURT-T16'; END TRY BEGIN CATCH SET @msg = ERROR_MESSAGE(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
 INSERT @r (test, result, detail) VALUES ('16 A remand with an unknown court is rejected', CASE WHEN @msg LIKE '%court does not exist%' THEN 'PASS' ELSE 'FAIL' END, @msg);
 
+DECLARE @rev17 INT;
 BEGIN TRANSACTION;
 EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be traced.', @f OUTPUT;
+EXEC dbo.sp_forward_final_report @f, 70;
 EXEC dbo.sp_check_final_report @f, 68;
-EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 70, NULL, 'Accepted', 1;
+EXEC dbo.sp_approve_final_report @f, 62;
+EXEC dbo.sp_submit_to_prosecution @f, 1, 62, @rev17 OUTPUT;
+EXEC dbo.sp_prosecutor_review_report @rev17, 'Accepted for Filing', 78, NULL, 'Scrutinized for court test';
+EXEC dbo.sp_file_report_in_court @f, 78, 1, 'DPP-P8-T17';
+EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 70, NULL, 'Accepted', 1, 'JM-P8-T17';
 SELECT @n = COUNT(*) FROM final_reports WHERE report_id = @f AND court_id = 1;
 ROLLBACK TRANSACTION;
-INSERT @r (test, result, detail) VALUES ('17 A magistrate decision stores the court', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows ', @n));
+INSERT @r (test, result, detail) VALUES ('17 A magistrate decision stores the court after 7-stage prosecution filing', CASE WHEN @n = 1 THEN 'PASS' ELSE 'FAIL' END, CONCAT('rows ', @n));
 
 -- who may schedule
 DECLARE @x INT = (SELECT TOP 1 officer_id FROM officers

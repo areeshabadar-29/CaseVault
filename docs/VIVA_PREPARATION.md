@@ -1,4 +1,4 @@
-# CaseVault — Viva Preparation Guide (55 Professor Questions & Answers)
+# CaseVault — Viva Preparation Guide (60 Professor Questions & Answers)
 
 > Prepared for Final DBMS Evaluation & Viva Defense. Every answer is anchored directly to the real SQL Server schema, stored procedures, triggers, views, indexes, and verified Punjab Police / Pakistani criminal procedure law implemented in CaseVault.
 
@@ -36,14 +36,14 @@ CaseVault enforces this in SQL via `officers.wing`, `trg_officer_designations_wi
 **A:** An **ASP (Assistant Superintendent of Police)** is a directly recruited CSS / Police Service of Pakistan (PSP) officer, while a **DSP (Deputy Superintendent of Police)** is promoted from Inspector or recruited via provincial service. Both hold **BPS-17** and equivalent command seniority (`rank_level = 6`, `is_gazetted = 1`) as SDPOs. We dropped the old `uq_ranks_level` unique constraint and added `ranks.cadre` so ASP and DSP are accurately represented as distinct ranks without breaking `rank_level`-based authorization.
 
 **Q6. How large is Lahore Police District, how many Divisions and Police Stations does it actually have, and how many are seeded in CaseVault?**
-**A:** Lahore District covers **1,772 km²** split into **6 Police Divisions**: Cantt (`512 km²`), Model Town (`275 km²`), City (`105 km²`), Iqbal Town (`142 km²`), Civil Lines (`118 km²`), and Saddar (`620 km²`). In reality, Capital City Police Lahore has approximately **84 police stations** (recorded in `districts.total_stations_in_district = 84`). CaseVault seeds **11 representative stations** across **10 official circles** plus **5 Police Posts (Chaukis)**, explicitly documented as a representative dataset.
+**A:** Lahore District covers **1,772 km²** split into **6 Police Divisions**: Cantt (`512 km²`), Model Town (`275 km²`), City (`105 km²`), Iqbal Town (`142 km²`), Civil Lines (`118 km²`), and Saddar (`620 km²`). In reality, Capital City Police Lahore has approximately **84 police stations** (recorded in `districts.total_stations_in_district = 84`). CaseVault seeds **11 representative stations** across **10 official circles** plus **6 Police Posts (Chaukis)**, explicitly documented as a representative dataset.
 
-**Q7. Which Division and Circle does Gulberg Police Station belong to? What about Old Anarkali vs New Anarkali?**
-**A:** Per the official Punjab Police Lahore Directory:
+**Q7. Which Division and Circle does Gulberg Police Station belong to? What about Old Anarkali vs New Anarkali, and South Cantt?**
+**A:** Per the official Punjab Police Lahore Directory and the **Lahore Police Annual Report 2024–25**:
 - **Gulberg PS** → **Gulberg Circle**, **Model Town Division** (NOT Cantt Division).
 - **New Anarkali PS** → **Islampura Circle**, **City Division**.
 - **Old Anarkali PS** → **Mozang Circle**, **Civil Lines Division**.
-- **Defence Area (A) PS** → **Defence Circle**, **Cantt Division**; **South Cantt PS** → **Cantt Circle**, **Cantt Division**.
+- **Defence Area (A) PS** → **Defence Circle**, **Cantt Division**; **South Cantt PS** → **Barki Circle**, **Cantt Division** *(reconciled to the 2024–25 Lahore Police report; older static directory pages grouped it under Sarwar Road / Cantt Circle)*.
 - **Shalimar PS** → **Gujjarpura Circle**, **Civil Lines Division**; **Ravi Road PS** → **Shafiqabad Circle**, **City Division**.
 - **Iqbal Town PS** → **Muslim Town Circle**, **Iqbal Town Division**; **Johar Town PS & Township PS** → **Township Circle**, **Saddar Division**.
 
@@ -123,7 +123,7 @@ Escalation follows **previous application decisions** (even a Rejected Tier 1 es
 **Q26. How does CaseVault implement 3-Tier Architecture and the ANSI-SPARC 3-Schema Architecture?**
 **A:**
 - **3-Tier Physical Architecture:** (1) Presentation Tier: React + Vite SPA (`report_app/client/`); (2) Application Logic Tier: Node.js + Express REST API (`report_app/api.js`, `routes_fyp_b.js`, `routes_fyp_c.js`); (3) Data Tier: Microsoft SQL Server (`casevault` database).
-- **ANSI-SPARC 3-Schema Architecture:** (1) **External Level:** 42 role-tailored views (`v_case_summary` for Operations command, `v_citizen_case_tracker` 6-column public view, `v_prosecution_queue`, `v_challan_sla_scorecard`); (2) **Conceptual Level:** 63 normalized base tables, 181 FKs, 126 CHECK constraints, and business rules; (3) **Internal Level:** SQL Server clustered B-tree PKs, non-clustered covering/filtered indexes (`138` total indexes), and `.mdf`/`.ldf` filegroup storage.
+- **ANSI-SPARC 3-Schema Architecture:** (1) **External Level:** 42 role-tailored views (`v_case_summary` for Operations command, `v_citizen_case_tracker` 6-column public view, `v_auditor_activity` ownership-chained audit view, `v_prosecution_queue`, `v_challan_sla_scorecard`); (2) **Conceptual Level:** 66 normalized base tables, 190 FKs, 136 CHECK constraints, and business rules; (3) **Internal Level:** SQL Server clustered B-tree PKs, non-clustered covering/filtered indexes (`144` total indexes), and `.mdf`/`.ldf` filegroup storage.
 
 **Q27. Explain 1NF, 2NF, and 3NF in CaseVault with concrete table examples.**
 **A:**
@@ -182,10 +182,10 @@ Escalation follows **previous application decisions** (even a Rejected Tier 1 es
 ## Section D: Stored Procedures, Triggers, Transactions, Views & Indexes (Q39–Q47)
 
 **Q39. What is `EXEC` in SQL Server, and why does CaseVault route writes through stored procedures instead of raw `INSERT`/`UPDATE`?**
-**A:** `EXEC` (`EXECUTE`) invokes a pre-compiled stored procedure with strongly typed parameters (e.g., `EXEC dbo.sp_review_incident ...`). Routing all mutations through 74 stored procedures guarantees: (1) centralized RBAC & scope checks (`fn_officer_can_in_station`), (2) atomic multi-table ACID transactions (e.g., opening a case inserts `firs`, `fir_sections`, `cases`, `case_incidents`, `investigation_updates`, and `audit_logs` all-or-nothing), (3) immunity to SQL injection via parameterized calls, and (4) consistent audit logging.
+**A:** `EXEC` (`EXECUTE`) invokes a pre-compiled stored procedure with strongly typed parameters (e.g., `EXEC dbo.sp_review_incident ...`). Routing all mutations through 75 stored procedures guarantees: (1) centralized RBAC & scope checks (`fn_officer_can_in_station`), (2) atomic multi-table ACID transactions (e.g., opening a case inserts `firs`, `fir_sections`, `cases`, `case_incidents`, `investigation_updates`, and `audit_logs` all-or-nothing), (3) immunity to SQL injection via parameterized calls, and (4) consistent audit logging.
 
 **Q40. What types of triggers exist in SQL Server, and which ones does CaseVault use?**
-**A:** SQL Server supports `AFTER` triggers (`INSERT`, `UPDATE`, `DELETE`) and `INSTEAD OF` triggers (no `BEFORE` triggers). CaseVault uses **60 `AFTER` triggers** organized into 4 patterns:
+**A:** SQL Server supports `AFTER` triggers (`INSERT`, `UPDATE`, `DELETE`) and `INSTEAD OF` triggers (no `BEFORE` triggers). CaseVault uses **64 `AFTER` triggers** (`0` disabled) organized into 4 patterns:
 1. **Immutability / No-Delete Guards** (`trg_firs_block_delete`, `trg_prosecution_reviews_no_delete`, `trg_final_reports_no_edit`).
 2. **State-Machine / Legal Invariant Guards** (`trg_cases_status_transition`, `trg_cases_compliance_guards`, `trg_custody_remands_rules`, `trg_statements_authority_separation`, `trg_officer_designations_wing_match`).
 3. **Automatic Derivation Triggers** (`trg_firs_set_challan_due` reading dynamic `system_settings.challan_days`).
@@ -198,13 +198,13 @@ Escalation follows **previous application decisions** (even a Rejected Tier 1 es
 **A:** `SET XACT_ABORT ON` instructs SQL Server to immediately abort the entire transaction on any runtime error (including constraint violations or timeouts), and `BEGIN CATCH` checks `IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION; THROW;` so partial multi-table writes can NEVER commit half-finished data.
 
 **Q43. Explain the difference between Scalar Functions and Table-Valued Functions / Views in CaseVault.**
-**A:** CaseVault defines **19 functions** (`fn_officer_can`, `fn_officer_in_scope`, `fn_officer_can_in_station`, `fn_case_station_id`, `fn_has_active_assignment`, `fn_case_has_open_evidence`, `fn_get_setting_int`, etc.) returning scalar `BIT`/`INT` decisions reusable across every procedure and view, alongside **42 views** encapsulating complex multi-table joins (`v_case_overview`, `v_challan_sla_scorecard`, `v_lahore_command_hierarchy`, `v_system_flags`, `v_prosecution_queue`) for consistent reporting and API queries.
+**A:** CaseVault defines **20 functions** (`fn_officer_can`, `fn_officer_in_scope`, `fn_officer_can_in_station`, `fn_add_working_days`, `fn_case_station_id`, `fn_has_active_assignment`, `fn_case_has_open_evidence`, `fn_get_setting_int`, etc.) returning scalar `BIT`/`INT`/`DATE` decisions reusable across every procedure and view, alongside **42 views** encapsulating complex multi-table joins (`v_case_overview`, `v_challan_sla_scorecard`, `v_lahore_command_hierarchy`, `v_system_flags`, `v_prosecution_queue`, `v_auditor_activity`) for consistent reporting and API queries.
 
 **Q44. How does `dbo.fn_officer_can_in_station` combine rank, duty status, designation, permission, and geography in one single source of truth?**
 **A:** It checks in one query that: (1) the officer's `duty_status = 'Active'` (blocks `On Leave`, `Suspended`, `Retired`), (2) the officer holds a current `officer_designations` row (`is_current = 1`) whose `designation` grants `@permission_code` in `designation_permissions`, (3) the officer's `rank_level >= designation.min_rank_level`, AND (4) the target `@station_id` falls inside the designation's `scope_level` (`Station` → `station_id`, `Sub-Division` → `sub_division_id`, `Division` → `division_id`, `District`/`Province`/`System` → district/global). Both T-SQL procedures and the Express API middleware call this exact same function!
 
 **Q45. How do indexes accelerate analytical and dashboard queries in CaseVault?**
-**A:** CaseVault defines **138 indexes** (clustered PKs + targeted non-clustered and filtered indexes in `indexes_a.sql`, `indexes_c.sql`, and schema files) on high-frequency join/filter keys: `(station_id, occurred_at)` on `incidents` for period reports and evening-hour analytics, `(case_id, is_current)` on `final_reports`, `(prosecutor_id, status)` on `prosecution_reviews`, `(status, custody_id)` on `custody_records`, and `(table_name, record_id, logged_at)` on `audit_logs`.
+**A:** CaseVault defines **144 indexes** (`66` clustered PKs + `78` targeted non-clustered and filtered indexes in `indexes_a.sql`, `indexes_c.sql`, and schema files) on high-frequency join/filter keys: `(station_id, occurred_at)` on `incidents` for period reports and evening-hour analytics, `(case_id, is_current)` on `final_reports`, `(prosecutor_id, status)` on `prosecution_reviews`, `(case_id, disposition_scope)` on `judicial_dispositions`, `(status, custody_id)` on `custody_records`, and `(table_name, record_id, logged_at)` on `audit_logs`.
 
 **Q46. How does your Periodic Reporting engine support Day, Week, Bi-weekly, Month, Annual, and Custom-Range (e.g., 16-day) reports?**
 **A:** The Express reporting engine (`report_app/reports/` + `runScopedReport`) resolves presets (`Day`, `Week`, `Bi-weekly`, `Month`, `Annual`) or arbitrary `date_from`..`date_to` ranges into parameterized SQL Server `DATETIME2` bounds, executes role-scoped queries against `incidents`, `cases`, `evidence`, and `officers` (preventing cross-station/cross-division leaks and blocking Operations command from `evidence` reports), and exports sanitized CSV (neutralizing spreadsheet formula injection `=`, `+`, `-`, `@`).
@@ -243,3 +243,25 @@ Escalation follows **previous application decisions** (even a Rejected Tier 1 es
 
 **Q55. Scenario: A case was closed 18 months ago as Untraced, and forensic DNA evidence from PFSA now matches a suspect. What happens?**
 **A:** Historical records are never deleted. An authorized **SHO or SP Investigation** reopens the case (`Closed → Reopened` via `sp_change_case_status`, audited in `audit_logs` with JSON diff), which automatically archives the prior final report (`is_current = 0`) so a fresh investigation, arrest, Challan, Public Prosecutor scrutiny, and court filing can proceed while keeping the complete 18-month historical audit trail intact.
+
+---
+
+## Section F: Deep Legal Compliance & Database Integrity Edge Cases (Q56–Q60)
+
+**Q56. Scenario: A case has two suspects — Suspect A is acquitted under CrPC s.249-A while trial continues against Suspect B. Does CaseVault close the case?**
+**A:** **No!** `sp_record_judicial_disposition` writes an immutable `Suspect`-scoped order to `dbo.judicial_dispositions`, sets ONLY Suspect A's `suspect_details.judicial_outcome = 'Acquitted'`, leaves the parent case `'Under Trial'` (`status_id = 23`), and preserves active IO assignments. Attempting whole-case disposal while Suspect B remains undecided is rejected with error **`50624`**. If Suspect B is later convicted, uniform whole-case `Acquitted` or `Convicted` is blocked (`50624`) and the mixed-verdict case closes cleanly as **`Disposed by Court`**.
+
+**Q57. How does CaseVault enforce PCPSA 2006 Section 9(6) and prevent one prosecutor from hijacking another prosecutor's assigned challan?**
+**A:** Three database controls work together:
+1. `sp_submit_to_prosecution` verifies district/division scope (`50607`, blocking e.g. submitting a Model Town Div report to a Cantt Div ADPP).
+2. `sp_prosecutor_review_report` and `sp_file_report_in_court` verify the actor is the currently assigned prosecutor (`50607`); another prosecutor cannot silently hijack it. Only a senior prosecutor (**DDPP, DPP, Addl PG, or PG**) may call `sp_reassign_prosecutor` (`50607`), which logs an immutable row in `dbo.prosecution_reassignments`.
+3. Under **PCPSA 2006 s.9(6)**, accepting an **Interim** s.173 report requires mandatory `interim_delay_assessment` (`'Compelling - Postpone Trial'` vs `'Not Compelling - Commence Trial'`) and written `interim_delay_reasons` (`50604`).
+
+**Q58. How does CaseVault calculate Article 18A working days across weekends and Punjab public holidays?**
+**A:** Instead of naive `DATEADD(DAY, 7, ...)`, `dbo.fn_add_working_days(@start_date, @working_days)` advances day-by-day skipping Saturday/Sunday (using locale-independent `DATEDIFF(DAY, '19000101', @d) % 7 IN (5, 6)`, immune to `SET DATEFIRST`) AND active rows in `dbo.public_holidays` (e.g., Quaid-e-Azam Day Dec 25, Pakistan Day Mar 23, Independence Day Aug 14). Tiers 1 & 2 use **7 working days**, while Tier 3 uses **30 calendar days**. For example, a Tier 1 application filed Friday `2026-12-18` computes `due_by_date = 2026-12-30` (skipping two weekends + Dec 25).
+
+**Q59. If an IO files an on-time Interim Challan on Day 15 and later prepares a Complete Challan on Day 22, does the case suddenly show as Overdue?**
+**A:** **No!** `v_challan_sla_scorecard` tracks `first_court_submitted_at` across ALL non-rejected reports for the case (`OUTER APPLY ... ORDER BY court_submitted_at ASC`). Because the Day-15 Interim was lawfully filed within the 17-day statutory window (`interim_filed_on_time = 1`, `statutory_deadline_met = 1`), superseding it (`is_current = 0`) with a Day-22 Complete Challan preserves historical compliance (`SUBMITTED_ON_TIME`) and produces `0` `OVERDUE_CHALLAN` flags. Conversely, an unfiled >17d case stays `OVERDUE` even if currently `Under Scrutiny`.
+
+**Q60. How does `GET /api/audit` work when the application SQL login (`cv_app` / `r_app`) has `DENY SELECT` on `dbo.audit_logs`?**
+**A:** Through **SQL Server Ownership Chaining**: both `dbo.audit_logs` and `dbo.v_auditor_activity` are owned by `dbo`. Granting `r_app` `SELECT` on `dbo.v_auditor_activity` (which projects `log_id, username, action, table_name, record_id, post_code, old_value, new_value, logged_at`) while maintaining `DENY SELECT, INSERT, UPDATE, DELETE` on `dbo.audit_logs` and `dbo.user_accounts` allows authorized roles (`audit.view`) to view full audit JSON diffs without ever exposing raw password hashes or direct table access to `cv_app`.

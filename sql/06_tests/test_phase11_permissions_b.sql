@@ -203,7 +203,7 @@ INSERT @r VALUES ('7.1 NEGATIVE: Officer on leave (4) cannot act even on their o
 BEGIN TRANSACTION;
 EXEC dbo.sp_start_custody 3, 54, 'Lock-up entry by Custody Duty Officer', 1, @now, @cust OUTPUT;
 EXEC dbo.sp_record_custody_production @cust, 54, 1, 'Produced before Area Magistrate within 24h';
-EXEC dbo.sp_end_custody @cust, 'Sent to Judicial Custody', 54, NULL, 'Transferred to Camp Jail on Magistrate order';
+EXEC dbo.sp_end_custody @cust, 'Sent to Judicial Custody', 54, NULL, 'Transferred to Camp Jail on Magistrate order', 'District Jail (Camp Jail), Lahore', 'JW-P11-T81';
 SELECT @n = COUNT(*) FROM dbo.custody_records WHERE custody_id = @cust AND produced_by = 54 AND ended_by = 54;
 ROLLBACK TRANSACTION;
 INSERT @r VALUES ('8.1 Custody Duty Officer (54): custody.record_entry, custody.record_production, and custody.record_exit all succeed',

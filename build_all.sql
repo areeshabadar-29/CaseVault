@@ -56,6 +56,7 @@
 :r sql/01_schema/46_audit_detail.sql
 -- Final Pakistan Police & Criminal Justice Compliance Schema
 :r sql/01_schema/47_pakistan_compliance_schema.sql
+:r sql/01_schema/48_final_integrity_schema.sql
 
 :r sql/02_seed/00_seed_ranks.sql
 :r sql/02_seed/01_seed_reference.sql
@@ -90,6 +91,7 @@
 :r sql/02_seed/26_seed_presentation_demo.sql
 -- Final Pakistan Police & Criminal Justice Compliance Seed
 :r sql/02_seed/27_seed_pakistan_compliance.sql
+:r sql/02_seed/28_seed_final_compliance.sql
 
 :r sql/03_logic/functions_a.sql
 :r sql/03_logic/functions_b.sql

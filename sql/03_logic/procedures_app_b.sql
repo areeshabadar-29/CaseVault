@@ -20,30 +20,36 @@ BEGIN
          o.full_name,
          o.badge_number,
          o.branch,
-         o.wing,
-         o.office_location,
+         CASE WHEN o.branch = 'Prosecution' THEN 'Prosecution Service' ELSE o.wing END AS wing,
+         CASE WHEN o.branch = 'Prosecution' THEN COALESCE(prx.office_name, o.office_location) ELSE o.office_location END AS office_location,
          o.duty_status,
          rk.rank_id,
-         rk.rank_name,
-         rk.short_code AS rank_code,
+         CASE WHEN o.branch = 'Prosecution' THEN COALESCE(prx.prosecutor_rank, 'Public Prosecutor') ELSE rk.rank_name END AS rank_name,
+         CASE WHEN o.branch = 'Prosecution' THEN COALESCE(prx.prosecutor_rank, 'PP') ELSE rk.short_code END AS rank_code,
          rk.rank_level,
          rk.is_gazetted,
+         prx.prosecutor_id,
+         prx.prosecutor_rank,
+         prx.office_name AS prosecutor_office,
+         prx.bar_license_no AS prosecutor_bar_license,
+         prx.division_id AS prosecutor_division_id,
          prim.designation_id,
          ISNULL(prim.designation_name, r.role_name) AS designation_name,
          prim.short_code AS designation_code,
          o.station_id,
-         ps.station_name,
-         COALESCE(prim.sub_division_id, ps.sub_division_id) AS sub_division_id,
-         sd.sub_division_name,
+         CASE WHEN o.branch = 'Prosecution' THEN NULL ELSE ps.station_name END AS station_name,
+         COALESCE(prim.sub_division_id, CASE WHEN o.branch = 'Prosecution' THEN NULL ELSE ps.sub_division_id END) AS sub_division_id,
+         CASE WHEN o.branch = 'Prosecution' THEN NULL ELSE sd.sub_division_name END AS sub_division_name,
          sd.sdpo_office_address,
-         COALESCE(prim.division_id, sd.division_id) AS division_id,
+         COALESCE(prx.division_id, prim.division_id, sd.division_id) AS division_id,
          dv.division_name,
-         COALESCE(prim.district_id, sd.district_id) AS district_id,
+         COALESCE(prx.district_id, prim.district_id, sd.district_id) AS district_id,
          dist.district_name,
          pr.province_name,
          prim.area_id AS beat_area_id,
          ba.area_name AS beat_area_name,
          CASE
+           WHEN o.branch = 'Prosecution' THEN CASE WHEN prx.division_id IS NOT NULL THEN 'Division' ELSE 'District' END
            WHEN EXISTS (
              SELECT 1 FROM dbo.officer_designations od2 JOIN dbo.designations d2 ON d2.designation_id = od2.designation_id
              WHERE od2.officer_id = o.officer_id AND od2.is_current = 1 AND d2.scope_level = 'Province'
@@ -67,6 +73,7 @@ BEGIN
   JOIN dbo.officers o         ON o.officer_id = u.officer_id
   JOIN dbo.ranks rk           ON rk.rank_id = o.rank_id
   JOIN dbo.police_stations ps ON ps.station_id = o.station_id
+  LEFT JOIN dbo.prosecutors prx ON prx.officer_id = o.officer_id AND prx.is_active = 1
   OUTER APPLY (
     SELECT TOP 1 od.designation_id, d.designation_name, d.short_code, od.sub_division_id, od.division_id, od.district_id, od.area_id
     FROM dbo.officer_designations od
@@ -75,8 +82,8 @@ BEGIN
     ORDER BY od.officer_designation_id
   ) prim
   LEFT JOIN dbo.sub_divisions sd    ON sd.sub_division_id = COALESCE(prim.sub_division_id, ps.sub_division_id)
-  LEFT JOIN dbo.police_divisions dv ON dv.division_id = COALESCE(prim.division_id, sd.division_id)
-  LEFT JOIN dbo.districts dist      ON dist.district_id = COALESCE(prim.district_id, sd.district_id)
+  LEFT JOIN dbo.police_divisions dv ON dv.division_id = COALESCE(prx.division_id, prim.division_id, sd.division_id)
+  LEFT JOIN dbo.districts dist      ON dist.district_id = COALESCE(prx.district_id, prim.district_id, sd.district_id)
   LEFT JOIN dbo.provinces pr        ON pr.province_id = dist.province_id
   LEFT JOIN dbo.areas ba            ON ba.area_id = prim.area_id
   WHERE u.username = @username
@@ -160,8 +167,10 @@ BEGIN
   SET NOCOUNT ON;
   SELECT u.user_id, u.username, u.is_active, u.role_id, r.role_name,
          u.officer_id, o.full_name, o.badge_number, o.branch, o.duty_status,
-         rk.rank_name, rk.short_code AS rank_code,
-         ps.station_name, sd.sub_division_name,
+         CASE WHEN o.branch = 'Prosecution' THEN COALESCE(prx.prosecutor_rank, 'Public Prosecutor') ELSE rk.rank_name END AS rank_name,
+         CASE WHEN o.branch = 'Prosecution' THEN COALESCE(prx.prosecutor_rank, 'PP') ELSE rk.short_code END AS rank_code,
+         CASE WHEN o.branch = 'Prosecution' THEN COALESCE(prx.office_name, 'Public Prosecution Dept') ELSE ps.station_name END AS station_name,
+         CASE WHEN o.branch = 'Prosecution' THEN 'Punjab Criminal Prosecution Service' ELSE sd.sub_division_name END AS sub_division_name,
          (SELECT STRING_AGG(d.designation_name, ' + ') WITHIN GROUP (ORDER BY od.officer_designation_id)
           FROM dbo.officer_designations od JOIN dbo.designations d ON d.designation_id = od.designation_id
           WHERE od.officer_id = o.officer_id AND od.is_current = 1) AS designation_name
@@ -170,6 +179,7 @@ BEGIN
   JOIN dbo.officers o         ON o.officer_id = u.officer_id
   JOIN dbo.ranks rk           ON rk.rank_id = o.rank_id
   JOIN dbo.police_stations ps ON ps.station_id = o.station_id
+  LEFT JOIN dbo.prosecutors prx ON prx.officer_id = o.officer_id AND prx.is_active = 1
   LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
   ORDER BY u.user_id;
 END;

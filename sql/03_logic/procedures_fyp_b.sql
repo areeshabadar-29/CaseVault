@@ -192,7 +192,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_request_investigation_transfer
   @to_officer_id      INT = NULL,
   @transfer_id        INT = NULL OUTPUT,
   @transfer_number    TINYINT = NULL OUTPUT,
-  @board_level        VARCHAR(40) = NULL OUTPUT
+  @board_level        VARCHAR(40) = NULL OUTPUT,
+  @filed_date         DATE = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -200,6 +201,7 @@ BEGIN
   SET @transfer_id = NULL;
   SET @transfer_number = NULL;
   SET @board_level = NULL;
+  DECLARE @outer_tx INT = @@TRANCOUNT, @saved BIT = 0;
 
   BEGIN TRY
     IF @requested_by_party IS NULL OR @requested_by_party NOT IN ('Complainant', 'Accused', 'Officer')
@@ -236,7 +238,7 @@ BEGIN
        )
       THROW 50416, 'Permission denied: you do not have operational case authority to file an Article 18A Change of Investigation request on this case.', 1;
 
-    BEGIN TRANSACTION;
+      IF @outer_tx = 0 BEGIN TRANSACTION; ELSE BEGIN SAVE TRANSACTION sp_art18a_req; SET @saved = 1; END
       DECLARE @case_status_id INT;
       SELECT @case_status_id = status_id
       FROM dbo.cases WITH (UPDLOCK, HOLDLOCK)
@@ -262,14 +264,18 @@ BEGIN
 
       SET @transfer_number = CAST(@prev_tier + 1 AS TINYINT);
 
-      DECLARE @board_id INT, @comp_role VARCHAR(30), @stat_days TINYINT;
+      DECLARE @board_id INT, @comp_role VARCHAR(30), @stat_days TINYINT, @deadline_unit VARCHAR(15);
       SELECT TOP 1
-             @board_id  = board_id,
-             @comp_role = competent_authority_role,
-             @stat_days = statutory_days
+             @board_id      = board_id,
+             @comp_role     = competent_authority_role,
+             @stat_days     = statutory_days,
+             @deadline_unit = deadline_unit
       FROM dbo.transfer_standing_boards
       WHERE board_tier = @transfer_number AND is_active = 1
       ORDER BY board_id;
+
+      IF @board_id IS NULL
+        THROW 50617, 'No active Article 18A Standing Board is configured for this review tier.', 1;
 
       SET @board_level = CASE @transfer_number
         WHEN 1 THEN 'District Standing Board'
@@ -288,20 +294,33 @@ BEGIN
 
       IF @to_officer_id IS NOT NULL
       BEGIN
-        DECLARE @prop_rank TINYINT = NULL, @prop_status VARCHAR(20) = NULL;
-        SELECT @prop_rank = rk.rank_level, @prop_status = o.duty_status
+        DECLARE @prop_rank TINYINT = NULL, @prop_status VARCHAR(20) = NULL,
+                @prop_branch VARCHAR(30) = NULL, @prop_wing VARCHAR(20) = NULL;
+        SELECT @prop_rank = rk.rank_level, @prop_status = o.duty_status,
+               @prop_branch = o.branch, @prop_wing = o.wing
         FROM dbo.officers o JOIN dbo.ranks rk ON rk.rank_id = o.rank_id
         WHERE o.officer_id = @to_officer_id;
 
         IF @prop_status IS NULL OR @prop_status <> 'Active'
           THROW 50415, 'Proposed incoming Investigation Officer must exist and be Active.', 1;
+        IF ISNULL(@prop_branch, '') <> 'Investigation' AND ISNULL(@prop_wing, '') <> 'Investigation'
+          THROW 50618, 'Police Order 2002 Art. 18A / Art. 18 violation: the proposed incoming officer must belong to the Investigation Wing.', 1;
         IF @from_officer_id IS NOT NULL AND @to_officer_id = @from_officer_id
           THROW 50410, 'Proposed incoming IO must be different from the current Primary IO.', 1;
         IF @from_rank IS NOT NULL AND @prop_rank < @from_rank
           THROW 50616, 'Police Order 2002 Art. 18A violation: the proposed incoming Investigation Officer cannot be lower in rank than the current Primary IO.', 1;
       END;
 
-      DECLARE @due_date DATE = DATEADD(DAY, ISNULL(@stat_days, 7), CAST(SYSDATETIME() AS DATE));
+      DECLARE @eff_filed_date DATE = ISNULL(@filed_date, CAST(SYSDATETIME() AS DATE));
+      IF @eff_filed_date > CAST(SYSDATETIME() AS DATE)
+        THROW 50410, 'Article 18A application filing date cannot be in the future.', 1;
+
+      -- Tiers 1 & 2 use statutory 7 WORKING DAYS (skipping weekends & active public holidays); Tier 3 uses 30 calendar days
+      DECLARE @due_date DATE = CASE
+        WHEN ISNULL(@deadline_unit, 'Working Days') = 'Working Days'
+          THEN dbo.fn_add_working_days(@eff_filed_date, ISNULL(@stat_days, 7))
+        ELSE DATEADD(DAY, ISNULL(@stat_days, 30), @eff_filed_date)
+      END;
 
       INSERT INTO dbo.investigation_transfers (
         case_id, transfer_number, board_level, board_id, previous_transfer_id, due_by_date,
@@ -318,10 +337,11 @@ BEGIN
 
       DECLARE @uid INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @requested_by);
       EXEC dbo.sp_write_audit @uid, 'REQUEST_INV_TRANSFER', 'investigation_transfers', @transfer_id;
-    COMMIT TRANSACTION;
+    IF @outer_tx = 0 COMMIT TRANSACTION;
   END TRY
   BEGIN CATCH
-    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF @outer_tx = 0 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    ELSE IF @saved = 1 AND XACT_STATE() = 1 ROLLBACK TRANSACTION sp_art18a_req;
     THROW;
   END CATCH
 END;
@@ -337,6 +357,7 @@ AS
 BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
+  DECLARE @outer_tx INT = @@TRANCOUNT, @saved BIT = 0;
 
   BEGIN TRY
     IF @recommendation IS NULL OR @recommendation NOT IN ('Recommend Approve', 'Recommend Reject')
@@ -349,7 +370,7 @@ BEGIN
     IF @rec_status IS NULL OR @rec_status <> 'Active'
       THROW 50615, 'Only an Active Standing Board member or Chairperson can record a board recommendation.', 1;
 
-    BEGIN TRANSACTION;
+    IF @outer_tx = 0 BEGIN TRANSACTION; ELSE BEGIN SAVE TRANSACTION sp_art18a_rec; SET @saved = 1; END
       DECLARE @case_id INT, @cur_status VARCHAR(20), @board_id INT, @tnum TINYINT,
               @req_by INT, @from_io INT, @to_io INT, @existing_rec VARCHAR(25);
       SELECT @case_id = case_id, @cur_status = status, @board_id = board_id, @tnum = transfer_number,
@@ -365,21 +386,37 @@ BEGIN
       IF @existing_rec IS NOT NULL
         THROW 50615, 'The Standing Board recommendation has already been recorded for this application.', 1;
 
-      -- Must be a sitting member/chairperson of this tier's Standing Board
-      DECLARE @is_board_member BIT = 0;
-      IF EXISTS (
-        SELECT 1 FROM dbo.transfer_standing_boards b
-        WHERE b.board_id = @board_id
-          AND @recommended_by IN (b.chairperson_officer_id, b.member_1_officer_id, b.member_2_officer_id)
-      )
-        SET @is_board_member = 1;
+      -- Must be a sitting member/chairperson of an ACTIVE Standing Board with active quorum
+      DECLARE @b_active BIT = NULL, @b_chair INT = NULL, @b_m1 INT = NULL, @b_m2 INT = NULL, @b_comp VARCHAR(30) = NULL;
+      SELECT @b_active = b.is_active,
+             @b_chair  = b.chairperson_officer_id,
+             @b_m1     = b.member_1_officer_id,
+             @b_m2     = b.member_2_officer_id,
+             @b_comp   = b.competent_authority_role
+      FROM dbo.transfer_standing_boards b
+      WHERE b.board_id = @board_id;
 
-      IF @is_board_member = 0
+      IF @b_active IS NULL OR @b_active = 0
+        THROW 50617, 'Standing Board is inactive or unconfigured; reconstitute an active board before recording a recommendation.', 1;
+
+      IF @recommended_by NOT IN (@b_chair, @b_m1, @b_m2)
         THROW 50615, 'Authority denied: only the Chairperson or a sitting member of the designated Article 18A Standing Board can record the board recommendation.', 1;
 
-      -- Conflict of interest / separation of duties check
+      DECLARE @active_board_members INT = (
+        SELECT COUNT(*) FROM dbo.officers
+        WHERE officer_id IN (@b_chair, @b_m1, @b_m2) AND duty_status = 'Active'
+      );
+      IF @active_board_members < 2 OR NOT EXISTS (SELECT 1 FROM dbo.officers WHERE officer_id = @b_chair AND duty_status = 'Active')
+        THROW 50617, 'Standing Board lacks active quorum (Chairperson and at least 2 sitting members must be Active).', 1;
+
+      -- Conflict of interest / separation of duties check (board recommender cannot also hold the final Competent Authority role for this tier)
       IF @recommended_by = @req_by OR @recommended_by = @from_io OR @recommended_by = @to_io
-        THROW 50413, 'Conflict of interest: a Standing Board member cannot deliberate on an application where they are the requester, outgoing IO, or incoming IO.', 1;
+         OR EXISTS (
+           SELECT 1 FROM dbo.officer_designations od
+           JOIN dbo.designations d ON d.designation_id = od.designation_id
+           WHERE od.officer_id = @recommended_by AND od.is_current = 1 AND d.short_code = @b_comp
+         )
+        THROW 50413, 'Conflict of interest: a Standing Board member cannot deliberate on an application where they are the requester, outgoing IO, incoming IO, or final Competent Authority.', 1;
 
       DECLARE @now DATETIME2(0) = CAST(SYSDATETIME() AS DATETIME2(0));
       UPDATE dbo.investigation_transfers
@@ -395,10 +432,11 @@ BEGIN
 
       DECLARE @uid INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @recommended_by);
       EXEC dbo.sp_write_audit @uid, 'BOARD_RECOMMEND_TRANSFER', 'investigation_transfers', @transfer_id;
-    COMMIT TRANSACTION;
+    IF @outer_tx = 0 COMMIT TRANSACTION;
   END TRY
   BEGIN CATCH
-    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF @outer_tx = 0 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    ELSE IF @saved = 1 AND XACT_STATE() = 1 ROLLBACK TRANSACTION sp_art18a_rec;
     THROW;
   END CATCH
 END;
@@ -417,6 +455,7 @@ AS
 BEGIN
   SET NOCOUNT ON;
   SET XACT_ABORT ON;
+  DECLARE @outer_tx INT = @@TRANCOUNT, @saved BIT = 0;
 
   BEGIN TRY
     IF @decision IS NULL OR @decision NOT IN ('Approved', 'Rejected')
@@ -433,7 +472,7 @@ BEGIN
     IF @dec_status IS NULL OR @dec_status <> 'Active'
       THROW 50414, 'Permission denied: deciding Competent Authority officer must be Active.', 1;
 
-    BEGIN TRANSACTION;
+    IF @outer_tx = 0 BEGIN TRANSACTION; ELSE BEGIN SAVE TRANSACTION sp_art18a_dec; SET @saved = 1; END
       DECLARE @case_id INT, @tnum TINYINT, @board VARCHAR(40), @cur_status VARCHAR(20),
               @req_by INT, @from_io INT, @existing_to_io INT, @board_rec VARCHAR(25),
               @board_rec_by INT, @comp_role VARCHAR(30), @prev_io_rank TINYINT;
@@ -533,14 +572,19 @@ BEGIN
         IF @live_primary_io IS NOT NULL AND @final_to_io = @live_primary_io
           THROW 50410, 'Incoming Investigation Officer is already the current active Primary IO on this case.', 1;
 
-        DECLARE @to_rank TINYINT, @to_status VARCHAR(20), @to_name VARCHAR(100);
-        SELECT @to_rank = rk.rank_level, @to_status = o.duty_status, @to_name = o.full_name
+        DECLARE @to_rank TINYINT, @to_status VARCHAR(20), @to_name VARCHAR(100),
+                @to_branch VARCHAR(30), @to_wing VARCHAR(20);
+        SELECT @to_rank = rk.rank_level, @to_status = o.duty_status, @to_name = o.full_name,
+               @to_branch = o.branch, @to_wing = o.wing
         FROM dbo.officers o
         JOIN dbo.ranks rk ON rk.rank_id = o.rank_id
         WHERE o.officer_id = @final_to_io;
 
         IF @to_status IS NULL OR @to_status <> 'Active'
           THROW 50415, 'Incoming Primary IO must exist and have Active duty status.', 1;
+
+        IF ISNULL(@to_branch, '') <> 'Investigation' AND ISNULL(@to_wing, '') <> 'Investigation'
+          THROW 50618, 'Police Order 2002 Art. 18A / Art. 18 violation: the incoming Primary IO must belong to the Investigation Wing.', 1;
 
         IF @to_rank < 3
           THROW 50415, 'Incoming Investigation Officer must hold rank ASI (level 3) or above.', 1;
@@ -636,10 +680,11 @@ BEGIN
 
       DECLARE @uid INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @decided_by);
       EXEC dbo.sp_write_audit @uid, 'DECIDE_INV_TRANSFER', 'investigation_transfers', @transfer_id;
-    COMMIT TRANSACTION;
+    IF @outer_tx = 0 COMMIT TRANSACTION;
   END TRY
   BEGIN CATCH
-    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    IF @outer_tx = 0 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    ELSE IF @saved = 1 AND XACT_STATE() = 1 ROLLBACK TRANSACTION sp_art18a_dec;
     THROW;
   END CATCH
 END;

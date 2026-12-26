@@ -268,8 +268,8 @@ textarea{min-height:90px;resize:vertical}
 .cv-graph-inspector{margin-top:12px;padding:12px 14px;border-radius:10px;background:#F7F9FC;border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 
 /* ================= C4: language toggle, Urdu typography, RTL, polish ================= */
-.lang-toggle{display:inline-flex;border:1px solid var(--gold);border-radius:999px;overflow:hidden;background:#fff}
-.lang-opt{border:0;background:transparent;padding:5px 12px;font:inherit;font-size:13px;font-weight:700;color:var(--navy);cursor:pointer;transition:background .15s ease,color .15s ease}
+.lang-toggle{display:inline-flex;flex-shrink:0;white-space:nowrap;border:1px solid var(--gold);border-radius:999px;overflow:hidden;background:#fff}
+.lang-opt{border:0;background:transparent;padding:5px 12px;font:inherit;font-size:13px;font-weight:700;color:var(--navy);cursor:pointer;white-space:nowrap;transition:background .15s ease,color .15s ease}
 .lang-opt.on{background:var(--navy);color:#fff}
 .login-lang{position:fixed;top:14px;inset-inline-end:14px;z-index:20}
 
@@ -348,3 +348,131 @@ html[dir="rtl"] .card-head h3{unicode-bidi:plaintext}
   .cv-gps .btn,.cv-voice .btn{width:100%}
 }
 html[dir="rtl"] .modal .sub,html[dir="rtl"] .note,html[dir="rtl"] .small,html[dir="rtl"] .err,html[dir="rtl"] .ok{unicode-bidi:plaintext}
+
+/* Compact Analytics & Hotspots layout (keeps Lahore Map above the fold) */
+.cv-an-head{padding:11px 14px;margin-bottom:12px}
+.cv-an-head .card-head{margin-bottom:8px}
+.cv-an-head .card-head h3{font-size:15px}
+.cv-an-head select{padding:5px 9px;font-size:13px}
+.cv-an-kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.cv-an-kpi{border:1px solid var(--line);border-top:2.5px solid var(--navy);border-radius:8px;background:#FAFBFD;padding:7px 11px}
+.cv-an-kpi small{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);line-height:1.25}
+.cv-an-kpi b{display:block;font-size:21px;line-height:1.2;margin-top:2px;font-family:Georgia,serif;color:var(--navy)}
+html[lang="ur"] .cv-an-kpi small{text-transform:none}
+.cv-an-card{padding:12px 14px;margin-bottom:12px}
+.cv-an-card .card-head{margin-bottom:8px}
+.cv-an-card h3{font-size:14.5px}
+.cv-an-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+.cv-an-grid3 .card{margin-bottom:0}
+.cv-an-bars .bar-row{grid-template-columns:104px 1fr 26px;gap:8px;margin:4px 0;font-size:12.5px}
+.cv-an-bars .bar{height:6px}
+.cv-an-scroll{max-height:205px;overflow-y:auto;padding-right:4px}
+.cv-an-table-scroll{max-height:260px;overflow-y:auto}
+.cv-an-table th{padding:7px 10px;font-size:10.5px;position:sticky;top:0;z-index:1}
+.cv-an-table td{padding:7px 10px;font-size:13px}
+@media (max-width:1100px){
+  .cv-an-kpis{grid-template-columns:repeat(3,1fr)}
+  .cv-an-grid3{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .cv-an-kpis{grid-template-columns:repeat(2,1fr)}
+}
+
+/* Digital Case Dossier (Redesigned CaseDetail — Compact, Executive, Zero Second Sidebar) */
+.cv-dossier-wrap{display:flex;flex-direction:column;gap:14px}
+.cv-case-hdr{background:#fff;border:1px solid var(--line);border-top:3px solid var(--navy);border-radius:12px;padding:14px 18px;box-shadow:0 1px 3px rgba(16,35,63,.05)}
+.cv-case-hdr-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.cv-case-hdr-main{min-width:0;flex:1}
+.cv-crumb{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px;flex-wrap:wrap}
+.cv-crumb a{color:var(--blue);text-decoration:none;font-weight:600}
+.cv-crumb a:hover{text-decoration:underline}
+.cv-case-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cv-case-title-row h2{font-size:21px;color:var(--navy);margin:0}
+.cv-case-pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cv-case-meta{margin-top:5px;font-size:13px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.cv-case-hdr-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-shrink:0}
+.cv-more-wrap{position:relative}
+.cv-more-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);min-width:210px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 12px 32px rgba(16,35,63,.16);z-index:25;display:flex;flex-direction:column;gap:2px}
+.cv-more-menu button{width:100%;text-align:start;background:transparent;border:none;border-radius:7px;padding:8px 10px;font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer}
+.cv-more-menu button:hover,.cv-more-menu button:focus-visible{background:#EEF4FC;color:var(--navy);outline:none}
+
+/* 5-Stage Legal Lifecycle Bar (FIR -> Investigation -> Prosecution -> Court -> Disposition) */
+.cv-lifecycle{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #E7EDF5}
+.cv-lc-step{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;border:1px solid #E2E9F2;background:#FAFBFD;cursor:pointer;text-align:start;font:inherit;transition:border-color .15s ease,background .15s ease}
+.cv-lc-step:hover{border-color:#B5C6DF;background:#F2F6FC}
+.cv-lc-step:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.cv-lc-step.is-done{border-color:#B7E1C4;background:#F3FBF6}
+.cv-lc-step.is-current{border-color:var(--gold);background:#FFFBF2}
+.cv-lc-step.is-warn{border-color:#E7B4B4;background:#FDF4F4}
+.cv-lc-dot{flex:0 0 24px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11.5px;font-weight:700;background:#E5ECF5;color:var(--muted)}
+.cv-lc-step.is-done .cv-lc-dot{background:#17663A;color:#fff}
+.cv-lc-step.is-current .cv-lc-dot{background:var(--navy);color:#fff}
+.cv-lc-step.is-warn .cv-lc-dot{background:var(--bad);color:#fff}
+.cv-lc-txt{min-width:0}
+.cv-lc-title{display:block;font-size:12.5px;font-weight:700;color:var(--navy);line-height:1.2}
+.cv-lc-sub{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+
+/* Associated parallel workflow chips (Custody, Bail, Evidence — not linear prerequisites) */
+.cv-assoc-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px dashed #E5ECF5;font-size:12.5px}
+.cv-assoc-lbl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.cv-assoc-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid #D8E2F0;background:#F7F9FC;color:var(--ink);font:inherit;font-size:12.5px;cursor:pointer}
+.cv-assoc-chip:hover{border-color:var(--navy);background:#EDF3FB}
+.cv-dot-alert{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad)}
+
+/* 6 Compact Horizontal Dossier Tabs */
+.cv-dossier-tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);overflow-x:auto;overflow-y:hidden;padding-bottom:0;background:#fff;border-radius:10px 10px 0 0;padding-inline:8px;border:1px solid var(--line)}
+.cv-dtab{display:inline-flex;align-items:center;gap:7px;padding:10px 14px;border:none;border-bottom:3px solid transparent;background:transparent;font:inherit;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.cv-dtab:hover{color:var(--navy)}
+.cv-dtab.on{color:var(--navy);border-bottom-color:var(--gold);background:#FAFBFD}
+.cv-dtab:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.cv-dtab-cnt{font-size:11px;font-weight:700;min-width:19px;height:19px;padding:0 6px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:#EEF3F9;color:#475467}
+.cv-dtab.on .cv-dtab-cnt{background:var(--navy);color:#fff}
+.cv-dtab-cnt.alert{background:#FBE0E0;color:var(--bad)}
+
+/* Sub-tabs inside Investigation */
+.cv-subtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:2px}
+.cv-subtab{padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer}
+.cv-subtab:hover{border-color:#B5C6DF;color:var(--navy)}
+.cv-subtab.on{background:var(--navy);border-color:var(--navy);color:#fff}
+
+/* Two-Column Overview Workspace & Compact Dossier Cards */
+.cv-ov-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
+.cv-ov-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.cv-compact-card{padding:14px 16px;margin-bottom:0}
+.cv-compact-card .card-head{margin-bottom:10px}
+.cv-compact-card h3{font-size:15px}
+.cv-narrative-box{margin-top:12px;padding:10px 12px;border-radius:8px;background:#F8FAFD;border:1px solid #E3E8F0}
+.cv-narrative-box small{display:block;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:4px}
+.cv-narrative-box p{margin:0;font-size:13.5px;color:var(--ink)}
+.cv-sec-chips{display:flex;flex-direction:column;gap:6px}
+.cv-sec-chip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:8px;background:#F7F9FC;border:1px solid #E3E8F0;font-size:13px;flex-wrap:wrap}
+.cv-next-card{background:#FFFDF6;border:1px solid #E5CFA3;border-inline-start:4px solid var(--gold);border-radius:10px;padding:13px 15px}
+.cv-next-eyebrow{font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#8A5A00;margin-bottom:4px}
+.cv-next-desc{margin:0 0 10px;font-size:13.5px;color:var(--ink)}
+.cv-dl-list{display:flex;flex-direction:column;gap:8px}
+.cv-dl-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:7px;border-bottom:1px solid #EEF1F6;font-size:13px;flex-wrap:wrap}
+.cv-dl-row:last-child{border-bottom:none;padding-bottom:0}
+.cv-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.cv-feed li{padding-bottom:8px;border-bottom:1px solid #EEF1F6}
+.cv-feed li:last-child{border-bottom:none;padding-bottom:0}
+.cv-feed-meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);margin-bottom:2px}
+.cv-feed-meta b{color:var(--navy)}
+.cv-feed-note{font-size:13px;color:var(--ink)}
+.cv-empty-inline{padding:12px 14px;border-radius:8px;background:#F8FAFD;border:1px dashed #D3DCEB;color:var(--muted);font-size:13px}
+.cv-sla-banner{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;background:#fff;border:1px solid var(--line);border-inline-start:4px solid var(--navy);border-radius:10px;padding:12px 14px}
+.cv-sla-banner small{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.cv-sla-banner b{font-size:13.5px;color:var(--navy)}
+
+@media (max-width:1100px){
+  .cv-lifecycle{grid-template-columns:repeat(3,1fr)}
+  .cv-ov-grid{grid-template-columns:1fr}
+  .cv-sla-banner{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:640px){
+  .cv-case-hdr-top{flex-direction:column;gap:10px}
+  .cv-case-hdr-actions{width:100%}
+  .cv-lifecycle{grid-template-columns:1fr 1fr}
+  .cv-sla-banner{grid-template-columns:1fr}
+  .cv-case-hdr{padding:12px}
+}
+html[lang="ur"] .cv-assoc-lbl,html[lang="ur"] .cv-next-eyebrow,html[lang="ur"] .cv-sla-banner small{text-transform:none}

@@ -779,7 +779,7 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
   if (['SDPO', 'DSP_INV', 'SP_INV', 'SP_OPS', 'DIG_INV'].includes(code)) {
     const isOpsCmd = code === 'SDPO' || code === 'SP_OPS';
     const isInvSP = code === 'SP_INV' || code === 'DIG_INV';
-    const canActFR = hasAny('finalreport.review', 'finalreport.approve');
+    const canActFR = has('finalreport.review') || has('finalreport.approve');
     const awaitingDSP = (d.reportsQueue || []).filter(r => !r.checked_at);
     const awaitingSP  = (d.reportsQueue || []).filter(r => r.checked_at && !r.approved_at);
     const subtitle = code === 'DIG_INV'
@@ -999,32 +999,62 @@ export default function Dashboard({ user, perms, activePosition, positions }) {
             { h: 'Scrutiny Status', f: r => (
               <div>
                 <Pill kind={r.status === 'Filed in Court' ? 'green' : r.status === 'Returned for Correction' ? 'red' : r.status === 'Accepted for Filing' ? 'blue' : 'amber'}>{r.status}</Pill>
+                <div className="muted small">Assigned: <b>{r.prosecutor_name}</b></div>
+                {r.interim_delay_assessment && <div className="small">s.9(6): <b>{r.interim_delay_assessment}</b></div>}
                 {r.court_filing_no && <div className="small">Ref: <b>{r.court_filing_no}</b></div>}
                 {r.deficiencies_note && <div className="muted small">Defects: {r.deficiencies_note}</div>}
               </div>
             ) },
-            { h: '', f: r => (
-              <div className="row-actions">
-                {r.status === 'Under Scrutiny' && has('prosecution.review') && (
-                  <>
-                    <button className="btn sm gold" onClick={() => setModal({ k: 'prosAccept', row: r })}>Accept</button>
-                    <button className="btn sm ghost" onClick={() => setModal({ k: 'prosReturn', row: r })}>Return</button>
-                  </>
-                )}
-                {r.status === 'Accepted for Filing' && has('prosecution.file_court') && (
-                  <button className="btn sm" onClick={() => setModal({ k: 'prosFile', row: r })}>File in Court</button>
-                )}
-              </div>
-            ) }
+            { h: '', f: r => {
+              const isMine = !r.prosecutor_officer_id || r.prosecutor_officer_id === user?.officer_id;
+              const isSeniorPros = ['DDPP', 'DPP', 'Additional Prosecutor General', 'Prosecutor General'].includes(user?.prosecutor_rank);
+              return (
+                <div className="row-actions">
+                  {r.status === 'Under Scrutiny' && has('prosecution.review') && isMine && (
+                    <>
+                      <button className="btn sm gold" onClick={() => setModal({ k: 'prosAccept', row: r })}>Accept</button>
+                      <button className="btn sm ghost" onClick={() => setModal({ k: 'prosReturn', row: r })}>Return</button>
+                    </>
+                  )}
+                  {r.status === 'Accepted for Filing' && has('prosecution.file_court') && isMine && (
+                    <button className="btn sm" onClick={() => setModal({ k: 'prosFile', row: r })}>File in Court</button>
+                  )}
+                  {['Under Scrutiny', 'Accepted for Filing'].includes(r.status) && isSeniorPros && has('prosecution.reassign') && (
+                    <button className="btn sm ghost" onClick={() => setModal({ k: 'prosReassign', row: r })}>Reassign</button>
+                  )}
+                </div>
+              );
+            } }
           ]} />
         </Card>
         {modal?.k === 'prosAccept' && (
           <FormModal title={`Accept Report #${modal.row.report_id} for Court Filing`}
-            sub={`Case ${modal.row.case_id} (${modal.row.report_type}, Cycle #${modal.row.cycle_no}) — confirms legal scrutiny completed under PCPSA 2006 s.9.`}
+            sub={`Case ${modal.row.case_id} (${modal.row.report_stage || 'Complete'} ${modal.row.report_type}, Cycle #${modal.row.cycle_no}) — confirms legal scrutiny completed under PCPSA 2006 s.9.`}
             submit="Accept for Filing"
-            fields={[{ name: 'review_remarks', label: 'Prosecutor Scrutiny Remarks (optional)', type: 'textarea' }]}
-            onSubmit={v => api('/prosecution/' + modal.row.review_id + '/review', { method: 'POST', body: { decision: 'Accepted for Filing', review_remarks: v.review_remarks } })}
+            fields={[
+              ...(modal.row.report_stage === 'Interim' ? [
+                { name: 'interim_delay_assessment', label: 'PCPSA s.9(6) Interim Delay Assessment *', type: 'select', required: true, options: [
+                  { value: 'Compelling - Postpone Trial', label: 'Compelling — Request Court to Postpone Trial' },
+                  { value: 'Not Compelling - Commence Trial', label: 'Not Compelling — Request Court to Commence Trial' }
+                ] },
+                { name: 'interim_delay_reasons', label: 'PCPSA s.9(6) Assessment of Investigation Delay Reasons *', type: 'textarea', required: true }
+              ] : []),
+              { name: 'review_remarks', label: 'Prosecutor Scrutiny Remarks (optional)', type: 'textarea' }
+            ]}
+            onSubmit={v => api('/prosecution/' + modal.row.review_id + '/review', { method: 'POST', body: { decision: 'Accepted for Filing', ...v } })}
             onClose={ok => done(ok, 'Report accepted for formal filing in court.')} />
+        )}
+        {modal?.k === 'prosReassign' && (
+          <FormModal title={`Reassign Scrutiny File — Review #${modal.row.review_id}`}
+            sub="Authorized Senior Prosecutor (DDPP / DPP) reassignment. Permanently recorded in prosecution_reassignments."
+            submit="Reassign Prosecutor"
+            fields={[
+              { name: 'new_prosecutor_id', label: 'New Public Prosecutor *', type: 'select', required: true,
+                options: opts((L.prosecutors || []).filter(p => p.prosecutor_id !== modal.row.prosecutor_id), 'prosecutor_id', p => `${p.full_name} (${p.prosecutor_rank} · ${p.office_name})`) },
+              { name: 'reason', label: 'Written Reason for Reassignment *', type: 'textarea', required: true }
+            ]}
+            onSubmit={v => api('/prosecution/' + modal.row.review_id + '/reassign', { method: 'POST', body: v })}
+            onClose={ok => done(ok, 'Prosecution scrutiny file reassigned.')} />
         )}
         {modal?.k === 'prosReturn' && (
           <FormModal title={`Return Report #${modal.row.report_id} for Correction (PCPSA s.9(5))`}

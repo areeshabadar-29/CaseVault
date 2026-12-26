@@ -146,3 +146,33 @@ BEGIN
   RETURN ISNULL(@flag, 0);
 END;
 GO
+
+-- Locale-independent working-day calculator for Police Order 2002 Art. 18A (Tiers 1 & 2: 7 working days).
+-- Skips Saturday & Sunday (using 1900-01-01 = Monday so @@DATEFIRST cannot alter results) and active dbo.public_holidays.
+CREATE OR ALTER FUNCTION dbo.fn_add_working_days (
+  @start_date   DATE,
+  @working_days INT
+)
+RETURNS DATE
+AS
+BEGIN
+  IF @start_date IS NULL RETURN NULL;
+  IF @working_days IS NULL OR @working_days <= 0 RETURN @start_date;
+
+  DECLARE @d DATE = @start_date;
+  DECLARE @added INT = 0;
+
+  WHILE @added < @working_days
+  BEGIN
+    SET @d = DATEADD(DAY, 1, @d);
+    -- 1900-01-01 was Monday (0): Sat=5, Sun=6 regardless of @@DATEFIRST
+    IF (DATEDIFF(DAY, '19000101', @d) % 7) NOT IN (5, 6)
+       AND NOT EXISTS (SELECT 1 FROM dbo.public_holidays WHERE holiday_date = @d AND is_active = 1)
+    BEGIN
+      SET @added = @added + 1;
+    END;
+  END;
+
+  RETURN @d;
+END;
+GO

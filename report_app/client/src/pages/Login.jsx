@@ -26,7 +26,7 @@ export default function Login({ onLogin }) {
       <div className="login-box">
         <form onSubmit={go}>
           <h2>{tr('Sign in')}</h2>
-          <p className="muted">{tr('Use your Punjab Police officer account.')}</p>
+          <p className="muted">{tr('Use your Punjab Police or Public Prosecution Service account.')}</p>
           <label className="f">{tr('Username')}<span className="ctl"><input autoFocus value={username} onChange={e => setUsername(e.target.value)} /></span></label>
           <label className="f">{tr('Password')}<span className="ctl"><input type="password" value={password} onChange={e => setPassword(e.target.value)} /></span></label>
           {err && <div className="err">{err}</div>}
@@ -39,7 +39,7 @@ export default function Login({ onLogin }) {
           </div>
           <div className="demo">
             Synthetic Academic Demo Accounts (Password: <b>Pass@1234</b>):<br />
-            <b>fdo.gulberg</b> (Constable Front Desk) · <b>clerk.gulberg</b> (HC Front Desk + Moharrir) · <b>do.gulberg</b> (Duty Officer) · <b>tariq.mahmood</b> (Inspector SHO Gulberg) · <b>ic.inv.gulberg</b> (In-Charge Inv) · <b>ayesha.khan</b> / <b>sana.malik</b> (IO) · <b>custody.gulberg</b> (Custody Officer) · <b>beat.gulberg</b> (Beat Officer) · <b>bilal.ahmed</b> (Evidence Custodian) · <b>sdpo.gulberg</b> (ASP SDPO Gulberg) · <b>dsp.inv.gulberg</b> (DSP Inv Gulberg) · <b>imran.sheikh</b> (SP Inv Model Town Div) · <b>sp.operations</b> (SP Ops) · <b>dig.inv.lahore</b> (DIG Inv) · <b>ccpo.lahore</b> (CCPO Lahore) · <b>igp.punjab</b> (IGP Punjab) · <b>adpp.lahore</b> / <b>ddpp.lahore</b> (Public Prosecutor) · <b>nadia.hussain</b> (Administrator) · <b>zainab.iqbal</b> (Auditor)
+            <b>fdo.gulberg</b> (Constable Front Desk) · <b>clerk.gulberg</b> (HC Front Desk + Moharrir) · <b>do.gulberg</b> (Duty Officer) · <b>tariq.mahmood</b> (Inspector SHO Gulberg) · <b>ic.inv.gulberg</b> (In-Charge Inv) · <b>ayesha.khan</b> / <b>sana.malik</b> (IO) · <b>custody.gulberg</b> (Custody Officer) · <b>beat.gulberg</b> (Beat Officer) · <b>bilal.ahmed</b> (Evidence Custodian) · <b>sdpo.gulberg</b> (ASP SDPO Gulberg) · <b>dsp.inv.gulberg</b> (DSP Inv Gulberg) · <b>imran.sheikh</b> (SP Inv Model Town Div) · <b>sp.operations</b> (SP Ops) · <b>dig.inv.lahore</b> (DIG Inv) · <b>ccpo.lahore</b> (CCPO Lahore) · <b>igp.punjab</b> (IGP Punjab) · <b>adpp.lahore</b> / <b>adpp.cantt</b> / <b>ddpp.lahore</b> (Public Prosecution Service) · <b>nadia.hussain</b> (Administrator) · <b>zainab.iqbal</b> (Auditor)
           </div>
         </form>
       </div>

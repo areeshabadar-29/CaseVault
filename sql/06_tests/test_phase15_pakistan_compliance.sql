@@ -91,7 +91,7 @@ INSERT INTO @r VALUES (
   '2c. Defence Area (A), South Cantt, Shalimar (Gujjarpura), Ravi Road (Shafiqabad), Iqbal Town (Muslim Town), Johar Town/Township (Township)',
   'verified 6 station mappings',
   CASE WHEN EXISTS (SELECT 1 FROM dbo.police_stations ps JOIN dbo.sub_divisions sd ON sd.sub_division_id=ps.sub_division_id WHERE ps.station_id=4 AND ps.station_name='Defence Area (A) Police Station' AND sd.sub_division_name='Defence Circle' AND sd.division_id=1)
-        AND EXISTS (SELECT 1 FROM dbo.police_stations ps JOIN dbo.sub_divisions sd ON sd.sub_division_id=ps.sub_division_id WHERE ps.station_id=8 AND ps.station_name='South Cantt Police Station' AND sd.sub_division_name='Cantt Circle' AND sd.division_id=1)
+        AND EXISTS (SELECT 1 FROM dbo.police_stations ps JOIN dbo.sub_divisions sd ON sd.sub_division_id=ps.sub_division_id WHERE ps.station_id=8 AND ps.station_name='South Cantt Police Station' AND sd.sub_division_name='Barki Circle' AND sd.division_id=1)
         AND EXISTS (SELECT 1 FROM dbo.police_stations ps JOIN dbo.sub_divisions sd ON sd.sub_division_id=ps.sub_division_id WHERE ps.station_id=7 AND sd.sub_division_name='Gujjarpura Circle' AND sd.division_id=5)
         AND EXISTS (SELECT 1 FROM dbo.police_stations ps JOIN dbo.sub_divisions sd ON sd.sub_division_id=ps.sub_division_id WHERE ps.station_id=9 AND sd.sub_division_name='Shafiqabad Circle' AND sd.division_id=3)
         AND EXISTS (SELECT 1 FROM dbo.police_stations ps JOIN dbo.sub_divisions sd ON sd.sub_division_id=ps.sub_division_id WHERE ps.station_id=6 AND sd.sub_division_name='Muslim Town Circle' AND sd.division_id=4)
@@ -328,16 +328,19 @@ INSERT INTO @r VALUES ('8a. Setting judicial verdict Convicted via sp_change_cas
 
 EXEC dbo.sp_record_judicial_disposition @case_id=@case_test, @disposition_status='Under Trial', @recorded_by=78,
      @court_id=1, @court_case_no='TRIAL-JM-2026-501', @judgment_summary='Charges framed under PPC 379; prosecution evidence summoned.';
+-- Suspect A acquitted while Suspect B remains pending trial -> case MUST remain Under Trial (23), NOT closed!
 EXEC dbo.sp_record_judicial_disposition @case_id=@case_test, @disposition_status='Acquitted', @recorded_by=78,
-     @court_id=1, @court_case_no='TRIAL-JM-2026-501', @judgment_summary='Benefit of doubt extended; accused acquitted under s.245(1) CrPC.',
+     @court_id=1, @court_case_no='TRIAL-JM-2026-501', @judgment_summary='Benefit of doubt extended; Suspect A acquitted under s.245(1) CrPC.',
      @participant_id=@susA, @suspect_outcome='Acquitted';
 INSERT INTO @r VALUES (
-  '8b. Certified judicial disposition records court_case_no, judgment & individual suspect Acquitted',
-  (SELECT CONCAT(cs.status_name, ' / ', c.court_case_no, ' / susA=', sd.judicial_outcome)
+  '8b. Certified individual suspect Acquitted updates Suspect A ONLY while keeping multi-suspect case Under Trial',
+  (SELECT CONCAT(cs.status_name, ' / closed=', CASE WHEN c.closed_at IS NULL THEN 'NULL' ELSE 'SET' END, ' / susA=', sda.judicial_outcome, ' / susB=', ISNULL(sdb.judicial_outcome, 'Pending'))
    FROM dbo.cases c JOIN dbo.case_statuses cs ON cs.status_id=c.status_id
-   JOIN dbo.suspect_details sd ON sd.participant_id=@susA WHERE c.case_id=@case_test),
-  CASE WHEN EXISTS (SELECT 1 FROM dbo.cases WHERE case_id=@case_test AND status_id=25 AND court_case_no='TRIAL-JM-2026-501')
+   JOIN dbo.suspect_details sda ON sda.participant_id=@susA
+   JOIN dbo.suspect_details sdb ON sdb.participant_id=@susB WHERE c.case_id=@case_test),
+  CASE WHEN EXISTS (SELECT 1 FROM dbo.cases WHERE case_id=@case_test AND status_id=23 AND closed_at IS NULL AND court_case_no='TRIAL-JM-2026-501')
         AND EXISTS (SELECT 1 FROM dbo.suspect_details WHERE participant_id=@susA AND judicial_outcome='Acquitted')
+        AND EXISTS (SELECT 1 FROM dbo.suspect_details WHERE participant_id=@susB AND ISNULL(judicial_outcome,'Pending Trial')='Pending Trial')
        THEN 'PASS' ELSE 'FAIL' END
 );
 

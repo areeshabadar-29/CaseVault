@@ -147,7 +147,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     try { await fn(req, res); } catch (e) {
       const n = e.number || (e.originalError && e.originalError.info && e.originalError.info.number);
       const msg = String(e.message || '');
-      const isAuth = (n === 50360 || n === 50361) || /^(Permission denied|Scope denied|Authority denied|Competent Authority denied)/i.test(msg);
+      const isAuth = [50360, 50361, 50607].includes(n)
+        || /^(Permission denied|Scope denied|Authority denied|Assignment denied|Competent Authority denied|Conflict of interest)/i.test(msg);
       const status = isAuth ? 403 : (n >= 50000 ? 400 : 500);
       res.status(status).json({ error: e.message, code: n });
     }
@@ -803,9 +804,11 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
         : Promise.resolve([]),
 
       prosecutionQueue: hasAny('prosecution.review', 'prosecution.file_court', 'prosecution.submit')
-        ? rows(`SELECT TOP 30 review_id, report_id, case_id, cycle_no, prosecutor_id, prosecutor_name, prosecutor_rank,
+        ? rows(`SELECT TOP 30 review_id, report_id, case_id, cycle_no, prosecutor_id, prosecutor_officer_id, prosecutor_division_id,
+                       prosecutor_name, prosecutor_rank, prosecutor_office,
                        submitted_by_name, submitted_at, scrutiny_due_at, hours_to_scrutiny_due, is_scrutiny_overdue,
                        status, reviewed_at, deficiencies_note, correction_note, review_remarks,
+                       interim_delay_assessment, interim_delay_reasons, court_trial_request, reassignment_count,
                        court_id, court_name, court_filing_no, filed_in_court_at,
                        report_type, report_stage, report_summary, magistrate_decision,
                        fir_label, category_name, sections, priority, case_status,
@@ -1655,7 +1658,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       WHERE co.case_id = @id AND ${sc.sql}${mineClause}`, p);
     if (!c) return res.status(404).json({ error: 'Case not found within your authority scope.' });
     const cp = { id: c.case_id };
-    const [sections, participants, summons, custody, remands, reports, prosecutionReviews, hearings, evidence, updates, assignments, bail, statements, links, teams, attachments] = await Promise.all([
+    const [sections, participants, summons, custody, remands, reports, prosecutionReviews, prosecutionReassignments, judicialDispositions, challanSla, hearings, evidence, updates, assignments, bail, statements, links, teams, attachments] = await Promise.all([
       rows(`SELECT ls.section_id, ls.law, ls.section_no, ls.offence_title, ls.is_cognizable, ls.is_bailable, ls.is_compoundable, ls.schedule_note
             FROM fir_sections fs JOIN legal_sections ls ON ls.section_id = fs.section_id WHERE fs.fir_id = @fid`, { fid: c.fir_id }),
       rows(`SELECT cp.participant_id, cp.person_id, p.full_name, cp.role_in_case,
@@ -1674,6 +1677,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
             WHERE cp.case_id = @id ORDER BY s.summons_id DESC`, cp),
       rows(`SELECT v.custody_id, v.participant_id, p.full_name, v.station_name, v.arrested_at, v.must_release_by, v.remand_days,
                    v.current_deadline, v.status, v.ended_at, v.hours_held, v.hours_left, v.deadline_state,
+                   v.had_24h_breach, v.breach_hours, v.breach_flagged_at,
                    cr.grounds, cr.end_note, cr.produced_before_magistrate_at, ct.court_name AS production_court,
                    cr.lockup_register_no, cr.delay_exception_reason, cr.judicial_prison_name, cr.jail_warrant_no, cr.release_type
             FROM v_custody_status v JOIN persons p ON p.person_id = v.person_id
@@ -1681,7 +1685,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
             LEFT JOIN courts ct ON ct.court_id = cr.production_court_id
             WHERE v.case_id = @id ORDER BY v.custody_id DESC`, cp),
       rows(`SELECT r.remand_id, r.custody_id, r.remand_from, r.days_granted, r.remand_until, r.magistrate,
-                   r.court_order_no, r.order_date, r.remand_type, r.order_note, r.court_id, ct.court_name
+                   r.court_order_no, r.order_date, r.remand_type, r.order_note, r.court_id, ct.court_name,
+                   r.was_overdue_before_order, r.overdue_hours_at_order
             FROM custody_remands r JOIN custody_records c ON c.custody_id = r.custody_id
             JOIN case_participants cp ON cp.participant_id = c.participant_id
             LEFT JOIN courts ct ON ct.court_id = r.court_id
@@ -1690,7 +1695,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
                    fr.forwarded_at, fo.full_name AS forwarded_by_name,
                    fr.checked_at, co2.full_name AS checked_by_name,
                    fr.approved_at, ao.full_name AS approved_by_name,
-                   fr.prosecutor_id, pr.full_name AS prosecutor_name, pr.prosecutor_rank,
+                   fr.prosecutor_id, pr.officer_id AS prosecutor_officer_id, pr.full_name AS prosecutor_name, pr.prosecutor_rank,
                    fr.submitted_to_prosecution_at, fr.prosecution_status, fr.prosecution_reviewed_at,
                    fr.court_id, fct.court_name AS filing_court_name, fr.court_submitted_at, fr.court_filing_no, fr.judicial_order_no,
                    fr.magistrate_decision, fr.decided_on, fr.decision_note, fr.is_current, fr.summary, v.report_state
@@ -1702,11 +1707,37 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
             LEFT JOIN prosecutors pr ON pr.prosecutor_id = fr.prosecutor_id
             LEFT JOIN courts fct ON fct.court_id = fr.court_id
             WHERE fr.case_id = @id ORDER BY fr.report_id DESC`, cp),
-      rows(`SELECT review_id, report_id, case_id, cycle_no, prosecutor_id, prosecutor_name, prosecutor_rank,
+      rows(`SELECT review_id, report_id, case_id, cycle_no, prosecutor_id, prosecutor_officer_id, prosecutor_division_id,
+                   prosecutor_name, prosecutor_rank,
                    submitted_by_name, submitted_at, scrutiny_due_at, hours_to_scrutiny_due, is_scrutiny_overdue,
                    status, reviewed_at, deficiencies_note, correction_note, review_remarks,
+                   interim_delay_assessment, interim_delay_reasons, court_trial_request, reassignment_count,
                    court_id, court_name, court_filing_no, filed_in_court_at
             FROM v_prosecution_queue WHERE case_id = @id ORDER BY cycle_no DESC, review_id DESC`, cp),
+      rows(`SELECT ra.reassignment_id, ra.review_id, ra.report_id,
+                   fp.full_name AS from_prosecutor_name, tp.full_name AS to_prosecutor_name,
+                   o.full_name AS reassigned_by_name, ra.reason, ra.reassigned_at
+            FROM prosecution_reassignments ra
+            JOIN final_reports fr ON fr.report_id = ra.report_id
+            JOIN prosecutors fp   ON fp.prosecutor_id = ra.from_prosecutor_id
+            JOIN prosecutors tp   ON tp.prosecutor_id = ra.to_prosecutor_id
+            JOIN officers o       ON o.officer_id = ra.reassigned_by
+            WHERE fr.case_id = @id ORDER BY ra.reassigned_at DESC, ra.reassignment_id DESC`, cp),
+      rows(`SELECT jd.disposition_id, jd.case_id, jd.participant_id, p.full_name AS suspect_name,
+                   jd.disposition_scope, jd.disposition_status, jd.court_id, ct.court_name,
+                   jd.court_case_no, jd.order_date, jd.judgment_summary,
+                   o.full_name AS recorded_by_name, jd.recorded_at
+            FROM judicial_dispositions jd
+            LEFT JOIN case_participants cp ON cp.participant_id = jd.participant_id
+            LEFT JOIN persons p            ON p.person_id = cp.person_id
+            JOIN courts ct                 ON ct.court_id = jd.court_id
+            JOIN officers o                ON o.officer_id = jd.recorded_by
+            WHERE jd.case_id = @id ORDER BY jd.recorded_at DESC, jd.disposition_id DESC`, cp),
+      one(`SELECT fir_registered_at, challan_due_at, first_filed_report_id, first_filed_stage,
+                  first_court_submitted_at, first_filed_days_since_fir, interim_filed_on_time,
+                  statutory_deadline_met, is_statutorily_overdue, days_since_fir, elapsed_days_since_fir,
+                  sla_band, sla_code
+           FROM v_challan_sla_scorecard WHERE case_id = @id`, cp),
       rows(`SELECT h.hearing_id, h.hearing_date, h.purpose, h.status, h.outcome_note, ct.court_name, h.previous_hearing_id
             FROM court_hearings h JOIN courts ct ON ct.court_id = h.court_id
             WHERE h.case_id = @id ORDER BY h.hearing_date DESC, h.hearing_id DESC`, cp),
@@ -1745,7 +1776,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
             FROM v_media_attachments WHERE case_id = @id ORDER BY uploaded_at DESC, attachment_id DESC`, cp)
     ]);
     res.json({
-      case: c, sections, participants, summons, custody, remands, reports, prosecutionReviews, hearings,
+      case: c, sections, participants, summons, custody, remands, reports, prosecutionReviews,
+      prosecutionReassignments, judicialDispositions, challanSla, hearings,
       evidence, updates, assignments, bail, statements, links, teams, attachments
     });
   }));
@@ -1974,11 +2006,10 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   router.get('/audit', can('audit.view', 'Permission denied: only DPO/CPO, Administrator, or Auditor with audit.view permission can read the audit log.'), h(async (req, res) => {
     res.json(await rows(`
-      SELECT TOP 300 va.log_id, va.username, va.action, va.table_name, va.record_id,
-             a.post_code, a.old_value, a.new_value, va.logged_at
-      FROM v_auditor_activity va
-      LEFT JOIN audit_logs a ON a.log_id = va.log_id
-      ORDER BY va.log_id DESC`));
+      SELECT TOP 300 log_id, username, action, table_name, record_id,
+             post_code, old_value, new_value, logged_at
+      FROM v_auditor_activity
+      ORDER BY log_id DESC`));
   }));
 
   router.get('/lookups', h(async (req, res) => {
@@ -2116,7 +2147,13 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
 
   router.post('/cases/:id/judicial-disposition', can('case.judicial_dispose'), h(async (req, res) => {
     const b = req.body || {};
-    await exec('sp_record_judicial_disposition', [
+    if (!b.court_case_no || String(b.court_case_no).trim().length < 3) {
+      return res.status(400).json({ error: 'A certified court case / order reference (at least 3 characters) is required.', code: 50621 });
+    }
+    if (!num(b.court_id)) {
+      return res.status(400).json({ error: 'A competent court must be specified.', code: 50330 });
+    }
+    const out = await exec('sp_record_judicial_disposition', [
       ['case_id', INT, num(req.params.id)],
       ['disposition_status', VC(40), b.disposition_status],
       ['recorded_by', INT, me(req)],
@@ -2125,9 +2162,10 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ['judgment_date', DT, date(b.judgment_date)],
       ['judgment_summary', VC(1000), b.judgment_summary],
       ['participant_id', INT, num(b.participant_id)],
-      ['suspect_outcome', VC(35), b.suspect_outcome]
-    ]);
-    res.json({ ok: true });
+      ['suspect_outcome', VC(35), b.suspect_outcome],
+      ['close_case', BIT, b.close_case ? 1 : 0]
+    ], [['disposition_id', INT]]);
+    res.json({ ok: true, disposition_id: out.disposition_id });
   }));
 
   router.post('/cases/:id/summons', canAny(['summons.issue', 'summons.approve']), h(async (req, res) => {
@@ -2164,7 +2202,8 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     const b = req.body || {};
     await exec('sp_record_custody_production', [
       ['custody_id', INT, num(req.params.id)], ['officer_id', INT, me(req)],
-      ['court_id', INT, num(b.court_id) || 1], ['production_note', VC(300), b.production_note || b.note]
+      ['court_id', INT, num(b.court_id) || 1], ['production_note', VC(300), b.production_note || b.note],
+      ['produced_at', DT2, stamp(b.produced_at)]
     ]);
     res.json({ ok: true });
   }));
@@ -2232,9 +2271,11 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     if (await isOpsSummaryOnly(req)) return res.status(403).json({ error: 'Operations command has summary-only case visibility.' });
     const sc = scopeFilter(req.user, 'station_id', 'sub_division_id', 'district_id');
     res.json(await rows(`
-      SELECT review_id, report_id, case_id, cycle_no, prosecutor_id, prosecutor_name, prosecutor_rank, prosecutor_office,
+      SELECT review_id, report_id, case_id, cycle_no, prosecutor_id, prosecutor_officer_id, prosecutor_division_id,
+             prosecutor_name, prosecutor_rank, prosecutor_office,
              submitted_by_name, submitted_at, scrutiny_due_at, hours_to_scrutiny_due, is_scrutiny_overdue,
              status, reviewed_at, deficiencies_note, correction_note, review_remarks,
+             interim_delay_assessment, interim_delay_reasons, court_trial_request, reassignment_count,
              court_id, court_name, court_filing_no, filed_in_court_at,
              report_type, report_stage, report_summary, magistrate_decision,
              fir_label, category_name, sections, priority, case_status,
@@ -2262,9 +2303,23 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
       ['decision', VC(30), b.decision],
       ['reviewed_by_officer_id', INT, me(req)],
       ['deficiencies_note', VC(1000), b.deficiencies_note],
-      ['review_remarks', VC(1000), b.review_remarks]
+      ['review_remarks', VC(1000), b.review_remarks],
+      ['interim_delay_assessment', VC(45), b.interim_delay_assessment],
+      ['interim_delay_reasons', VC(1000), b.interim_delay_reasons],
+      ['court_trial_request', VC(300), b.court_trial_request]
     ]);
     res.json({ ok: true });
+  }));
+
+  router.post('/prosecution/:reviewId/reassign', can('prosecution.reassign'), h(async (req, res) => {
+    const b = req.body || {};
+    const out = await exec('sp_reassign_prosecutor', [
+      ['review_id', INT, num(req.params.reviewId)],
+      ['new_prosecutor_id', INT, num(b.new_prosecutor_id)],
+      ['reassigned_by', INT, me(req)],
+      ['reason', VC(500), b.reason]
+    ], [['reassignment_id', INT]]);
+    res.json({ ok: true, reassignment_id: out.reassignment_id });
   }));
 
   router.post('/final-reports/:id/resubmit-prosecution', canAny(['prosecution.submit', 'finalreport.prepare']), h(async (req, res) => {
@@ -2497,7 +2552,7 @@ module.exports = function mountApi(app, pool, connected, reports = {}) {
     }
   });
 
-  require('./routes_fyp_c')(router, { rows, one, exec, execRows, canAny, h, me, num, scopeFilter, canReadMedia, isOpsSummaryOnly, INT, VC });
+  require('./routes_fyp_c')(router, { rows, one, exec, execRows, canAny, h, me, num, date, scopeFilter, canReadCase, canReadMedia, isOpsSummaryOnly, INT, VC, DT });
 
   app.use('/api', router);
   return { requireAuth, canReports, runScopedReport };

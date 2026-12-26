@@ -88,7 +88,7 @@ INSERT @r (test, result, detail) VALUES ('13 Released after 30 hours with no rem
 -- sent to judicial custody
 BEGIN TRANSACTION;
 EXEC dbo.sp_start_custody 3, 1, 'Arrested again with new evidence', 1, NULL, @c OUTPUT;
-EXEC dbo.sp_end_custody @c, 'Sent to Judicial Custody', 1;
+EXEC dbo.sp_end_custody @c, 'Sent to Judicial Custody', 1, NULL, 'Sent on judicial warrant', 'District Jail (Camp Jail), Lahore', 'JW-P5-T14';
 SELECT @st = status FROM custody_records WHERE custody_id = @c;
 SELECT @n = COUNT(*) FROM custody_records WHERE custody_id = @c AND ended_at IS NOT NULL AND ended_by = 1;
 ROLLBACK TRANSACTION;

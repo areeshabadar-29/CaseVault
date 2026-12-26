@@ -458,12 +458,14 @@ BEGIN
 END;
 GO
 
--- 10. sp_record_custody_production: Custody Duty Officer (or SHO supervising) records Magistrate production within 24h
+-- 10. sp_record_custody_production: Custody Duty Officer (or SHO overseeing lock-up) records Magistrate production within 24h
+-- Permanently flags had_24h_breach if produced after must_release_by (late production is never silently erased).
 CREATE OR ALTER PROCEDURE dbo.sp_record_custody_production
   @custody_id      INT,
   @officer_id      INT,
   @court_id        INT,
-  @production_note VARCHAR(300) = NULL
+  @production_note VARCHAR(300) = NULL,
+  @produced_at     DATETIME2(0) = NULL
 AS
 BEGIN
   SET NOCOUNT ON;
@@ -473,8 +475,9 @@ BEGIN
        AND dbo.fn_officer_can(@officer_id, 'custody.supervise') = 0
       THROW 50360, 'Permission denied: only an Active Custody Duty Officer or SHO can record Magistrate production.', 1;
 
-    DECLARE @st INT, @status VARCHAR(30);
-    SELECT @st = station_id, @status = status FROM dbo.custody_records WHERE custody_id = @custody_id;
+    DECLARE @st INT, @status VARCHAR(30), @arrested DATETIME2(0), @must DATETIME2(0), @had_breach BIT;
+    SELECT @st = station_id, @status = status, @arrested = arrested_at, @must = must_release_by, @had_breach = had_24h_breach
+    FROM dbo.custody_records WHERE custody_id = @custody_id;
     IF @st IS NULL THROW 50260, 'The custody record does not exist.', 1;
     IF @status <> 'In Custody' THROW 50261, 'This custody has already ended.', 1;
     IF dbo.fn_officer_can_in_station(@officer_id, 'custody.record_production', @st) = 0
@@ -483,12 +486,25 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.courts WHERE court_id = @court_id)
       THROW 50330, 'The court does not exist.', 1;
 
+    DECLARE @now DATETIME2(0) = CAST(SYSDATETIME() AS DATETIME2(0));
+    DECLARE @prod_ts DATETIME2(0) = ISNULL(@produced_at, @now);
+    IF @prod_ts > @now
+      THROW 50257, 'Magistrate production time cannot be in the future.', 1;
+    IF @prod_ts < @arrested
+      THROW 50262, 'Magistrate production time cannot precede the arrest time.', 1;
+
+    DECLARE @is_late BIT = CASE WHEN @prod_ts > @must AND NOT EXISTS (SELECT 1 FROM dbo.custody_remands WHERE custody_id = @custody_id) THEN 1 ELSE 0 END;
+    DECLARE @late_hrs DECIMAL(7,1) = CASE WHEN @is_late = 1 THEN CAST(DATEDIFF(MINUTE, @must, @prod_ts) / 60.0 AS DECIMAL(7,1)) ELSE NULL END;
+
     BEGIN TRANSACTION;
     UPDATE dbo.custody_records
-    SET produced_before_magistrate_at = SYSDATETIME(),
+    SET produced_before_magistrate_at = @prod_ts,
         produced_by = @officer_id,
         production_court_id = @court_id,
-        production_note = @production_note
+        production_note = @production_note,
+        had_24h_breach    = CASE WHEN @had_breach = 1 OR @is_late = 1 THEN 1 ELSE 0 END,
+        breach_hours      = CASE WHEN @had_breach = 1 THEN breach_hours WHEN @is_late = 1 THEN @late_hrs ELSE NULL END,
+        breach_flagged_at = CASE WHEN @had_breach = 1 THEN breach_flagged_at WHEN @is_late = 1 THEN @now ELSE NULL END
     WHERE custody_id = @custody_id;
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @officer_id);

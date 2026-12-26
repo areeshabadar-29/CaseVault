@@ -162,5 +162,24 @@ export default {
   'Convicted': 'سزا یافتہ',
   'Disposed by Court': 'عدالت کی جانب سے نمٹایا گیا',
   'Standing Board': 'اسٹینڈنگ بورڈ',
-  'Police Posts (Chaukis)': 'پولیس چوکیاں'
+  'Police Posts (Chaukis)': 'پولیس چوکیاں',
+
+  // redesigned case dossier tabs & lifecycle
+  'Overview': 'جائزہ',
+  'Investigation': 'تفتیش',
+  'Custody & Bail': 'حوالات اور ضمانت',
+  'Prosecution': 'پراسیکیوشن',
+  'Disposition': 'عدالتی فیصلہ',
+  'Actions': 'اقدامات',
+  'Associated Workflows': 'متعلقہ کارروائیاں',
+  'Next Authorized Step': 'اگلا مجاز مرحلہ',
+  'Case Diary': 'کیس ڈائری (ضمنی)',
+  'Participants & Summons': 'فریقین اور سمن',
+  'Statements (s.161/164)': 'بیانات (دفعہ 161/164)',
+  'Related Cases': 'متعلقہ مقدمات',
+  'Art. 18A Transfer': 'آرٹیکل 18A تبادلہ',
+  'Record Suspect Verdict': 'ملزم کا عدالتی فیصلہ درج کریں',
+  'Record Case-Level Order': 'مقدمے کا عدالتی حکم درج کریں',
+  'Back to Case Summaries': 'مقدمات کے خلاصے پر واپس جائیں',
+  'Sections': 'دفعات'
 };

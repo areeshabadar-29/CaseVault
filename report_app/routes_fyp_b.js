@@ -3,16 +3,16 @@
 // while authenticated Member B routes explicitly attach requireAuth + RBAC middleware.
 
 module.exports = function mountFypB(router, ctx) {
-  const { sql, rows, one, exec, execRows, h, requireAuth, canAny, scopeFilter, me, canReadCase, isOpsSummaryOnly, num } = ctx;
-  const INT = sql.Int, TINYINT = sql.TinyInt, VC = sql.VarChar;
+  const { sql, rows, one, exec, execRows, h, requireAuth, canAny, scopeFilter, me, canReadCase, isOpsSummaryOnly, num, date } = ctx;
+  const INT = sql.Int, TINYINT = sql.TinyInt, VC = sql.VarChar, DT = sql.Date;
 
   // Member B error wrapper: maps SQL authorization/self-approval errors to HTTP 403
   const hb = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       const n = e.number || (e.originalError && e.originalError.info && e.originalError.info.number);
       const msg = String(e.message || '');
-      const isAuthErr = [50360, 50361, 50402, 50413, 50414, 50416].includes(n)
-        || /^(Permission denied|Scope denied|Authority denied|Competent Authority denied|Conflict of interest)/i.test(msg);
+      const isAuthErr = [50360, 50361, 50402, 50413, 50414, 50416, 50607].includes(n)
+        || /^(Permission denied|Scope denied|Authority denied|Assignment denied|Competent Authority denied|Conflict of interest)/i.test(msg);
       const status = isAuthErr ? 403 : (n >= 50000 ? 400 : 500);
       res.status(status).json({ error: e.message, code: n });
     }
@@ -129,7 +129,7 @@ module.exports = function mountFypB(router, ctx) {
   router.get('/transfers/boards', requireAuth, hb(async (req, res) => {
     res.json(await rows(`
       SELECT b.board_id, b.board_tier, b.board_name, b.competent_authority_role, b.competent_authority_title,
-             b.statutory_days, b.legal_reference, b.is_active,
+             b.statutory_days, b.deadline_unit, b.legal_reference, b.is_active,
              b.chairperson_officer_id, ch.full_name AS chairperson_name, crk.short_code AS chairperson_rank,
              b.member_1_officer_id, m1.full_name AS member_1_name, m1rk.short_code AS member_1_rank,
              b.member_2_officer_id, m2.full_name AS member_2_name, m2rk.short_code AS member_2_rank
@@ -155,7 +155,7 @@ module.exports = function mountFypB(router, ctx) {
       const list = await rows(`
         SELECT transfer_id, case_id, transfer_number, board_level, board_id, board_name,
                chairperson_officer_id, chairperson_name, member_1_officer_id, member_1_name, member_2_officer_id, member_2_name,
-               competent_authority_role, competent_authority_title, statutory_days, due_by_date, is_overdue,
+               competent_authority_role, competent_authority_title, statutory_days, deadline_unit, due_by_date, is_overdue,
                previous_transfer_id, previous_io_rank_level,
                board_recommendation, board_recommendation_note, board_recommended_by, board_recommended_by_name, board_recommended_at,
                requested_by_party, reason,
@@ -209,7 +209,8 @@ module.exports = function mountFypB(router, ctx) {
         ['requested_by_party', VC(20), b.requested_by_party],
         ['reason', VC(500), b.reason],
         ['requested_by', INT, me(req)],
-        ['to_officer_id', INT, num(b.to_officer_id)]
+        ['to_officer_id', INT, num(b.to_officer_id)],
+        ['filed_date', DT, date ? date(b.filed_date) : null]
       ], [
         ['transfer_id', INT],
         ['transfer_number', TINYINT],
@@ -247,7 +248,7 @@ module.exports = function mountFypB(router, ctx) {
                station_name, sub_division_name,
                transfer_number, board_level, board_id, board_name,
                chairperson_officer_id, chairperson_name, member_1_officer_id, member_1_name, member_2_officer_id, member_2_name,
-               competent_authority_role, competent_authority_title, statutory_days, due_by_date, is_overdue,
+               competent_authority_role, competent_authority_title, statutory_days, deadline_unit, due_by_date, is_overdue,
                board_recommendation, board_recommendation_note, board_recommended_by, board_recommended_by_name, board_recommended_at,
                requested_by_party, reason,
                from_officer_id, from_officer_name, from_officer_rank,
@@ -532,7 +533,9 @@ module.exports = function mountFypB(router, ctx) {
                report_id, report_type, report_stage, prepared_at, approved_at,
                submitted_to_prosecution_at, prosecution_status, court_submitted_at, challan_submitted_at,
                court_filing_no, prosecutor_name, magistrate_decision,
-               days_to_prepare, days_since_fir, sla_band, sla_code
+               first_filed_report_id, first_filed_stage, first_court_submitted_at, first_filed_days_since_fir,
+               interim_filed_on_time, statutory_deadline_met, is_statutorily_overdue,
+               days_to_prepare, days_since_fir, elapsed_days_since_fir, sla_band, sla_code
         FROM v_challan_sla_scorecard
         WHERE ${sc.sql}`, sc.params);
 

@@ -348,3 +348,32 @@ html[dir="rtl"] .card-head h3{unicode-bidi:plaintext}
   .cv-gps .btn,.cv-voice .btn{width:100%}
 }
 html[dir="rtl"] .modal .sub,html[dir="rtl"] .note,html[dir="rtl"] .small,html[dir="rtl"] .err,html[dir="rtl"] .ok{unicode-bidi:plaintext}
+
+/* Compact Analytics & Hotspots layout (keeps Lahore Map above the fold) */
+.cv-an-head{padding:11px 14px;margin-bottom:12px}
+.cv-an-head .card-head{margin-bottom:8px}
+.cv-an-head .card-head h3{font-size:15px}
+.cv-an-head select{padding:5px 9px;font-size:13px}
+.cv-an-kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.cv-an-kpi{border:1px solid var(--line);border-top:2.5px solid var(--navy);border-radius:8px;background:#FAFBFD;padding:7px 11px}
+.cv-an-kpi small{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);line-height:1.25}
+.cv-an-kpi b{display:block;font-size:21px;line-height:1.2;margin-top:2px;font-family:Georgia,serif;color:var(--navy)}
+html[lang="ur"] .cv-an-kpi small{text-transform:none}
+.cv-an-card{padding:12px 14px;margin-bottom:12px}
+.cv-an-card .card-head{margin-bottom:8px}
+.cv-an-card h3{font-size:14.5px}
+.cv-an-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+.cv-an-grid3 .card{margin-bottom:0}
+.cv-an-bars .bar-row{grid-template-columns:104px 1fr 26px;gap:8px;margin:4px 0;font-size:12.5px}
+.cv-an-bars .bar{height:6px}
+.cv-an-scroll{max-height:205px;overflow-y:auto;padding-right:4px}
+.cv-an-table-scroll{max-height:260px;overflow-y:auto}
+.cv-an-table th{padding:7px 10px;font-size:10.5px;position:sticky;top:0;z-index:1}
+.cv-an-table td{padding:7px 10px;font-size:13px}
+@media (max-width:1100px){
+  .cv-an-kpis{grid-template-columns:repeat(3,1fr)}
+  .cv-an-grid3{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .cv-an-kpis{grid-template-columns:repeat(2,1fr)}
+}

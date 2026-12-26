@@ -32,10 +32,12 @@ LEFT JOIN cases c             ON c.case_id = ca.case_id
 GROUP BY o.officer_id, o.full_name, ps.station_id, ps.station_name, o.duty_status;
 GO
 
--- v_auditor_activity: role view for the Auditor. Shows who did what, hides password hashes,
--- officer names and every case or person detail.
+-- v_auditor_activity: role view for the Auditor and r_app. Shows who did what (including
+-- post_code and structured JSON old/new snapshots) via ownership chaining while hiding
+-- password hashes and allowing DENY SELECT on dbo.audit_logs / dbo.user_accounts.
 CREATE OR ALTER VIEW dbo.v_auditor_activity AS
-SELECT al.log_id, ua.username, al.action, al.table_name, al.record_id, al.logged_at
+SELECT al.log_id, ua.username, al.action, al.table_name, al.record_id,
+       al.post_code, al.old_value, al.new_value, al.logged_at
 FROM audit_logs al
 LEFT JOIN user_accounts ua ON ua.user_id = al.user_id;
 GO

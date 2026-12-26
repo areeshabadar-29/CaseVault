@@ -1,10 +1,10 @@
 -- triggers_pakistan_compliance.sql (Final Pakistan Police & Criminal Justice Compliance Triggers)
 -- Database-level enforcement of:
---   1. Immutable & append-only prosecution_reviews (no DELETE, finalized scrutiny cycles immutable)
+--   1. Immutable & append-only prosecution_reviews, prosecution_reassignments & judicial_dispositions
 --   2. Append-only transfer_standing_boards (no DELETE)
 --   3. Strict CrPC s.161 vs s.164 statement authority attribution
 --   4. Separation of whole-case status from individual suspect bail & judicial trial verdicts
---   5. Detailed JSON before/after audit trails on prosecution_reviews and investigation_transfers
+--   5. Detailed JSON before/after audit trails with SESSION_CONTEXT post_code & user_id attribution
 SET QUOTED_IDENTIFIER ON;
 GO
 
@@ -53,6 +53,66 @@ BEGIN
   BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
     THROW 50603, 'A final report cannot enter Public Prosecutor scrutiny without prior SP Investigation or DIG Investigation approval.', 1;
+  END;
+END;
+GO
+
+-- 1b. Prosecution reassignments: append-only & immutable
+CREATE OR ALTER TRIGGER dbo.trg_prosecution_reassignments_no_modify
+ON dbo.prosecution_reassignments
+INSTEAD OF UPDATE, DELETE
+AS
+BEGIN
+  SET NOCOUNT ON;
+  THROW 50609, 'Prosecution reassignment records are immutable audit history and cannot be updated or deleted.', 1;
+END;
+GO
+
+-- 1c. Judicial dispositions: append-only & immutable (certified court orders are never overwritten or deleted)
+CREATE OR ALTER TRIGGER dbo.trg_judicial_dispositions_no_modify
+ON dbo.judicial_dispositions
+INSTEAD OF UPDATE, DELETE
+AS
+BEGIN
+  SET NOCOUNT ON;
+  THROW 50609, 'Judicial disposition records are permanent court-order history and cannot be updated or deleted.', 1;
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_judicial_dispositions_rules
+ON dbo.judicial_dispositions
+AFTER INSERT
+AS
+BEGIN
+  SET NOCOUNT ON;
+
+  -- Must have a filed final report and order_date >= court filing date
+  IF EXISTS (
+    SELECT 1 FROM inserted i
+    WHERE NOT EXISTS (
+      SELECT 1 FROM dbo.final_reports fr
+      WHERE fr.case_id = i.case_id
+        AND fr.court_submitted_at IS NOT NULL
+        AND fr.prosecution_status = 'Filed in Court'
+    )
+  )
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50622, 'Judicial disposition requires a formally filed final report in court first.', 1;
+  END;
+
+  IF EXISTS (
+    SELECT 1 FROM inserted i
+    WHERE i.order_date > CAST(SYSDATETIME() AS DATE)
+       OR i.order_date < (
+         SELECT MIN(CAST(fr.court_submitted_at AS DATE))
+         FROM dbo.final_reports fr
+         WHERE fr.case_id = i.case_id AND fr.court_submitted_at IS NOT NULL
+       )
+  )
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50623, 'Judicial order date cannot precede the court filing date or be in the future.', 1;
   END;
 END;
 GO
@@ -122,7 +182,7 @@ BEGIN
 END;
 GO
 
--- 5. Detailed JSON before/after audit triggers for prosecution_reviews & investigation_transfers
+-- 5. Detailed JSON before/after audit triggers (using SESSION_CONTEXT post_code + user_id attribution)
 CREATE OR ALTER TRIGGER dbo.trg_audit_detail_prosecution_reviews
 ON dbo.prosecution_reviews
 AFTER INSERT, UPDATE
@@ -131,8 +191,9 @@ BEGIN
   SET NOCOUNT ON;
   DECLARE @uid INT = TRY_CAST(SESSION_CONTEXT(N'user_id') AS INT);
   DECLARE @oid INT = TRY_CAST(SESSION_CONTEXT(N'officer_id') AS INT);
-  DECLARE @post VARCHAR(200) = NULL;
-  IF @oid IS NOT NULL
+  IF @uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.user_accounts WHERE user_id = @uid) SET @uid = NULL;
+  DECLARE @post VARCHAR(200) = NULLIF(LTRIM(RTRIM(TRY_CAST(SESSION_CONTEXT(N'post_code') AS VARCHAR(200)))), '');
+  IF @post IS NULL AND @oid IS NOT NULL
     SELECT @post = STRING_AGG(d.short_code, ',')
     FROM dbo.officer_designations od
     JOIN dbo.designations d ON d.designation_id = od.designation_id
@@ -158,8 +219,9 @@ BEGIN
   SET NOCOUNT ON;
   DECLARE @uid INT = TRY_CAST(SESSION_CONTEXT(N'user_id') AS INT);
   DECLARE @oid INT = TRY_CAST(SESSION_CONTEXT(N'officer_id') AS INT);
-  DECLARE @post VARCHAR(200) = NULL;
-  IF @oid IS NOT NULL
+  IF @uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.user_accounts WHERE user_id = @uid) SET @uid = NULL;
+  DECLARE @post VARCHAR(200) = NULLIF(LTRIM(RTRIM(TRY_CAST(SESSION_CONTEXT(N'post_code') AS VARCHAR(200)))), '');
+  IF @post IS NULL AND @oid IS NOT NULL
     SELECT @post = STRING_AGG(d.short_code, ',')
     FROM dbo.officer_designations od
     JOIN dbo.designations d ON d.designation_id = od.designation_id
@@ -173,6 +235,34 @@ BEGIN
          @post,
          (SELECT d2.* FROM deleted d2 WHERE d2.transfer_id = i.transfer_id FOR JSON PATH, WITHOUT_ARRAY_WRAPPER),
          (SELECT i2.* FROM inserted i2 WHERE i2.transfer_id = i.transfer_id FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+  FROM inserted i;
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_audit_detail_judicial_dispositions
+ON dbo.judicial_dispositions
+AFTER INSERT
+AS
+BEGIN
+  SET NOCOUNT ON;
+  DECLARE @uid INT = TRY_CAST(SESSION_CONTEXT(N'user_id') AS INT);
+  DECLARE @oid INT = TRY_CAST(SESSION_CONTEXT(N'officer_id') AS INT);
+  IF @uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.user_accounts WHERE user_id = @uid) SET @uid = NULL;
+  DECLARE @post VARCHAR(200) = NULLIF(LTRIM(RTRIM(TRY_CAST(SESSION_CONTEXT(N'post_code') AS VARCHAR(200)))), '');
+  IF @post IS NULL AND @oid IS NOT NULL
+    SELECT @post = STRING_AGG(d.short_code, ',')
+    FROM dbo.officer_designations od
+    JOIN dbo.designations d ON d.designation_id = od.designation_id
+    WHERE od.officer_id = @oid AND od.is_current = 1;
+
+  INSERT INTO dbo.audit_logs (user_id, action, table_name, record_id, post_code, old_value, new_value)
+  SELECT @uid,
+         'INSERT_DETAIL',
+         'judicial_dispositions',
+         i.disposition_id,
+         @post,
+         NULL,
+         (SELECT i2.* FROM inserted i2 WHERE i2.disposition_id = i.disposition_id FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
   FROM inserted i;
 END;
 GO

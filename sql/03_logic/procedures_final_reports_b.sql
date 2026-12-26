@@ -188,6 +188,18 @@ BEGIN
       THROW 50606, 'Workflow bypass blocked: the report must be scrutinized by the Public Prosecutor and formally filed in court before recording a Magistrate decision.', 1;
     IF @current <> 'Pending'
       THROW 50316, 'The Magistrate''s decision is already recorded.', 1;
+
+    -- Mandatory certified court order reference & competent court consistency (Section 2.2)
+    DECLARE @clean_ord VARCHAR(80) = NULLIF(LTRIM(RTRIM(@judicial_order_no)), '');
+    IF @clean_ord IS NULL OR LEN(@clean_ord) < 3
+      THROW 50621, 'A valid non-empty judicial_order_no (at least 3 characters) is mandatory when recording a Magistrate decision.', 1;
+
+    DECLARE @eff_court INT = COALESCE(@court_id, @existing_court);
+    IF @eff_court IS NULL
+      THROW 50330, 'A competent court must be identified when recording a Magistrate decision.', 1;
+    IF @existing_court IS NOT NULL AND @court_id IS NOT NULL AND @court_id <> @existing_court
+      THROW 50623, 'Court mismatch: the Magistrate decision court must match the competent court where the report was filed.', 1;
+
     IF @decided_on < CAST(@court_sub AS DATE) OR @decided_on > CAST(SYSDATETIME() AS DATE)
       THROW 50318, 'The decision date cannot be before court filing or in the future.', 1;
 
@@ -195,15 +207,15 @@ BEGIN
     SET magistrate_decision = @decision,
         decided_on = @decided_on,
         decision_note = @note,
-        court_id = COALESCE(@court_id, @existing_court),
-        judicial_order_no = COALESCE(NULLIF(LTRIM(RTRIM(@judicial_order_no)), ''), judicial_order_no)
+        court_id = @eff_court,
+        judicial_order_no = @clean_ord
     WHERE report_id = @report_id;
 
     INSERT INTO dbo.investigation_updates (case_id, officer_id, old_status_id, new_status_id, update_note)
     VALUES (@case_id, @recorded_by, NULL, NULL,
             CASE WHEN @decision = 'Accepted'
-                 THEN CONCAT('Certified Magistrate order recorded: Final report #', @report_id, ' ACCEPTED.', CASE WHEN @judicial_order_no IS NOT NULL THEN ' Order Ref: ' + @judicial_order_no ELSE '' END)
-                 ELSE CONCAT('Certified Magistrate order recorded: Final report #', @report_id, ' REJECTED (further investigation ordered).', CASE WHEN @judicial_order_no IS NOT NULL THEN ' Order Ref: ' + @judicial_order_no ELSE '' END)
+                 THEN CONCAT('Certified Magistrate order recorded: Final report #', @report_id, ' ACCEPTED (Order Ref: ', @clean_ord, ').')
+                 ELSE CONCAT('Certified Magistrate order recorded: Final report #', @report_id, ' REJECTED — further investigation ordered (Order Ref: ', @clean_ord, ').')
             END);
 
     DECLARE @user_id INT = (SELECT TOP 1 user_id FROM dbo.user_accounts WHERE officer_id = @recorded_by);

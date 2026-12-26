@@ -21,6 +21,15 @@ BEGIN
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
     THROW 50251, 'A custody record that has ended cannot be changed.', 1;
   END;
+  -- 50611: transfer to judicial custody MUST specify receiving prison and judicial warrant reference
+  IF EXISTS (SELECT 1 FROM inserted i
+             WHERE i.status = 'Sent to Judicial Custody'
+               AND (i.judicial_prison_name IS NULL OR LEN(LTRIM(RTRIM(i.judicial_prison_name))) < 3
+                    OR i.jail_warrant_no IS NULL OR LEN(LTRIM(RTRIM(i.jail_warrant_no))) < 3))
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50611, 'Transfer to judicial custody requires both judicial_prison_name and jail_warrant_no (CrPC s.167).', 1;
+  END;
 END;
 GO
 

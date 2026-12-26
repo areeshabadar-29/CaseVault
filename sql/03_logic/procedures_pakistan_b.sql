@@ -237,12 +237,18 @@ BEGIN
     SET @decided_on = ISNULL(@decided_on, CAST(SYSDATETIME() AS DATE));
     IF @decided_on < @app_date
       THROW 50374, 'Court decision date cannot be before the bail application date.', 1;
+    IF @decided_on > CAST(SYSDATETIME() AS DATE)
+      THROW 50374, 'Court bail decision date cannot be in the future.', 1;
+
+    DECLARE @clean_ord VARCHAR(60) = NULLIF(LTRIM(RTRIM(@court_order_no)), '');
+    IF @clean_ord IS NULL OR LEN(@clean_ord) < 3
+      THROW 50621, 'A valid non-empty court_order_no (at least 3 characters) is required when recording a court bail decision.', 1;
 
     UPDATE dbo.bail_records
     SET decision = @decision,
         decided_on = @decided_on,
         conditions_note = COALESCE(NULLIF(LTRIM(RTRIM(@conditions_note)), ''), conditions_note),
-        court_order_no  = COALESCE(NULLIF(LTRIM(RTRIM(@court_order_no)), ''), court_order_no),
+        court_order_no  = @clean_ord,
         surety_amount   = COALESCE(@surety_amount, surety_amount),
         judge_name      = COALESCE(NULLIF(LTRIM(RTRIM(@judge_name)), ''), judge_name),
         bail_bond_verified_at = CASE WHEN @decision = 'Granted' THEN SYSDATETIME() ELSE bail_bond_verified_at END

@@ -14,7 +14,7 @@ SELECT d.district_id, d.district_name, d.province, d.headquarters_city,
        ps.sho_officer_id, sho.full_name AS sho_name,
        (SELECT COUNT(*) FROM dbo.officers o WHERE o.station_id = ps.station_id AND o.branch = 'Investigation') AS investigation_officers,
        (SELECT COUNT(*) FROM dbo.officers o WHERE o.station_id = ps.station_id AND o.branch = 'Operations')    AS operations_officers,
-       (SELECT COUNT(*) FROM dbo.officers o WHERE o.station_id = ps.station_id)                                  AS total_officers
+       (SELECT COUNT(*) FROM dbo.officers o WHERE o.station_id = ps.station_id AND o.branch <> 'Prosecution')  AS total_officers
 FROM dbo.districts d
 JOIN dbo.sub_divisions sd ON sd.district_id = d.district_id
 JOIN dbo.police_stations ps ON ps.sub_division_id = sd.sub_division_id
@@ -54,7 +54,8 @@ OUTER APPLY (
   WHERE od.officer_id = o.officer_id AND od.is_current = 1
 ) ad
 LEFT JOIN dbo.officers mgr            ON mgr.officer_id = o.reports_to_officer_id
-LEFT JOIN dbo.v_officer_workload w    ON w.officer_id = o.officer_id;
+LEFT JOIN dbo.v_officer_workload w    ON w.officer_id = o.officer_id
+WHERE o.branch <> 'Prosecution';
 GO
 
 -- 3. Case overview with legal sections, cognizable/bailable flags, priority, SHO, IO, sub-division & district
@@ -252,32 +253,58 @@ LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
 WHERE w.open_cases >= 5
 
 UNION ALL
--- 7f. Overdue Challan (open case, not yet filed in court via Public Prosecutor, past challan_due_at)
+-- 7f. Overdue Challan (aligned 1-to-1 with CrPC s.173(1) 14d deadline + 3d interim window & actual court_submitted_at)
 SELECT CAST('OVERDUE_CHALLAN' AS VARCHAR(30)),
-       CAST('High' AS VARCHAR(15)),
+       CAST(CASE WHEN DATEDIFF(DAY, f.registered_at, SYSDATETIME()) > 17 THEN 'Critical' ELSE 'High' END AS VARCHAR(15)),
        ps.station_id, ps.station_name, sd.sub_division_id, sd.sub_division_name, sd.district_id,
        CAST('cases' AS VARCHAR(30)),
        c.case_id,
        c.case_id,
        CAST('In-Charge Investigation' AS VARCHAR(40)),
-       CAST(CONCAT('Case #', c.case_id, ' (FIR ', f.fir_no, '/', f.fir_year, ') challan not filed in court since due date ',
-                   CONVERT(VARCHAR(10), c.challan_due_at, 23), ' (',
-                   DATEDIFF(DAY, CAST(c.challan_due_at AS DATE), CAST(SYSDATETIME() AS DATE)),
-                   'd overdue). In-Charge Investigation to expedite filing.') AS VARCHAR(400)),
-       c.challan_due_at
+       CAST(CONCAT('Case #', c.case_id, ' (FIR ', f.fir_no, '/', f.fir_year, ') has no court-filed s.173 report past due date ',
+                   CONVERT(VARCHAR(10), COALESCE(c.challan_due_at, DATEADD(DAY, ISNULL(st_cfg.challan_days, 14), f.registered_at)), 23),
+                   CASE WHEN DATEDIFF(DAY, f.registered_at, SYSDATETIME()) > 17
+                        THEN ' (>17d statutory limit).'
+                        ELSE ' (Interim Challan required within 3d under CrPC s.173(1)).' END,
+                   ' In-Charge Investigation to expedite filing.') AS VARCHAR(400)),
+       COALESCE(c.challan_due_at, DATEADD(DAY, ISNULL(st_cfg.challan_days, 14), f.registered_at))
 FROM dbo.cases c
 JOIN dbo.case_incidents ci     ON ci.case_id = c.case_id AND ci.link_type = 'Original'
 JOIN dbo.incidents i           ON i.incident_id = ci.incident_id
 JOIN dbo.firs f                ON f.incident_id = i.incident_id
 JOIN dbo.police_stations ps    ON ps.station_id = i.station_id
 LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+OUTER APPLY (
+  SELECT TOP 1 TRY_CAST(setting_value AS INT) AS challan_days
+  FROM dbo.system_settings WHERE setting_key = 'challan_days'
+) st_cfg
 WHERE c.status_id NOT IN (5, 24, 25, 26, 27)
-  AND c.challan_due_at IS NOT NULL
-  AND CAST(SYSDATETIME() AS DATE) > CAST(c.challan_due_at AS DATE)
+  AND CAST(COALESCE(c.challan_due_at, DATEADD(DAY, ISNULL(st_cfg.challan_days, 14), f.registered_at)) AS DATE) < CAST(SYSDATETIME() AS DATE)
   AND NOT EXISTS (
     SELECT 1 FROM dbo.final_reports fr
-    WHERE fr.case_id = c.case_id AND fr.is_current = 1 AND fr.court_submitted_at IS NOT NULL
+    WHERE fr.case_id = c.case_id
+      AND fr.magistrate_decision <> 'Rejected'
+      AND fr.court_submitted_at IS NOT NULL
   )
+
+UNION ALL
+-- 7f2. Permanent Custody 24h / Remand Overdue Breach Flag (never erased by a late remand or late release!)
+SELECT CAST('CUSTODY_LATE_BREACH' AS VARCHAR(30)),
+       CAST('Critical' AS VARCHAR(15)),
+       ps.station_id, ps.station_name, sd.sub_division_id, sd.sub_division_name, sd.district_id,
+       CAST('custody_records' AS VARCHAR(30)),
+       cr.custody_id,
+       cp.case_id,
+       CAST('SDPO' AS VARCHAR(40)),
+       CAST(CONCAT('Audited CrPC s.61/167 breach: suspect ', p.full_name, ' exceeded custody deadline by ',
+                   ISNULL(cr.breach_hours, 0), 'h before late order/production/release. Permanently flagged for SDPO review.') AS VARCHAR(400)),
+       COALESCE(cr.breach_flagged_at, cr.must_release_by)
+FROM dbo.custody_records cr
+JOIN dbo.case_participants cp  ON cp.participant_id = cr.participant_id
+JOIN dbo.persons p             ON p.person_id = cp.person_id
+JOIN dbo.police_stations ps    ON ps.station_id = cr.station_id
+LEFT JOIN dbo.sub_divisions sd ON sd.sub_division_id = ps.sub_division_id
+WHERE cr.had_24h_breach = 1
 
 UNION ALL
 -- 7g. Public Prosecutor scrutiny overdue (>3 days under PCPSA 2006 s.9(5))

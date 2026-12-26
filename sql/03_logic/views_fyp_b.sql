@@ -1,8 +1,12 @@
--- views_fyp_b.sql (FYP Member B — Read-Only Views, upgraded for Final Pakistan Compliance)
+-- views_fyp_b.sql (FYP Member B — Read-Only Views, upgraded for Final Pakistan Compliance & Historical SLA)
 -- Task B1: Public privacy-filtered citizen status tracker view (status-only per FR-34).
--- Task B2: Article 18A Standing Boards & Investigation Transfers view.
--- Task B4: Accurate CrPC Section 173 Challan SLA Scorecard (uses ACTUAL court_submitted_at, never prepared_at!).
--- Prosecution Queue View: Public Prosecutor scrutiny inbox with 3-day PCPSA 2006 s.9(5) SLA tracking.
+-- Task B2: Article 18A Standing Boards & Investigation Transfers view (with Working Days vs Calendar Days).
+-- Task B4: Accurate CrPC Section 173 Challan SLA Scorecard:
+--   * Baseline = original FIR registration date (f.registered_at)
+--   * Uses ACTUAL court_submitted_at (filed via Public Prosecutor in competent court), NEVER prepared_at
+--   * Preserves historical first court filing (Interim <=17d or Complete <=14d) even after superseded by Complete/Supplementary reports
+--   * Tracks is_statutorily_overdue independently of current police/prosecutor review stage
+-- Prosecution Queue View: Public Prosecutor scrutiny inbox with PCPSA 2006 s.9(5) 3-day SLA & s.9(6) interim scrutiny fields.
 SET QUOTED_IDENTIFIER ON;
 GO
 
@@ -43,6 +47,7 @@ SELECT t.transfer_id,
        COALESCE(t.competent_authority_role, b.competent_authority_role) AS competent_authority_role,
        b.competent_authority_title,
        b.statutory_days,
+       ISNULL(b.deadline_unit, CASE WHEN t.transfer_number IN (1, 2) THEN 'Working Days' ELSE 'Calendar Days' END) AS deadline_unit,
        t.due_by_date,
        CASE WHEN t.status = 'Pending' AND t.due_by_date IS NOT NULL AND CAST(SYSDATETIME() AS DATE) > t.due_by_date THEN 1 ELSE 0 END AS is_overdue,
        t.previous_transfer_id,
@@ -94,9 +99,10 @@ LEFT JOIN dbo.officers deco              ON deco.officer_id = t.decided_by
 LEFT JOIN dbo.ranks drk                  ON drk.rank_id = deco.rank_id;
 GO
 
--- Task B4: Accurate CrPC Section 173 Challan SLA Compliance Scorecard
--- Uses ACTUAL court_submitted_at (filed via Public Prosecutor in competent court), NEVER prepared_at!
--- Complete Challan due within 14 days of FIR registration; Interim Challan window days 15-17 (3-day extension); Overdue > 17 days.
+-- Task B4: Accurate CrPC Section 173 Challan SLA Compliance Scorecard (with Historical Interim Compliance Preservation)
+-- CrPC s.173(1): Complete report due within 14 days of FIR registration; if incomplete, Interim report due within 3 additional days (days 15-17).
+-- Preserves first_court_submitted_at across ALL non-rejected reports so superseding an on-time Interim report with a Complete/Supplementary
+-- report NEVER erases historical compliance. Tracks is_statutorily_overdue independently of current review stage.
 CREATE OR ALTER VIEW dbo.v_challan_sla_scorecard AS
 WITH base AS (
   SELECT c.case_id,
@@ -117,6 +123,7 @@ WITH base AS (
          po.officer_id AS primary_officer_id,
          po.full_name  AS primary_officer,
          po.rank_code  AS primary_officer_rank,
+         -- Current active report (Complete / Interim / Supplementary)
          fr.report_id,
          fr.report_type,
          fr.report_stage,
@@ -128,10 +135,20 @@ WITH base AS (
          fr.prosecution_status,
          fr.prosecution_reviewed_at,
          fr.court_submitted_at,
-         fr.court_submitted_at AS challan_submitted_at,
-         fr.court_filing_no,
+         COALESCE(fr.court_submitted_at, ff.first_court_submitted_at) AS challan_submitted_at,
+         COALESCE(fr.court_filing_no, ff.first_court_filing_no) AS court_filing_no,
          fr.magistrate_decision,
          pros.full_name AS prosecutor_name,
+         -- Historical first non-rejected court-filed report (preserves timely Interim compliance after superseding!)
+         ff.first_filed_report_id,
+         ff.first_filed_stage,
+         ff.first_court_submitted_at,
+         CASE
+           WHEN ff.first_court_submitted_at IS NOT NULL THEN
+             CASE WHEN DATEDIFF(DAY, f.registered_at, ff.first_court_submitted_at) < 0 THEN 0
+                  ELSE DATEDIFF(DAY, f.registered_at, ff.first_court_submitted_at) END
+           ELSE NULL
+         END AS first_filed_days_since_fir,
          CASE
            WHEN fr.prepared_at IS NOT NULL THEN
              CASE WHEN DATEDIFF(DAY, f.registered_at, fr.prepared_at) < 0 THEN 0
@@ -139,13 +156,15 @@ WITH base AS (
            ELSE NULL
          END AS days_to_prepare,
          CASE
-           WHEN fr.court_submitted_at IS NOT NULL THEN
-             CASE WHEN DATEDIFF(DAY, f.registered_at, fr.court_submitted_at) < 0 THEN 0
-                  ELSE DATEDIFF(DAY, f.registered_at, fr.court_submitted_at) END
+           WHEN ff.first_court_submitted_at IS NOT NULL THEN
+             CASE WHEN DATEDIFF(DAY, f.registered_at, ff.first_court_submitted_at) < 0 THEN 0
+                  ELSE DATEDIFF(DAY, f.registered_at, ff.first_court_submitted_at) END
            ELSE
              CASE WHEN DATEDIFF(DAY, f.registered_at, SYSDATETIME()) < 0 THEN 0
                   ELSE DATEDIFF(DAY, f.registered_at, SYSDATETIME()) END
-         END AS days_since_fir
+         END AS days_since_fir,
+         CASE WHEN DATEDIFF(DAY, f.registered_at, SYSDATETIME()) < 0 THEN 0
+              ELSE DATEDIFF(DAY, f.registered_at, SYSDATETIME()) END AS elapsed_days_since_fir
   FROM dbo.cases c
   JOIN dbo.case_statuses cs        ON cs.status_id = c.status_id
   JOIN dbo.case_incidents ci       ON ci.case_id = c.case_id AND ci.link_type = 'Original'
@@ -164,6 +183,17 @@ WITH base AS (
     WHERE r.case_id = c.case_id AND r.is_current = 1
     ORDER BY r.report_id DESC
   ) fr
+  OUTER APPLY (
+    SELECT TOP 1 r2.report_id AS first_filed_report_id,
+                 r2.report_stage AS first_filed_stage,
+                 r2.court_submitted_at AS first_court_submitted_at,
+                 r2.court_filing_no AS first_court_filing_no
+    FROM dbo.final_reports r2
+    WHERE r2.case_id = c.case_id
+      AND r2.court_submitted_at IS NOT NULL
+      AND r2.magistrate_decision <> 'Rejected'
+    ORDER BY r2.court_submitted_at ASC, r2.report_id ASC
+  ) ff
   LEFT JOIN dbo.prosecutors pros ON pros.prosecutor_id = fr.prosecutor_id
   OUTER APPLY (
     SELECT TOP 1 o.officer_id, o.full_name, rk.short_code AS rank_code
@@ -173,78 +203,125 @@ WITH base AS (
     WHERE ca.case_id = c.case_id AND ca.assignment_type = 'Primary'
     ORDER BY CASE WHEN ca.end_date IS NULL THEN 0 ELSE 1 END, ca.assignment_id DESC
   ) po
+),
+eval AS (
+  SELECT b.*,
+         CAST(CASE
+           WHEN b.first_court_submitted_at IS NOT NULL
+                AND b.first_filed_stage = 'Interim'
+                AND b.first_filed_days_since_fir <= 17
+           THEN 1 ELSE 0 END AS BIT) AS interim_filed_on_time,
+         CAST(CASE
+           WHEN b.first_court_submitted_at IS NOT NULL AND (
+                (b.first_filed_stage = 'Complete' AND b.first_filed_days_since_fir <= 14)
+                OR (b.first_filed_stage = 'Interim' AND b.first_filed_days_since_fir <= 17)
+                OR (b.first_filed_stage = 'Supplementary' AND b.first_filed_days_since_fir <= 14)
+           ) THEN 1 ELSE 0 END AS BIT) AS statutory_deadline_met,
+         CAST(CASE
+           WHEN b.first_court_submitted_at IS NOT NULL AND (
+                (b.first_filed_stage = 'Complete' AND b.first_filed_days_since_fir <= 14)
+                OR (b.first_filed_stage = 'Interim' AND b.first_filed_days_since_fir <= 17)
+                OR (b.first_filed_stage = 'Supplementary' AND b.first_filed_days_since_fir <= 14)
+           ) THEN 0
+           WHEN b.first_court_submitted_at IS NOT NULL THEN 1
+           WHEN b.elapsed_days_since_fir > 17 THEN 1
+           ELSE 0 END AS BIT) AS is_statutorily_overdue
+  FROM base b
 )
-SELECT b.case_id,
-       b.fir_id,
-       b.fir_label,
-       b.fir_registered_at,
-       b.challan_due_at,
-       b.case_status,
-       b.priority,
-       b.category_name,
-       b.station_id,
-       b.station_name,
-       b.sub_division_id,
-       b.sub_division_name,
-       b.division_id,
-       b.division_name,
-       b.district_id,
-       b.primary_officer_id,
-       b.primary_officer,
-       b.primary_officer_rank,
-       b.report_id,
-       b.report_type,
-       b.report_stage,
-       b.prepared_at,
-       b.forwarded_at,
-       b.checked_at,
-       b.approved_at,
-       b.submitted_to_prosecution_at,
-       b.prosecution_status,
-       b.prosecution_reviewed_at,
-       b.court_submitted_at,
-       b.challan_submitted_at,
-       b.court_filing_no,
-       b.prosecutor_name,
-       b.magistrate_decision,
-       b.days_to_prepare,
-       b.days_since_fir,
+SELECT e.case_id,
+       e.fir_id,
+       e.fir_label,
+       e.fir_registered_at,
+       e.challan_due_at,
+       e.case_status,
+       e.priority,
+       e.category_name,
+       e.station_id,
+       e.station_name,
+       e.sub_division_id,
+       e.sub_division_name,
+       e.division_id,
+       e.division_name,
+       e.district_id,
+       e.primary_officer_id,
+       e.primary_officer,
+       e.primary_officer_rank,
+       e.report_id,
+       e.report_type,
+       e.report_stage,
+       e.prepared_at,
+       e.forwarded_at,
+       e.checked_at,
+       e.approved_at,
+       e.submitted_to_prosecution_at,
+       e.prosecution_status,
+       e.prosecution_reviewed_at,
+       e.court_submitted_at,
+       e.challan_submitted_at,
+       e.court_filing_no,
+       e.prosecutor_name,
+       e.magistrate_decision,
+       e.first_filed_report_id,
+       e.first_filed_stage,
+       e.first_court_submitted_at,
+       e.first_filed_days_since_fir,
+       e.interim_filed_on_time,
+       e.statutory_deadline_met,
+       e.is_statutorily_overdue,
+       e.days_to_prepare,
+       e.days_since_fir,
+       e.elapsed_days_since_fir,
        CAST(
          CASE
-           WHEN b.court_submitted_at IS NOT NULL AND b.days_since_fir <= 14 THEN N'Filed in Court On Time (<=14d)'
-           WHEN b.court_submitted_at IS NOT NULL AND b.days_since_fir BETWEEN 15 AND 17 AND b.report_stage = 'Interim' THEN N'Interim Filed Within 17d'
-           WHEN b.court_submitted_at IS NOT NULL THEN N'Filed in Court Late (>14d)'
-           WHEN b.prosecution_status = 'Under Scrutiny'          THEN N'Under Prosecutor Scrutiny'
-           WHEN b.prosecution_status = 'Returned for Correction' THEN N'Returned by Prosecutor'
-           WHEN b.prosecution_status = 'Accepted for Filing'     THEN N'Accepted - Pending Court Filing'
-           WHEN b.report_id IS NOT NULL AND b.approved_at IS NULL THEN N'In Police Review Pipeline'
-           WHEN b.days_since_fir <= 14                           THEN N'Open On Track (<=14d)'
-           WHEN b.days_since_fir BETWEEN 15 AND 17               THEN N'Interim Window (15-17d)'
-           ELSE                                                       N'Overdue (>17d)'
+           WHEN e.statutory_deadline_met = 1 AND e.court_submitted_at IS NULL
+                THEN N'Interim On Time - Final Pending'
+           WHEN e.statutory_deadline_met = 1 AND e.first_filed_stage = 'Interim' AND e.report_stage <> 'Interim'
+                THEN N'Interim On Time + Final Filed'
+           WHEN e.statutory_deadline_met = 1 AND e.first_filed_stage = 'Interim'
+                THEN N'Interim Filed Within 17d'
+           WHEN e.statutory_deadline_met = 1
+                THEN N'Filed in Court On Time (<=14d)'
+           WHEN e.first_court_submitted_at IS NOT NULL
+                THEN N'Filed in Court Late (>14d)'
+           WHEN e.is_statutorily_overdue = 1 AND e.prosecution_status = 'Under Scrutiny'
+                THEN N'Overdue (>17d) - Under Prosecutor'
+           WHEN e.is_statutorily_overdue = 1 AND e.prosecution_status = 'Returned for Correction'
+                THEN N'Overdue (>17d) - Returned'
+           WHEN e.is_statutorily_overdue = 1 AND e.prosecution_status = 'Accepted for Filing'
+                THEN N'Overdue (>17d) - Awaiting Filing'
+           WHEN e.is_statutorily_overdue = 1
+                THEN N'Overdue (>17d)'
+           WHEN e.prosecution_status = 'Under Scrutiny'          THEN N'Under Prosecutor Scrutiny'
+           WHEN e.prosecution_status = 'Returned for Correction' THEN N'Returned by Prosecutor'
+           WHEN e.prosecution_status = 'Accepted for Filing'     THEN N'Accepted - Pending Court Filing'
+           WHEN e.report_id IS NOT NULL AND e.approved_at IS NULL THEN N'In Police Review Pipeline'
+           WHEN e.elapsed_days_since_fir <= 14                   THEN N'Open On Track (<=14d)'
+           ELSE                                                       N'Interim Window (15-17d)'
          END AS NVARCHAR(45)
        ) AS sla_band,
        CAST(
          CASE
-           WHEN b.court_submitted_at IS NOT NULL AND b.days_since_fir <= 14 THEN 'SUBMITTED_ON_TIME'
-           WHEN b.court_submitted_at IS NOT NULL AND b.days_since_fir BETWEEN 15 AND 17 AND b.report_stage = 'Interim' THEN 'SUBMITTED_ON_TIME'
-           WHEN b.court_submitted_at IS NOT NULL THEN 'SUBMITTED_LATE'
-           WHEN b.prosecution_status IN ('Under Scrutiny', 'Accepted for Filing') THEN 'UNDER_PROSECUTION'
-           WHEN b.prosecution_status = 'Returned for Correction' THEN 'RETURNED_PROSECUTOR'
-           WHEN b.days_since_fir <= 14                           THEN 'OPEN_ON_TRACK'
-           WHEN b.days_since_fir BETWEEN 15 AND 17               THEN 'INTERIM_WINDOW'
-           ELSE                                                       'OVERDUE'
+           WHEN e.statutory_deadline_met = 1                      THEN 'SUBMITTED_ON_TIME'
+           WHEN e.first_court_submitted_at IS NOT NULL            THEN 'SUBMITTED_LATE'
+           WHEN e.is_statutorily_overdue = 1                      THEN 'OVERDUE'
+           WHEN e.prosecution_status IN ('Under Scrutiny', 'Accepted for Filing') THEN 'UNDER_PROSECUTION'
+           WHEN e.prosecution_status = 'Returned for Correction'  THEN 'RETURNED_PROSECUTOR'
+           WHEN e.elapsed_days_since_fir <= 14                    THEN 'OPEN_ON_TRACK'
+           ELSE                                                        'INTERIM_WINDOW'
          END AS VARCHAR(25)
        ) AS sla_code
-FROM base b;
+FROM eval e;
 GO
 
--- Public Prosecutor Scrutiny Queue View (PCPSA 2006 s.9 & s.10)
+-- Public Prosecutor Scrutiny Queue View (PCPSA 2006 s.9(5) 3-day SLA & s.9(6) interim assessment)
 CREATE OR ALTER VIEW dbo.v_prosecution_queue AS
 SELECT pr.review_id,
        pr.report_id,
        pr.case_id,
        pr.cycle_no,
        pr.prosecutor_id,
+       p.officer_id       AS prosecutor_officer_id,
+       p.division_id      AS prosecutor_division_id,
        p.full_name        AS prosecutor_name,
        p.prosecutor_rank,
        p.office_name      AS prosecutor_office,
@@ -259,10 +336,14 @@ SELECT pr.review_id,
        pr.deficiencies_note,
        pr.correction_note,
        pr.review_remarks,
+       pr.interim_delay_assessment,
+       pr.interim_delay_reasons,
+       pr.court_trial_request,
        pr.court_id,
        ct.court_name,
        pr.court_filing_no,
        pr.filed_in_court_at,
+       (SELECT COUNT(*) FROM dbo.prosecution_reassignments ra WHERE ra.review_id = pr.review_id) AS reassignment_count,
        fr.report_type,
        fr.report_stage,
        fr.summary         AS report_summary,

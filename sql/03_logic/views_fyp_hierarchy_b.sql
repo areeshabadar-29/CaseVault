@@ -107,11 +107,11 @@ SELECT dv.division_id,
         JOIN dbo.police_stations ps2 ON ps2.station_id = co.station_id
         JOIN dbo.sub_divisions sd2 ON sd2.sub_division_id = ps2.sub_division_id
         WHERE sd2.division_id = dv.division_id AND co.status_name = 'Closed') AS closed_cases,
-       (SELECT COUNT(*) FROM dbo.final_reports fr
+       (SELECT COUNT(DISTINCT fr.case_id) FROM dbo.final_reports fr
         JOIN dbo.v_case_overview co ON co.case_id = fr.case_id
         JOIN dbo.police_stations ps2 ON ps2.station_id = co.station_id
         JOIN dbo.sub_divisions sd2 ON sd2.sub_division_id = ps2.sub_division_id
-        WHERE sd2.division_id = dv.division_id AND fr.is_current = 1 AND fr.report_type = 'Challan') AS challans_filed
+        WHERE sd2.division_id = dv.division_id AND fr.report_type = 'Challan' AND fr.court_submitted_at IS NOT NULL) AS challans_filed
 FROM dbo.police_divisions dv
 LEFT JOIN dbo.sub_divisions sd   ON sd.division_id = dv.division_id
 LEFT JOIN dbo.police_stations ps ON ps.sub_division_id = sd.sub_division_id

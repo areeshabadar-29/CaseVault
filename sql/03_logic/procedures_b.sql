@@ -625,9 +625,9 @@ BEGIN
     IF @new_id IN (15, 16)
       THROW 50620, 'Case status cannot be set to Bail Granted or Bail Rejected. Record bail outcomes per individual suspect in bail_records.', 1;
 
-    -- Separate police status transitions from judicial court verdicts
-    IF @new_id IN (24, 25, 26, 27)
-      THROW 50621, 'Judicial outcomes (Cancelled by Magistrate, Acquitted, Convicted, Disposed by Court) cannot be selected as ordinary police status changes. Use sp_record_judicial_disposition with a certified court order.', 1;
+    -- Separate police status transitions from prosecution- and court-controlled workflow stages
+    IF @new_id IN (20, 21, 22, 23, 24, 25, 26, 27)
+      THROW 50621, 'Prosecution and judicial outcomes (Under Prosecution Scrutiny, Returned by Prosecutor, Challan Filed in Court, Under Trial, Cancelled by Magistrate, Acquitted, Convicted, Disposed by Court) cannot be selected as ordinary police status changes. Use the statutory prosecution, court-filing, or judicial-disposition workflow.', 1;
 
     -- Allowed transitions (legacy 1..6 + Pakistani police stages; Closed(5)/terminal court statuses can ONLY move to Reopened(6))
     DECLARE @allowed BIT = 0;

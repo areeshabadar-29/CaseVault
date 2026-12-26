@@ -54,6 +54,28 @@ BEGIN
     THROW 50606, 'Workflow bypass blocked: a Magistrate decision requires completed police approval, Public Prosecutor scrutiny, and formal court filing.', 1;
   END;
 
+  -- 50621: Magistrate decision MUST carry a non-empty judicial_order_no, competent court_id, and decided_on
+  IF EXISTS (SELECT 1 FROM inserted i
+             WHERE i.magistrate_decision <> 'Pending'
+               AND (i.court_id IS NULL
+                    OR i.decided_on IS NULL
+                    OR i.judicial_order_no IS NULL
+                    OR LEN(LTRIM(RTRIM(i.judicial_order_no))) < 3))
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50621, 'Magistrate decision requires a competent court_id, decided_on date, and non-empty judicial_order_no (at least 3 characters).', 1;
+  END;
+
+  -- 50318: Magistrate decision date cannot precede the court filing date
+  IF EXISTS (SELECT 1 FROM inserted i
+             WHERE i.magistrate_decision <> 'Pending'
+               AND i.court_submitted_at IS NOT NULL
+               AND i.decided_on < CAST(i.court_submitted_at AS DATE))
+  BEGIN
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW 50318, 'Magistrate decision date cannot precede the date the report was filed in court.', 1;
+  END;
+
   -- 50321: reviewer must be an Active DSP Investigation / SP Investigation / DIG Investigation with finalreport.review
   IF EXISTS (SELECT 1 FROM inserted i
              WHERE i.checked_by IS NOT NULL

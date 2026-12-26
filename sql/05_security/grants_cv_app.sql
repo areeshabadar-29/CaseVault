@@ -32,6 +32,7 @@ GO
 -- =====================================================================
 GRANT EXECUTE ON dbo.fn_officer_can                       TO r_app;
 GRANT EXECUTE ON dbo.fn_get_setting_int                   TO r_app;
+GRANT EXECUTE ON dbo.fn_add_working_days                  TO r_app;
 
 GRANT EXECUTE ON dbo.sp_add_case_diary_update             TO r_app;
 GRANT EXECUTE ON dbo.sp_add_evidence                      TO r_app;
@@ -63,6 +64,7 @@ GRANT EXECUTE ON dbo.sp_link_cases_coordination           TO r_app;
 GRANT EXECUTE ON dbo.sp_officer_permissions               TO r_app;
 GRANT EXECUTE ON dbo.sp_prepare_final_report              TO r_app;
 GRANT EXECUTE ON dbo.sp_prosecutor_review_report          TO r_app;
+GRANT EXECUTE ON dbo.sp_reassign_prosecutor               TO r_app;
 GRANT EXECUTE ON dbo.sp_record_bail_application           TO r_app;
 GRANT EXECUTE ON dbo.sp_record_bail_decision              TO r_app;
 GRANT EXECUTE ON dbo.sp_record_beat_report                TO r_app;
@@ -147,6 +149,7 @@ GRANT SELECT ON dbo.police_posts              TO r_app;
 GRANT SELECT ON dbo.police_stations           TO r_app;
 GRANT SELECT ON dbo.prosecutors               TO r_app;
 GRANT SELECT ON dbo.provinces                 TO r_app;
+GRANT SELECT ON dbo.public_holidays           TO r_app;
 GRANT SELECT ON dbo.ranks                     TO r_app;
 GRANT SELECT ON dbo.roles                     TO r_app;
 GRANT SELECT ON dbo.sub_divisions             TO r_app;
@@ -172,12 +175,14 @@ GRANT SELECT ON dbo.firs                      TO r_app;
 GRANT SELECT ON dbo.incident_sections         TO r_app;
 GRANT SELECT ON dbo.incidents                 TO r_app;
 GRANT SELECT ON dbo.investigation_updates     TO r_app;
+GRANT SELECT ON dbo.judicial_dispositions     TO r_app;
 GRANT SELECT ON dbo.locations                 TO r_app;
 GRANT SELECT ON dbo.media_attachments         TO r_app;
 GRANT SELECT ON dbo.officer_designations      TO r_app;
 GRANT SELECT ON dbo.officer_leaves            TO r_app;
 GRANT SELECT ON dbo.officers                  TO r_app;
 GRANT SELECT ON dbo.persons                   TO r_app;
+GRANT SELECT ON dbo.prosecution_reassignments TO r_app;
 GRANT SELECT ON dbo.prosecution_reviews       TO r_app;
 GRANT SELECT ON dbo.statements                TO r_app;
 GRANT SELECT ON dbo.summons                   TO r_app;

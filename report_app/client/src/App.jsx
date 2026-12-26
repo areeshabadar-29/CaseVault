@@ -239,7 +239,19 @@ export default function App() {
               <span className="pill p-amber">{activePosition?.designation_name || user.designation_name || user.role_name}</span>
             )}
             {user.wing && <span className={'pill ' + (user.wing === 'Investigation' ? 'p-blue' : (user.wing === 'Executive' ? 'p-green' : 'p-grey'))}>{user.branch === 'Prosecution' ? 'Prosecution Dept' : `${user.wing} Wing`}</span>}
-            <span title={user.office_location || ''}>{user.rank_code || user.rank_name} {user.full_name} · {user.division_name ? user.division_name + ' · ' : ''}{user.station_name}{user.district_name ? ' (' + user.district_name + ')' : ''}</span>
+            <span title={user.office_location || ''}>
+              {activeCode === 'PROSECUTOR'
+                ? `${user.full_name} · Public Prosecution Dept (${user.district_name || 'Lahore'})`
+                : activeCode === 'IGP'
+                  ? `${user.rank_code || user.rank_name} ${user.full_name} · CPO Mall Road (${user.province_name || 'Punjab'})`
+                  : ['CPO', 'DIG_OPS', 'DIG_INV', 'AUDIT', 'AUDITOR', 'ADMIN'].includes(activeCode)
+                    ? `${user.rank_code || user.rank_name} ${user.full_name} · ${user.district_name || 'Lahore'} HQ`
+                    : ['SP_OPS', 'SP_INV'].includes(activeCode)
+                      ? `${user.rank_code || user.rank_name} ${user.full_name} · ${user.division_name || ''} (${user.district_name || 'Lahore'})`
+                      : ['SDPO', 'DSP_INV'].includes(activeCode)
+                        ? `${user.rank_code || user.rank_name} ${user.full_name} · ${user.sub_division_name || ''}${user.division_name ? ' · ' + user.division_name : ''}`
+                        : `${user.rank_code || user.rank_name} ${user.full_name} · ${user.station_name}${user.sub_division_name ? ' · ' + user.sub_division_name : ''}${user.district_name ? ' (' + user.district_name + ')' : ''}`}
+            </span>
             <div className="avatar">{initials}</div>
           </div>
         </header>

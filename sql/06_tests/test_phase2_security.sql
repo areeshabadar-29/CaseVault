@@ -128,6 +128,7 @@ DECLARE @login TABLE (
   role_name VARCHAR(50), full_name VARCHAR(100), badge_number VARCHAR(20),
   branch VARCHAR(20), wing VARCHAR(20), office_location VARCHAR(200), duty_status VARCHAR(20),
   rank_id INT, rank_name VARCHAR(50), rank_code VARCHAR(15), rank_level TINYINT, is_gazetted BIT,
+  prosecutor_id INT, prosecutor_rank VARCHAR(60), prosecutor_office VARCHAR(150), prosecutor_bar_license VARCHAR(50), prosecutor_division_id INT,
   designation_id INT, designation_name VARCHAR(60), designation_code VARCHAR(20),
   station_id INT, station_name VARCHAR(100),
   sub_division_id INT, sub_division_name VARCHAR(100), sdpo_office_address VARCHAR(255),

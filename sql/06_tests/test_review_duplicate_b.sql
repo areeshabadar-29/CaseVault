@@ -19,7 +19,7 @@ INSERT @r VALUES ('Invalid without reason rejected', @msg, CASE WHEN @msg LIKE '
 BEGIN TRY EXEC dbo.sp_review_incident 9, 'Maybe', 21, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('Unknown outcome rejected', @msg, CASE WHEN @msg LIKE 'Outcome must be%' THEN 'PASS' ELSE 'FAIL' END);
 
-BEGIN TRY EXEC dbo.sp_review_incident 15, 'Case Opened', 21; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
+BEGIN TRY EXEC dbo.sp_review_incident 15, 'Case Opened', 21, NULL, NULL, NULL, NULL, '1'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
 INSERT @r VALUES ('Invalid report is final', @msg, CASE WHEN @msg LIKE 'Invalid reports are final%' THEN 'PASS' ELSE 'FAIL' END);
 
 BEGIN TRY EXEC dbo.sp_review_incident 1, 'Invalid', 1, 'x'; SET @msg='no error'; END TRY BEGIN CATCH SET @msg=ERROR_MESSAGE(); END CATCH
@@ -64,7 +64,7 @@ INSERT @r VALUES ('Situation 3: linked to closed case 3 with a reopen note',
        THEN 'PASS' ELSE 'FAIL' END);
 
 -- case opened from 9 (Station 2 -> SHO Model Town 21): its earlier duplicates (10 and 14) join the new case
-EXEC dbo.sp_review_incident 9, 'Case Opened', 21, NULL, NULL, @c OUTPUT;
+EXEC dbo.sp_review_incident 9, 'Case Opened', 21, NULL, NULL, @c OUTPUT, NULL, '1';
 INSERT @r VALUES ('Case Opened: new case is Open Unassigned (status 1)',
   CAST((SELECT status_id FROM cases WHERE case_id = @c) AS VARCHAR(20)),
   CASE WHEN (SELECT status_id FROM cases WHERE case_id = @c) = 1 THEN 'PASS' ELSE 'FAIL' END);

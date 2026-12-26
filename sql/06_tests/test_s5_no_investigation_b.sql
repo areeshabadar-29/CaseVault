@@ -35,8 +35,8 @@ INSERT @r VALUES ('The incident is kept, not deleted',
   CAST((SELECT COUNT(*) FROM incidents WHERE incident_id = @N) AS VARCHAR(20)),
   CASE WHEN EXISTS (SELECT 1 FROM incidents WHERE incident_id = @N) THEN 'PASS' ELSE 'FAIL' END);
 
--- reviewed again later: a case can now be created
-EXEC dbo.sp_review_incident @N, 'Case Opened', 21, 'New information arrived', NULL, @c OUTPUT;
+-- reviewed again later: a case can now be created (requires cognizable section under CrPC s.154)
+EXEC dbo.sp_review_incident @N, 'Case Opened', 21, 'New information arrived', NULL, @c OUTPUT, NULL, '1';
 INSERT @r VALUES ('Reviewed again: a case is created (Open Unassigned, status 1)',
   CAST((SELECT status_id FROM cases WHERE case_id = @c) AS VARCHAR(20)),
   CASE WHEN @c IS NOT NULL AND (SELECT status_id FROM cases WHERE case_id = @c) = 1 THEN 'PASS' ELSE 'FAIL' END);

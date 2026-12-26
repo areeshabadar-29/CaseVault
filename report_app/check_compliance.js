@@ -267,6 +267,112 @@ function check(name, ok, detail = '') {
       trackRes.status === 200 && trackRes.data?.etag_code === 'LHR-GLB-2026-000001' &&
       !('assigned_io_name' in trackRes.data) && !('assigned_io_rank' in trackRes.data) && !('next_court_hearing_date' in trackRes.data),
       `status=${trackRes.status}, keys=${Object.keys(trackRes.data || {}).join(',')}`);
+
+    // 9. Phase 16 Final Integrity API Checks (Multi-Suspect, Prosecutor Ownership/Reassignment, Working Days, Historical SLA, Judicial Refs)
+    const [ddpp, adppCantt] = await Promise.all([login('ddpp.lahore'), login('adpp.cantt')]);
+    check('9.1 Public Prosecutor login returns Prosecution Service identity with NULL police station',
+      adpp.user?.wing === 'Prosecution Service' && adpp.user?.station_name === null &&
+      adpp.user?.prosecutor_rank === 'ADPP' && ddpp.user?.prosecutor_rank === 'DDPP' && adppCantt.user?.division_id === 1,
+      `wing=${adpp.user?.wing}, st=${adpp.user?.station_name}, ddpp=${ddpp.user?.prosecutor_rank}`);
+
+    const southCantt = stations.find(s => s.station_id === 8);
+    check('9.2 South Cantt PS reconciled to Barki Circle (Cantt Division, Lahore Police 2024-25 Report)',
+      southCantt?.sub_division_name === 'Barki Circle' && southCantt?.division_name === 'Cantt Division',
+      `southCantt=${southCantt?.sub_division_name}/${southCantt?.division_name}`);
+
+    // Create a fresh 2-suspect case to verify API-level multi-suspect disposition, prosecutor ownership/reassignment & missing order refs
+    const inc2Res = await req('POST', '/incidents', fdo.token, {
+      category_id: 1, area_id: 1, address: 'Phase 16 Multi-Suspect API Test',
+      occurred_at: '2026-12-12T10:00:00', complainant_name: 'Complainant Multi API', national_id: '35202-7766551-1'
+    });
+    const fir2Res = await req('POST', `/incidents/${inc2Res.data.incident_id}/review`, sho.token, {
+      outcome: 'Case Opened', section_ids: '3'
+    });
+    const c2 = fir2Res.data.case_id;
+    await req('POST', `/cases/${c2}/assign`, icInv.token, { officer_id: 2, assignment_type: 'Primary' });
+    await req('POST', `/cases/${c2}/status`, io.token, { new_status: 'Under Investigation', note: 'Multi-suspect investigation started.' });
+    const s1Res = await req('POST', `/cases/${c2}/suspects`, io.token, { full_name: 'Multi Suspect One', national_id: '35202-7766552-3' });
+    const s2Res = await req('POST', `/cases/${c2}/suspects`, io.token, { full_name: 'Multi Suspect Two', national_id: '35202-7766553-5' });
+
+    // Art. 18A working-day deadline + Operations-wing rejection
+    const badWingXfer = await req('POST', `/cases/${c2}/transfers`, sho.token, {
+      requested_by_party: 'Complainant', reason: 'Try assigning Operations SHO as IO', to_officer_id: 1, filed_date: '2026-12-18'
+    });
+    const goodXfer = await req('POST', `/cases/${c2}/transfers`, sho.token, {
+      requested_by_party: 'Complainant', reason: 'Working-day boundary API test', to_officer_id: 6, filed_date: '2026-12-18'
+    });
+    const xferDetail = await req('GET', `/cases/${c2}/transfers`, icInv.token);
+    const dueStr = String(xferDetail.data?.transfers?.[0]?.due_by_date || '').slice(0, 10);
+    check('9.3 Art. 18A API blocks Operations-wing incoming IO (50618) & computes 7 working days skipping Dec 25 holiday (2026-12-30)',
+      badWingXfer.status === 400 && badWingXfer.data?.code === 50618 && goodXfer.status === 200 && dueStr === '2026-12-30',
+      `badWing=${badWingXfer.status}/${badWingXfer.data?.code}, due=${dueStr}`);
+
+    // Interim report + cross-division prosecutor block + unauthorized takeover block + DDPP reassignment + PCPSA s.9(6)
+    const p2 = await req('POST', `/cases/${c2}/final-reports`, io.token, {
+      report_type: 'Challan', report_stage: 'Interim', summary: 'Interim challan pending forensic report.'
+    });
+    const r2 = p2.data.report_id;
+    await req('POST', `/final-reports/${r2}/forward`, icInv.token, {});
+    await req('POST', `/final-reports/${r2}/check`, dspInv.token, {});
+    await req('POST', `/final-reports/${r2}/approve`, spInv.token, {});
+
+    const badDivPros = await req('POST', `/final-reports/${r2}/submit-prosecution`, spInv.token, { prosecutor_id: 3 });
+    const sub2 = await req('POST', `/final-reports/${r2}/submit-prosecution`, spInv.token, { prosecutor_id: 1 });
+    const rv2 = sub2.data.review_id;
+    const hijack = await req('POST', `/prosecution/${rv2}/review`, ddpp.token, {
+      decision: 'Accepted for Filing', interim_delay_assessment: 'Compelling - Postpone Trial', interim_delay_reasons: 'Hijack test'
+    });
+    const adppReas = await req('POST', `/prosecution/${rv2}/reassign`, adpp.token, { new_prosecutor_id: 2, reason: 'Junior ADPP cannot reassign' });
+    const ddppReas = await req('POST', `/prosecution/${rv2}/reassign`, ddpp.token, { new_prosecutor_id: 2, reason: 'DDPP authorized takeover for multi-suspect case' });
+    check('9.4 Prosecutor scope (403), silent takeover block (403), junior reassign block (403), DDPP authorized reassign (200)',
+      badDivPros.status === 403 && hijack.status === 403 && adppReas.status === 403 && ddppReas.status === 200,
+      `crossDiv=${badDivPros.status}, hijack=${hijack.status}, adppReas=${adppReas.status}, ddppReas=${ddppReas.status}`);
+
+    const noS96 = await req('POST', `/prosecution/${rv2}/review`, ddpp.token, { decision: 'Accepted for Filing', review_remarks: 'No s.9(6) assessment' });
+    const okS96 = await req('POST', `/prosecution/${rv2}/review`, ddpp.token, {
+      decision: 'Accepted for Filing',
+      interim_delay_assessment: 'Compelling - Postpone Trial',
+      interim_delay_reasons: 'PFSA forensic report legitimately pending under PCPSA 2006 s.9(6).'
+    });
+    const file2 = await req('POST', `/final-reports/${r2}/file-court`, ddpp.token, {
+      court_id: 1, court_filing_no: 'DPP-P16-2026-01'
+    });
+    const noOrdMag = await req('POST', `/final-reports/${r2}/decision`, ddpp.token, {
+      decision: 'Accepted', court_id: 1, judicial_order_no: '', note: 'Missing judicial order no'
+    });
+    const okMag = await req('POST', `/final-reports/${r2}/decision`, ddpp.token, {
+      decision: 'Accepted', court_id: 1, judicial_order_no: 'JM-P16-2026-01', note: 'Interim challan accepted.'
+    });
+    check('9.5 PCPSA s.9(6) enforced on Interim (400/50604 -> 200) & Magistrate missing order ref blocked (400/50621 -> 200)',
+      noS96.status === 400 && noS96.data?.code === 50604 && okS96.status === 200 && file2.status === 200 &&
+      noOrdMag.status === 400 && noOrdMag.data?.code === 50621 && okMag.status === 200,
+      `noS96=${noS96.status}/${noS96.data?.code}, okS96=${okS96.status}, noOrdMag=${noOrdMag.status}/${noOrdMag.data?.code}`);
+
+    // Multi-suspect judicial outcomes: acquit Suspect 1 -> Case MUST remain Under Trial; premature whole-case closure blocked!
+    const badJudRef = await req('POST', `/cases/${c2}/judicial-disposition`, ddpp.token, {
+      disposition_status: 'Acquitted', court_id: 1, court_case_no: '', judgment_summary: 'Missing court ref', participant_id: s1Res.data.participant_id
+    });
+    const acqS1 = await req('POST', `/cases/${c2}/judicial-disposition`, ddpp.token, {
+      disposition_status: 'Acquitted', court_id: 1, court_case_no: 'JM-ORD-S1-01',
+      judgment_summary: 'Suspect One acquitted under s.249-A CrPC; Suspect Two remains under trial.',
+      participant_id: s1Res.data.participant_id, suspect_outcome: 'Acquitted'
+    });
+    const premClose = await req('POST', `/cases/${c2}/judicial-disposition`, ddpp.token, {
+      disposition_status: 'Acquitted', court_id: 1, court_case_no: 'JM-ORD-EARLY',
+      judgment_summary: 'Attempt premature whole-case acquittal while Suspect Two is still pending.'
+    });
+    const c2View = await req('GET', `/cases/${c2}`, ddpp.token);
+    check('9.6 Multi-suspect judicial outcome: missing ref blocked (400), Suspect 1 Acquitted keeps case Under Trial, premature whole-case close blocked (50624)',
+      badJudRef.status === 400 && acqS1.status === 200 && premClose.status === 400 && premClose.data?.code === 50624 &&
+      c2View.data?.case?.status_name === 'Under Trial' && c2View.data?.case?.closed_at === null &&
+      (c2View.data?.judicialDispositions || []).length === 1,
+      `badRef=${badJudRef.status}, acqS1=${acqS1.status}, premClose=${premClose.status}/${premClose.data?.code}, st=${c2View.data?.case?.status_name}`);
+
+    // Check Challan SLA endpoint preserves historical Interim compliance
+    const slaRes = await req('GET', '/analytics/challan-sla', spInv.token);
+    check('9.7 GET /analytics/challan-sla returns 200 with historical Interim SLA fields',
+      slaRes.status === 200 && typeof slaRes.data?.summary?.compliance_pct === 'number',
+      `status=${slaRes.status}, total=${slaRes.data?.summary?.total_cases}`);
   } catch (e) {
     check('FATAL RUN ERROR', false, e.message);
   }

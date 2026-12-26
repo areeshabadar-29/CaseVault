@@ -194,7 +194,7 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
       ]
     },
     {
-      username: 'sdpo.cantt', label: 'SDPO Cantt Circle (DSP Ops)',
+      username: 'sdpo.cantt', label: 'SDPO Barki Circle (DSP Ops)',
       expectedPerms: ['subdivision.read', 'workload.view', 'fir.view', 'analytics.subdivision', 'hotspots.subdivision'],
       allowGets: ['/dashboard', '/cases', '/incidents', '/fir', '/analytics', '/hotspots', '/officers', '/leaves'],
       forbidGets: ['/audit', '/admin/users', '/evidence', '/bail', '/summons', '/court', '/pfsa'],
@@ -336,6 +336,28 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
         ['/final-reports/1/check', {}],
         ['/final-reports/1/approve', {}]
       ]
+    },
+    {
+      username: 'ddpp.lahore', label: 'DDPP Lahore (District Prosecutor)',
+      expectedPerms: ['prosecution.review', 'prosecution.file_court', 'prosecution.reassign', 'case.judicial_dispose', 'district.read', 'fir.view'],
+      allowGets: ['/dashboard', '/prosecution/queue', '/prosecutors', '/cases', '/fir', '/court'],
+      forbidGets: ['/admin/users', '/audit'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/final-reports/1/approve', {}]
+      ]
+    },
+    {
+      username: 'adpp.cantt', label: 'ADPP Cantt Div (Division Prosecutor)',
+      expectedPerms: ['prosecution.review', 'prosecution.file_court', 'case.judicial_dispose', 'district.read', 'fir.view'],
+      allowGets: ['/dashboard', '/prosecution/queue', '/prosecutors', '/cases', '/fir'],
+      forbidGets: ['/admin/users', '/audit'],
+      forbidPosts: [
+        ['/incidents/13/review', { outcome: 'Invalid', reason: 'x' }],
+        ['/cases/1/assign', { officer_id: 2, assignment_type: 'Primary' }],
+        ['/final-reports/1/approve', {}]
+      ]
     }
   ];
 
@@ -405,10 +427,15 @@ async function testAccount({ username, label, expectedPerms, allowGets = [], for
   const spOpsOut = await req('GET', '/cases/6/summary', spOpsAuth.token);
   record('sp.operations', 'SP Ops Div 2 (Scope)', 'SCOPE GET /cases/6/summary', '404', String(spOpsOut.status), spOpsOut.status === 404);
 
-  // SDPO Cantt Circle (Div 1 Cantt) CANNOT read Case 1 (Gulberg Circle, Model Town Div)
+  // SDPO Barki Circle (Div 1 Cantt) CANNOT read Case 1 (Gulberg Circle, Model Town Div)
   const sdpoCanttAuth = await login('sdpo.cantt');
   const sdpoCanttOut = await req('GET', '/cases/1/summary', sdpoCanttAuth.token);
   record('sdpo.cantt', 'SDPO Cantt (Gulberg Out-Of-Scope)', 'SCOPE GET /cases/1/summary', '404', String(sdpoCanttOut.status), sdpoCanttOut.status === 404);
+
+  // Division Prosecutor Scope: ADPP Cantt (Div 1) CANNOT read Case 1 (Gulberg, Model Town Div 2)
+  const adppCanttAuth = await login('adpp.cantt');
+  const adppCanttOut = await req('GET', '/cases/1', adppCanttAuth.token);
+  record('adpp.cantt', 'ADPP Cantt Div (Scope Guard)', 'SCOPE GET /cases/1', '404', String(adppCanttOut.status), adppCanttOut.status === 404);
 
   // Phase 1 Item 5: Two Beat Officers in same station (Area 1 Gulberg vs Area 2 Garden Town) see strictly disjoint beat areas
   const b1 = await login('beat.gulberg');

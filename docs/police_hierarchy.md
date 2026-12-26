@@ -1,16 +1,16 @@
-# Punjab Police Dual-Wing Hierarchy, 20 Positions & Permission Matrix (Lahore)
+# Punjab Police Dual-Wing Hierarchy, Independent Public Prosecution & Permission Matrix (Lahore)
 
-CaseVault models the Pakistani (Punjab) criminal-case lifecycle under **Police Order 2002** (as amended in Punjab), **Punjab Police Rules 1934 (Chapter 22)**, **CrPC 1898**, and the **Punjab Criminal Prosecution Service Act, 2006 (PCPSA 2006)** using **Capital City Police District Lahore** (`1,772 km²`, 6 Divisions, 10 official Circles, **11 representative Police Stations out of ~84**, and 5 Police Posts / Chaukis) under **Punjab Province (CPO Punjab)**.
+CaseVault models the Pakistani (Punjab) criminal-case lifecycle under **Police Order 2002** (as amended in Punjab), **Punjab Police Rules 1934 (Chapter 22)**, **CrPC 1898**, and the **Punjab Criminal Prosecution Service Act, 2006 (PCPSA 2006)** using **Capital City Police District Lahore** (`1,772 km²`, 6 Divisions, 10 official Circles, **11 representative Police Stations out of ~84**, and **6 Police Posts / Chaukis**) under **Punjab Province (CPO Punjab)**.
 
 **RANK**, **WING**, **POSITION (Designation)**, and **GEOGRAPHIC SCOPE** are modeled independently:
-- Every officer belongs to a wing (`Operations`, `Investigation`, `Executive`, or `Support`), with Public Prosecutors (`ADPP`/`DDPP`) modeled as an independent statutory authority (`branch = 'Prosecution'`, `wing = 'Support'`).
-- Trigger `dbo.trg_officer_designations_wing_match` (`50501`) blocks assigning an Investigation post to an `Operations` officer or an Operations post to an `Investigation` officer.
+- Every police officer belongs to a wing (`Operations`, `Investigation`, `Executive`, or `Support`), enforced by `dbo.trg_officer_designations_wing_match` (`50501`).
+- **Public Prosecutors (`ADPP` / `DDPP`) are strictly separate from the Police Department:** under PCPSA 2006 they belong to the independent **Public Prosecution Service** (`dbo.prosecutors`), are excluded from `v_officer_directory` and police station/district officer headcounts, have `reports_to_officer_id = NULL` (no police reporting line), and authenticate with Prosecution Service rank, office, bar license, and `station_name = NULL`. *(Internal identity note: the shared `user_accounts`/`officers` authentication table retains an identity FK row with `branch = 'Prosecution'` so `SESSION_CONTEXT` auditing works uniformly across both departments without presenting prosecutors as police staff.)*
 - Officers may hold multiple simultaneous posts or an additional charge (`officer_designations.is_additional_charge = 1`), and historical postings are never deleted (`50350`).
-- **CaseVault never replaces the courts:** bail, remand orders, CrPC s.164 confessions, cancellation/untraced acceptance, and verdicts are recorded strictly as certified court orders.
+- **CaseVault never replaces the courts:** bail, remand orders, CrPC s.164 confessions, cancellation/untraced acceptance, and judicial verdicts are recorded strictly as certified court orders.
 
 ---
 
-## 1. Dual-Wing Command Chains & Independent Public Prosecution
+## 1. Dual-Wing Police Chains & Independent Public Prosecution Department
 
 ```
 Province: Punjab — IGP Punjab / PPO (BPS-22, CPO Mall Road, Lahore) [Executive Oversight + Art. 18A Tier 3 Competent Authority]
@@ -33,18 +33,23 @@ Province: Punjab — IGP Punjab / PPO (BPS-22, CPO Mall Road, Lahore) [Executive
       │                   └── In-Charge Investigation (IC_INV)      [Station: Primary Owner of IO Assign & Challan Forwarding]
       │                        └── Investigation Officer (IO)       [Assigned Cases Only: Diary, s.161, Evidence, Arrest, Remand, Challan]
       │
-      ├── SUPPORT / SYSTEM
-      │    ├── Evidence Custodian (Malkhana / PFSA Chain of Custody)
-      │    ├── Administrator (Accounts, Officers, Designations — zero case writes)
-      │    └── Auditor (District Read-Only + Audit Log)
-      │
-      └── INDEPENDENT PROSECUTION DEPARTMENT (Punjab Criminal Prosecution Service Act, 2006)
-           └── Public Prosecutor (ADPP / DDPP — PROSECUTOR)         [3-day statutory s.9 scrutiny, Return/Accept, Court Filing]
+      └── SUPPORT / SYSTEM
+           ├── Evidence Custodian (Malkhana / PFSA Chain of Custody)
+           ├── Administrator (Accounts, Officers, Designations — zero case writes)
+           └── Auditor (District Read-Only + Audit Log via v_auditor_activity)
+
+===============================================================================================================
+INDEPENDENT DEPARTMENT — PUNJAB PUBLIC PROSECUTION SERVICE (PCPSA 2006 — Separate from Punjab Police Command)
+  ├── DDPP Lahore (`ddpp.lahore`, District Scope)    [Scrutiny, PCPSA s.9(6) Interim Review, Court Filing, Reassign]
+  ├── ADPP Model Town Div (`adpp.lahore`, Div 2)     [Division-Scoped Scrutiny, Return/Accept, Court Filing]
+  └── ADPP Cantt Div (`adpp.cantt`, Div 1)           [Division-Scoped Scrutiny, Return/Accept, Court Filing]
 ```
 
 ---
 
 ## 2. Official Lahore Directory Structure (6 Divisions, 10 Circles, 11 Representative Stations of ~84)
+
+> **Source Reconciliation Note (South Cantt Police Station):** Older static pages on `punjabpolice.gov.pk/LahoreDirectory` grouped South Cantt under Sarwar Road / generic Cantt Circle, whereas the **official Lahore Police Annual Report 2024–25** maps **South Cantt Police Station** under **Barki Circle (Cantt Division)**. CaseVault follows the newer **2024–25 Lahore Police organization (`Barki Circle`)** and documents both sources transparently.
 
 ### 6 Lahore Divisions (`dbo.police_divisions`)
 | ID | Division | Area (km²) | Division HQ Address | SP Operations | SP Investigation |
@@ -66,7 +71,7 @@ Province: Punjab — IGP Punjab / PPO (BPS-22, CPO Mall Road, Lahore) [Executive
 | 5 | Johar Town Police Station | Township Circle | Saddar | Inspector Nasir Javed (`#29`) | SI Adeel Shoukat (`#30`, Addl Charge) |
 | 6 | Iqbal Town Police Station | Muslim Town Circle | Iqbal Town | Inspector Khalid Pervaiz (`#33`) | SI Faisal Nadeem (`#34`, Addl Charge) |
 | 7 | Shalimar Police Station | Gujjarpura Circle | Civil Lines | Inspector Ghulam Mustafa (`#37`) | SI Shakeel Ahmed (`#38`, Addl Charge) |
-| 8 | South Cantt Police Station | Cantt Circle | Cantt | Inspector Mazhar Iqbal (`#41`) | SI Yasir Arafat (`#42`, Addl Charge) |
+| 8 | South Cantt Police Station | **Barki Circle** *(2024–25 Report)* | Cantt | Inspector Mazhar Iqbal (`#41`) | SI Yasir Arafat (`#42`, Addl Charge) |
 | 9 | Ravi Road Police Station | Shafiqabad Circle | City | Inspector Tanveer Ahmed (`#45`) | SI Waqas Bhatti (`#46`, Addl Charge) |
 | 10 | Township Police Station | Township Circle | Saddar | Inspector Atif Majeed (`#49`) | SI Danish Raza (`#50`, Addl Charge) |
 | 11 | Old Anarkali Police Station | Mozang Circle | Civil Lines | Inspector Kamran Akram (`#75`) | SI Sadia Parveen (`#76`, Addl Charge) |
@@ -94,7 +99,7 @@ Province: Punjab — IGP Punjab / PPO (BPS-22, CPO Mall Road, Lahore) [Executive
 
 ## 4. All 20 Designations (`dbo.designations`) & Key Rules
 
-| ID | Code | Position | Wing | Min Rank | Scope | Key Permissions |
+| ID | Code | Position | Wing / Dept | Min Rank | Scope | Key Permissions |
 | :---: | :---: | :--- | :---: | :---: | :---: | :--- |
 | 1 | `MOHARRIR` | Station Clerk / Moharrir | Operations | HC (2) | Station | `register.daily`, `fir.record_register`, `property.record`, `fir.view`, `incident.view_station` |
 | 2 | `DO` | Duty Officer | Operations | CONST (1) | Station | `incident.report`, `incident.forward_urgent`, `incident.view_today`, `shift.handover` |
@@ -115,7 +120,7 @@ Province: Punjab — IGP Punjab / PPO (BPS-22, CPO Mall Road, Lahore) [Executive
 | 17 | `DIG_OPS` | DIG Operations | Operations | DIG (9) | District | District Operations oversight (**Case Summaries Only**, no court/PFSA/evidence details) |
 | 18 | `DIG_INV` | DIG Investigation | Investigation | DIG (9) | District | `finalreport.review`, `finalreport.approve`, `prosecution.submit`, `team.create`, `case.reassign`, `case.judicial_dispose` + **Art. 18A Tier 1 Competent Authority** |
 | 19 | `IGP` | IGP Punjab / PPO | Executive | IG (11) | Province | Provincial read-only oversight + `audit.view` + **Art. 18A Tier 3 Competent Authority** |
-| 20 | `PROSECUTOR` | Public Prosecutor (ADPP/DDPP) | Prosecution | — | District | `prosecution.review`, `prosecution.file_court`, `case.judicial_dispose`, `district.read`, `fir.view` |
+| 20 | `PROSECUTOR` | Public Prosecutor (ADPP/DDPP) | **Public Prosecution Service** | — | Division / District | `prosecution.review`, `prosecution.file_court`, `prosecution.reassign` (DDPP/DPP+ enforced in SQL), `case.judicial_dispose`, `district.read`, `fir.view` |
 
 *\*IO rank thresholds: ASI+ normal cases (`50355`), SI+ serious offences (`50356`), Inspector+ or SP-approved JIT for Murder (`50357`).*
 

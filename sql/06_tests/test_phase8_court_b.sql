@@ -117,9 +117,9 @@ EXEC dbo.sp_prepare_final_report 6, 'Untraced', 12, 'Offender could not be trace
 EXEC dbo.sp_forward_final_report @f, 70;
 EXEC dbo.sp_check_final_report @f, 68;
 EXEC dbo.sp_approve_final_report @f, 62;
-EXEC dbo.sp_submit_to_prosecution @f, 1, 62, @rev17 OUTPUT;
-EXEC dbo.sp_prosecutor_review_report @rev17, 'Accepted for Filing', 78, NULL, 'Scrutinized for court test';
-EXEC dbo.sp_file_report_in_court @f, 78, 1, 'DPP-P8-T17';
+EXEC dbo.sp_submit_to_prosecution @f, 2, 62, @rev17 OUTPUT;
+EXEC dbo.sp_prosecutor_review_report @rev17, 'Accepted for Filing', 79, NULL, 'Scrutinized for court test';
+EXEC dbo.sp_file_report_in_court @f, 79, 1, 'DPP-P8-T17';
 EXEC dbo.sp_record_magistrate_decision @f, 'Accepted', 70, NULL, 'Accepted', 1, 'JM-P8-T17';
 SELECT @n = COUNT(*) FROM final_reports WHERE report_id = @f AND court_id = 1;
 ROLLBACK TRANSACTION;

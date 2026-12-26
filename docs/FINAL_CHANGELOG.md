@@ -1,71 +1,51 @@
-# CaseVault — Final Pakistan Compliance Changelog (`fix/final-pakistan-compliance`)
+# CaseVault — Final Compliance, Database Integrity & Dossier UI Changelog (`fix/final-compliance-integrity-dossier`)
 
-All changes below were developed, tested against a clean disposable SQL Server database (`casevault_test`), and verified across SQL, Express API, and React production builds without modifying the user's live `casevault` database or untracked presentation assets.
+All changes below were built, tested against a clean isolated disposable SQL Server Express database (`casevault_test_final` under least-privilege `r_app`), verified across all 43 SQL test suites, all 3 Express API suites, React production builds, and 15 headless Chromium browser E2E checks — leaving the user's live `casevault` database and untracked presentation assets untouched.
 
 ---
 
-## 1. New SQL Schema, Seed, Logic & Test Files Added
+## 1. Phase 16 Final Integrity & Compliance Additions (Beyond `a272e12`)
 
+### New SQL Schema, Seed & Test Files
 | File | Purpose |
 | :--- | :--- |
-| `sql/01_schema/47_pakistan_compliance_schema.sql` | Distinct `ASP`/`DSP` rank support (`cadre`), `districts` metadata (`is_capital_city`, `total_stations_in_district`), `officer_designations.is_additional_charge`, `dbo.police_posts`, `dbo.prosecutors`, `dbo.prosecution_reviews` (3-day persisted `scrutiny_due_at`, filtered unique open index), `dbo.transfer_standing_boards`, `final_reports` 7-stage & `report_stage` columns, `legal_sections` `is_compoundable`/`schedule_note`, `custody_records`/`custody_remands`/`bail_records` attribution & jail columns, `suspect_details` per-suspect states, `cases` judicial disposition fields, `statements` s.161 vs s.164 attribution fields. |
-| `sql/02_seed/27_seed_pakistan_compliance.sql` | Distinct `ASP` rank (BPS-17, level 6) + rank cadres; official Punjab Police Lahore Directory mappings (10 Circles, 11 representative stations of 84, Old vs New Anarkali, Defence Area (A), South Cantt, Gulberg → Model Town Div); 5 Police Posts; distinct Investigation-Wing SI/Inspector IC_INVs across all 11 stations; synthetic officers 72–82 & logins (`adpp.lahore`, `ddpp.lahore`, `sdpo.gulberg`, `dsp.inv.gulberg`, `sp.inv.cantt`, `sp.ops.cantt`, `sho.oldanarkali`, etc.); `PROSECUTOR` role/designation/permissions; CrPC Second Schedule fixes (`PPC 420` bailable, `337-A(i)` vs `337-A(ii)`, `506-II`, `395`, `365-A` + English/Roman-Urdu keywords); case statuses 20–27; 3 Capital City Lahore Art. 18A Standing Boards; full compliance backfill of legacy seed rows. |
-| `sql/03_logic/procedures_prosecution_b.sql` | `sp_submit_to_prosecution`, `sp_prosecutor_review_report`, `sp_resubmit_to_prosecution`, `sp_file_report_in_court`, `sp_record_judicial_disposition` (error range `50603–50625`). |
-| `sql/03_logic/triggers_pakistan_compliance.sql` | `trg_prosecution_reviews_no_delete` (`50609`), `trg_prosecution_reviews_rules` (`50608`), `trg_transfer_boards_no_delete` (`50619`), `trg_statements_authority_separation` (`50625`), `trg_cases_compliance_guards` (`50620`/`50621`), plus JSON audit detail triggers on `prosecution_reviews` & `investigation_transfers`. |
-| `sql/06_tests/test_phase15_pakistan_compliance.sql` | 34-assertion positive & negative compliance verification suite covering every legal, jurisdictional, workflow, and trigger rule introduced on this branch. |
-| `report_app/check_compliance.js` | 26-assertion end-to-end HTTP API compliance test suite (0-section FIR block, verified remand guard, bail/verdict status guards, 2-step Art. 18A Standing Board flow, complete 7-stage s.173 + Public Prosecutor Return → Resubmit → Accept → File → Magistrate → Judicial Disposition cycle, FR-34 E-Tag status-only check). |
+| `sql/01_schema/48_final_integrity_schema.sql` | Adds immutable `dbo.judicial_dispositions` (separating `Suspect` vs `Case` certified verdicts), immutable `dbo.prosecution_reassignments` (senior prosecutor reassignment audit trail), `dbo.public_holidays` (Punjab/Pakistan statutory holidays), PCPSA 2006 s.9(6) interim delay scrutiny columns on `prosecution_reviews` (`interim_delay_assessment`, `interim_delay_reasons`, `court_trial_request`), `transfer_standing_boards.deadline_unit`, and permanent overdue custody breach tracking (`custody_records.had_24h_breach`, `breach_hours`, `breach_flagged_at`; `custody_remands.was_overdue_before_order`, `overdue_hours_at_order`). |
+| `sql/02_seed/28_seed_final_compliance.sql` | Seeds 12 Punjab/Pakistan public holidays (2026–2027), configures `Working Days` on Art. 18A Tiers 1–2 and `Calendar Days` on Tier 3, reconciles **South Cantt Police Station → Barki Circle (Cantt Division)** per Lahore Police 2024–25 report + adds Walton/Nadirabad Police Post, detaches prosecutors from police `reports_to_officer_id`, adds `adpp.cantt` (`prosecutor_id=3`, Cantt Div), grants `prosecution.reassign`, and backfills existing judicial dispositions. |
+| `sql/06_tests/test_phase16_final_integrity.sql` | 27-assertion positive & negative SQL suite covering Phases 2.1–2.7 plus ACID uniqueness, rollback, and JSON audit snapshots. |
 
----
-
-## 2. Modified SQL Files
-
+### Updated SQL Logic, Views, Triggers & Least-Privilege Security
 | File | Summary of Changes |
 | :--- | :--- |
-| `build_all.sql` | Registered `47_pakistan_compliance_schema.sql`, `27_seed_pakistan_compliance.sql`, `procedures_prosecution_b.sql`, and `triggers_pakistan_compliance.sql` in dependency order. |
-| `sql/02_seed/00_seed_ranks.sql` | Updated Punjab Police pay scales to current BPS-7 (Constable), BPS-9 (Head Constable), BPS-11 (ASI), BPS-14 (SI), BPS-16 (Inspector), BPS-17 (DSP/ASP). |
-| `sql/03_logic/procedures_b.sql` | `sp_review_incident`: blocked zero-section FIR registration (`50601`) and persisted `@delay_reason`; `sp_change_case_status`: blocked whole-case Bail status (`50620`), blocked judicial verdicts (`50621`), enforced approved+filed final report & Magistrate acceptance for closure, allowed transitions involving statuses `18–27`. |
-| `sql/03_logic/procedures_final_reports_b.sql` | Enforced strict 7-stage sequential gatekeeping (`50602` check-without-forward, `50606` magistrate-without-approval-and-court-filing), added `@report_stage` (`Complete`/`Interim`/`Supplementary`) with history preservation, removed stale SHO/SDPO wording. |
-| `sql/03_logic/procedures_custody_b.sql` | `sp_grant_remand`: enforced mandatory Magistrate/Court AND `court_order_no` (`50610`); `sp_start_custody` & `sp_end_custody`: stored lock-up ref, prison name, jail warrant no, release type, and synced `suspect_details.custody_state`. |
-| `sql/03_logic/procedures_pakistan_b.sql` | Extended bail application & decision procedures with `court_order_no`, `surety_amount`, `judge_name`, syncing `suspect_details.bail_state` independently from case status. |
-| `sql/03_logic/procedures_fyp_b.sql` | Rebuilt Article 18A procedures around 3-member `transfer_standing_boards`, added `sp_record_board_recommendation`, enforced board recommendation before decision (`50615`), Capital City Competent Authorities (`DIG_INV`, `CPO`, `IGP`), previous-decision escalation (including rejections), and incoming IO rank ≥ outgoing IO rank (`50616`). |
-| `sql/03_logic/triggers_b.sql` | Updated `trg_cases_status_transition` to allow legal transitions into prosecution and judicial statuses (`18–27`). |
-| `sql/03_logic/triggers_custody.sql` | Enforced mandatory Magistrate/Court AND `court_order_no` (`50610`) directly at table trigger level on `custody_remands`. |
-| `sql/03_logic/triggers_final_reports.sql` | Enforced 7-stage sequential integrity & immutability directly on `final_reports` (`50602`/`50603`/`50605`/`50606`). |
-| `sql/03_logic/views_fyp_b.sql` | Trimmed `v_citizen_case_tracker` to 6 FR-34 status-only columns; updated `v_investigation_transfers` with board columns; fixed `v_challan_sla_scorecard` to compute SLA strictly from `court_submitted_at` with ASCII labels; added `v_prosecution_queue`. |
-| `sql/03_logic/views_final_reports_b.sql` | Exposed full 7-stage report lifecycle state with ASCII labels, prosecutor details, and filing references. |
-| `sql/03_logic/views_fyp_hierarchy_b.sql` | Updated `v_lahore_command_hierarchy` and related hierarchy views for 10 circles, 11 stations, and `total_stations_in_district`. |
-| `sql/03_logic/views_pakistan_b.sql` | Updated `OVERDUE_CHALLAN` to anchor on `court_submitted_at`, added `PROSECUTION_OVERDUE` and `ART18A_OVERDUE` advisory flags. |
-| `sql/03_logic/views_custody_b.sql` | Exposed lock-up register, remand court order ref, prison, jail warrant, and release type columns. |
-| `sql/05_security/grants_cv_app.sql` | Granted least-privilege `SELECT`/`EXECUTE` to `r_app` on new tables (`police_posts`, `prosecutors`, `prosecution_reviews`, `transfer_standing_boards`), views (`v_prosecution_queue`), and procedures (`sp_submit_to_prosecution`, `sp_prosecutor_review_report`, `sp_resubmit_to_prosecution`, `sp_file_report_in_court`, `sp_record_judicial_disposition`, `sp_record_board_recommendation`). |
+| `build_all.sql` | Registered `48_final_integrity_schema.sql` and `28_seed_final_compliance.sql` (139 total scripts). |
+| `sql/03_logic/functions_pakistan_b.sql` | Added locale-independent `dbo.fn_add_working_days(@start_date, @working_days)` skipping Sat/Sun and active `dbo.public_holidays`. |
+| `sql/03_logic/procedures_prosecution_b.sql` | Enforced district/division prosecutor scope (`50607`), anti-hijack assigned-prosecutor ownership (`50607`), senior-only `sp_reassign_prosecutor` (`DDPP/DPP/PG`), mandatory PCPSA 2006 s.9(6) interim delay assessment (`50604`), and full multi-suspect vs. whole-case separation in `sp_record_judicial_disposition` (`50623` date check, `50624` premature closure & mixed-verdict guards). |
+| `sql/03_logic/procedures_final_reports_b.sql` & `triggers_final_reports.sql` | Mandatory `judicial_order_no` (`50621`), court consistency (`50623`), and `decided_on >= CAST(court_submitted_at AS DATE)` (`50318`). |
+| `sql/03_logic/procedures_b.sql` | Blocked all prosecution/court statuses (`20..27`) on `sp_change_case_status` (`50621`). |
+| `sql/03_logic/procedures_fyp_b.sql` | Wired `fn_add_working_days` + optional `@filed_date`, active board & quorum checks (`50617`), Investigation Wing eligibility (`50618`), conflict-of-interest checks, and savepoint-safe nested transactions across all 3 Art. 18A procedures. |
+| `sql/03_logic/procedures_custody_b.sql`, `triggers_custody.sql`, `procedures_roles_b.sql`, `views_custody_b.sql` | Permanent `had_24h_breach` / `breach_hours` preservation on late remand, production, or release; mandatory `judicial_prison_name` + `jail_warrant_no` (`50611`); `order_date >= arrested_at` (`50610`); blocked `'Judicial Remand'` in `sp_grant_remand` (`50611`). |
+| `sql/03_logic/procedures_pakistan_b.sql` | Enforced mandatory `court_order_no` (`50621`) and non-future decision date on `sp_record_bail_decision`. |
+| `sql/03_logic/triggers_pakistan_compliance.sql` | Immutability/no-delete (`50609`) & insert validation (`50622`/`50623`) on `judicial_dispositions` and `prosecution_reassignments`; fixed `SESSION_CONTEXT('post_code')` & `user_accounts` validation on JSON audit triggers. |
+| `sql/03_logic/views_fyp_b.sql` | Rebuilt `v_challan_sla_scorecard` around historical `first_court_submitted_at` so timely superseded `Interim` filings stay compliant while unfiled >17d cases stay `OVERDUE` regardless of review stage; enriched `v_prosecution_queue` and `v_investigation_transfers`. |
+| `sql/03_logic/views_pakistan_b.sql` | Excluded `branch = 'Prosecution'` from `v_officer_directory` & police headcounts; aligned `OVERDUE_CHALLAN` with CrPC s.173(1) 14d/17d filing; added `CUSTODY_LATE_BREACH` advisory flag. |
+| `sql/03_logic/views_fyp_hierarchy_b.sql` | Updated `challans_filed` to count distinct court-filed Challans. |
+| `sql/03_logic/views_a.sql` | Added `post_code`, `old_value`, `new_value` to `dbo.v_auditor_activity` so `/api/audit` works under least-privilege `r_app` without lifting `DENY SELECT ON dbo.audit_logs`. |
+| `sql/03_logic/procedures_app_b.sql` | Updated `sp_app_login` & `sp_admin_list_users` to expose Prosecution Service identity (`prosecutor_rank`, `prosecutor_office`, `prosecutor_bar_license`, `station_name = NULL`). |
+| `sql/05_security/grants_cv_app.sql` | Added least-privilege `SELECT`/`EXECUTE` grants to `r_app` on new tables, function `fn_add_working_days`, and `sp_reassign_prosecutor`. |
 
-### Member C Files Adjusted (Minimal & Strictly Documented)
-| File | Why Adjustment Was Required |
-| :--- | :--- |
-| `sql/03_logic/procedures_c.sql` | Extended `sp_record_statement` with optional `@magistrate_order_ref` and automatic `recorded_by_authority` (`'Police IO (CrPC s.161)'` vs `'Judicial Magistrate (CrPC s.164)'`) + `logged_by_officer_id` so judicial s.164 confessions are never misattributed to police officers. All existing callers remain 100% backward compatible. |
-| `sql/06_tests/test_s10_close_case_c.sql` | Updated Case 6 (New Anarkali PS, City Division) closure test to use in-scope `SHO New Anarkali (23)` instead of Model Town Division's `SP (5)`, and execute the lawful 7-stage s.173 + Public Prosecutor filing chain before closing Case 6. |
-
-### Legacy SQL Tests Updated to Match Authentic Rules (Zero Rules Weakened)
-- `test_phase1_ranks.sql`, `test_phase3_fir_review_b.sql`, `test_phase4_summons_b.sql`, `test_phase5_custody_b.sql`, `test_phase6_final_reports_b.sql`, `test_phase8_court_b.sql`, `test_phase10_pakistan_b.sql`, `test_phase11_permissions_b.sql`, `test_phase12_fyp_hierarchy_b.sql`, `test_phase13_fyp_b.sql`, `test_phase1_permissions.sql`, `test_phase3_schema.sql`, `test_requirements_audit_1_to_5.sql`, `test_station_correction_b.sql`, `test_change_status_b.sql`.
-
----
-
-## 3. Express API & React Frontend Changes
-
+### Backend API, Redesigned Digital Case Dossier UI & Runtime Bug Fixes
 | File | Summary of Changes |
 | :--- | :--- |
-| `report_app/api.js` | Added Prosecutor endpoints (`/prosecutors`, `/prosecution/queue`, `/final-reports/:id/submit-prosecution`, `/prosecution/:reviewId/review`, `/final-reports/:id/resubmit-prosecution`, `/final-reports/:id/file-court`), Judicial Disposition endpoint (`/cases/:id/judicial-disposition`), returned `code: 50601` on 0-section FIR pre-check, wired new custody/remand/bail/statement/hierarchy/police-post/prosecutor fields across routes. |
-| `report_app/routes_fyp_b.js` | Added `GET /api/transfers/boards` and `POST /api/transfers/:id/recommend`; updated `getHeaderAndEtag` for FR-34 6-column `v_citizen_case_tracker`. |
-| `report_app/check_api.js` & `report_app/check_roles.js` | Updated station counts (`11`), added `sdpo.gulberg` and `adpp.lahore` role matrices, aligned Division/Circle scope guards with official Lahore Directory (`360/360` checks across `22` accounts). |
-| `report_app/client/src/App.jsx` & `Login.jsx` | Added Public Prosecutor (`PROSECUTOR`) dashboard header/wing badge and updated synthetic demo login reference list. |
-| `report_app/client/src/pages/Dashboard.jsx` | Built complete **Public Prosecutor Dashboard** (3-day scrutiny queue, Return/Accept/File modals), upgraded **Article 18A Standing Board** UI to 2-step Board Recommendation → Competent Authority Order, updated Challan SLA labels, fixed missing `PfsaQueue` and `PrintDocuments` runtime imports. |
-| `report_app/client/src/pages/CaseDetail.jsx` | Added 7-stage s.173 + Public Prosecutor scrutiny trail & actions, **Judicial Disposition** card & modal, per-suspect independent `custody_state`/`bail_state`/`judicial_outcome` display, mandatory remand `court_order_no`, jail/release exit inputs, bail order/surety/judge fields, s.161 vs Judicial Magistrate s.164 attribution badges, and 2-step Art. 18A board workflow. |
-| `report_app/client/src/pages/Hierarchy.jsx` | Displayed 11-of-84 representative Lahore disclaimer, 10 official circles, Police Posts (Chaukis) table, and 12 ranks with distinct ASP/DSP BPS-17 & cadre column. |
-| `report_app/client/src/pages/Incidents.jsx` | Added FIR delay explanation input, cognizable section guard, and PIN-only receipt confirmation text. |
-| `report_app/client/src/PrintDocuments.jsx`, `locales/ur.js`, `styles.css` | Updated printable 7-stage Challan cover sheet, added Urdu translations for new compliance labels, fixed `.cv-dossier-panel` CSS animation fill-mode to prevent fixed modal clipping. |
+| `report_app/api.js` | Mapped SQL `50607` → HTTP `403`; queried `v_auditor_activity` only in `/audit` (fixing `500` under `r_app`); passed `date`, `canReadCase`, `DT` into `routes_fyp_c` (fixing `500` on `/cases/:id/watchlist`, `/warrants`, `/proclaimed-offenders`); added `POST /prosecution/:reviewId/reassign`, PCPSA s.9(6) params, multi-suspect `judicialDispositions` & `challanSla` on `GET /cases/:id`, and API-level order-ref validation. |
+| `report_app/routes_fyp_b.js` | Mapped `50607` → `403`; wired `deadline_unit` & `filed_date` on Art. 18A routes and historical SLA columns on `/analytics/challan-sla`. |
+| `report_app/client/src/pages/CaseDetail.jsx` & `styles.css` | Redesigned into a clean **Digital Case Dossier** workspace: compact navy/gold header with breadcrumb, context-aware Primary Action & `Actions ▾` menu, 5-stage legal lifecycle (`FIR → Investigation → Prosecution → Court → Disposition`) + associated parallel workflow chips, **6 horizontal tabs** (`Overview`, `Investigation`, `Evidence`, `Custody & Bail`, `Prosecution`, `Court`) replacing the second full-height sidebar, 2-column Overview, Historical SLA banner, PCPSA s.9(6) & Reassignment audit trail, separate **Individual Suspect Verdicts** vs. **Whole-Case Judicial Disposition** UI, immutable judicial orders history, guarded `<CasePoBanner>`, clean Urdu RTL & mobile (`390×844`) responsive layout. |
+| `report_app/client/src/pages/Dashboard.jsx` | Fixed runtime crash (`ReferenceError: hasAny is not defined` on SDPO/DSP/SP/DIG dashboards); added prosecutor assignment ownership check, PCPSA s.9(6) fields, and DDPP Reassign modal. |
+| `report_app/client/src/App.jsx`, `Login.jsx`, `locales/ur.js` | Displayed independent Public Prosecution Service topbar identity (`station_name = NULL`), fixed duplicate `ASP ASP` rank prefix, updated login copy for Punjab Police & Public Prosecution Service, and added Urdu translations for new dossier controls. |
+| `report_app/check_roles.js` & `check_compliance.js` | Expanded RBAC matrix to **24 accounts / 384 checks** (adding `ddpp.lahore` & `adpp.cantt` cross-division guard) and extended compliance E2E suite to **33 checks** (`9.1–9.7`). |
+| `sql/06_tests/*.sql` | Aligned all legacy suites (`test_phase5/6/8/10/11/13/15`, `test_phase2_security`, `test_requirements_audit_1_to_5`, `test_review_duplicate_b`, `test_s5/s6/s7/s10`) so **43 / 43 SQL test suites pass cleanly** without weakening a single statutory guard. |
 
 ---
 
-## 4. Documentation Created & Updated
-
-- **Created:** `docs/PAKISTAN_POLICE_COMPLIANCE.md`, `docs/FINAL_EVALUATION_REPORT.md`, `docs/VIVA_PREPARATION.md`, `docs/DEMO_SCRIPT.md`, `docs/TEST_VERIFICATION_REPORT.md`, `docs/FINAL_CHANGELOG.md`.
-- **Updated:** `docs/police_hierarchy.md`, `docs/case_workflow.md`, `docs/test_order.md`, `docs/seed_counts.md`.
+## 2. Prior Compliance Milestone Summary (`a272e12` — Preserved)
+- Verified Punjab Police BPS-7..22 scales and distinct `ASP` (PSP/CSS) & `DSP` (Provincial) both at BPS-17 (`00_seed_ranks.sql`, `47_pakistan_compliance_schema.sql`, `27_seed_pakistan_compliance.sql`).
+- Corrected Lahore Directory mappings across 6 Divisions, 10 official SDPO Circles, 11 representative stations (out of 84), Old vs. New Anarkali, Defence Area (A), Police Posts, and 11/11 wing-pure SHO vs. IC_INV pairs.
+- Added Public Prosecutor workflow (`dbo.prosecutors`, `dbo.prosecution_reviews`), 7-stage s.173 gatekeeping (`50602–50606`), zero-section FIR block (`50601`), CrPC Second Schedule fixes (`PPC 420` bailable, `337-A(i)` vs `337-A(ii)`), 3-member Art. 18A Standing Boards, CrPC s.161 vs. s.164 authority separation (`50625`), and FR-34 status-only Citizen E-Tag tracker.

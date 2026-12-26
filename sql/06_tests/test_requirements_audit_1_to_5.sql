@@ -40,7 +40,8 @@ DECLARE @login TABLE (
   user_id INT, username VARCHAR(50), officer_id INT, role_id INT, password_hash VARCHAR(255), password_algo VARCHAR(20),
   role_name VARCHAR(50), full_name VARCHAR(100), badge_number VARCHAR(20), branch VARCHAR(20), wing VARCHAR(20),
   office_location VARCHAR(200), duty_status VARCHAR(20), rank_id INT, rank_name VARCHAR(50), rank_code VARCHAR(15),
-  rank_level TINYINT, is_gazetted BIT, designation_id INT, designation_name VARCHAR(60), designation_code VARCHAR(20),
+  rank_level TINYINT, is_gazetted BIT, prosecutor_id INT, prosecutor_rank VARCHAR(60), prosecutor_office VARCHAR(150),
+  prosecutor_bar_license VARCHAR(50), prosecutor_division_id INT, designation_id INT, designation_name VARCHAR(60), designation_code VARCHAR(20),
   station_id INT, station_name VARCHAR(100), sub_division_id INT, sub_division_name VARCHAR(100), sdpo_office_address VARCHAR(255),
   division_id INT, division_name VARCHAR(100), district_id INT, district_name VARCHAR(100), province_name VARCHAR(100),
   beat_area_id INT, beat_area_name VARCHAR(100), visibility_scope VARCHAR(20)

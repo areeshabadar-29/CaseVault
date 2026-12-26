@@ -1,36 +1,51 @@
 # CaseVault
 
-Punjab Police case-management database and web application built on **Microsoft SQL Server (T-SQL)**, Node.js/Express, and React (`report_app/`).
+Punjab Police & Independent Public Prosecution case-management database and full-stack web application built on **Microsoft SQL Server (T-SQL)**, **Node.js / Express**, and **React / Vite** (`report_app/`).
+
+> **Academic Scope Statement:** CaseVault models the criminal-case lifecycle of **Punjab Police** in **Capital City Police District Lahore** (`1,772 km²`, 6 Divisions, 10 official SDPO Circles, **11 representative police stations out of ~84**, and 6 Police Posts / Chaukis) alongside the independent **Punjab Public Prosecution Service (PCPSA 2006)**. All demo accounts, officers, prosecutors, citizens, and court references are **synthetic academic datasets**.
+
+---
+
+## Verified Database Architecture (`build_all.sql` — 139 Scripts)
+- **66** normalized user tables (`66` primary keys, **190** foreign keys, **136** CHECK constraints, **33** UNIQUE constraints)
+- **42** views (including `v_case_summary`, `v_citizen_case_tracker`, `v_challan_sla_scorecard`, `v_prosecution_queue`, `v_auditor_activity`, `v_system_flags`, `v_lahore_command_hierarchy`)
+- **75** stored procedures (`SET XACT_ABORT ON`, savepoint-safe transactions, `UPDLOCK/HOLDLOCK` concurrency control)
+- **20** user-defined functions (including `fn_officer_can_in_station` and `fn_add_working_days` with `dbo.public_holidays`)
+- **64** active triggers (`0` disabled) enforcing immutability, workflow gates, dual-wing separation, and JSON `old_value`/`new_value` audit snapshots
+- **144** indexes (`66` clustered PKs + `78` non-clustered/filtered indexes)
+
+---
 
 ## Requirements
-- **Microsoft SQL Server** (Express or Developer Edition) and the `sqlcmd` CLI tool
+- **Microsoft SQL Server** (Express or Developer Edition; Mixed Mode SQL auth enabled for `cv_app`) and the `sqlcmd` CLI tool
 - **Node.js 18+** (for the Express API and React web app in `report_app/`)
 
 ## Database Build
-Run from the repository root (replace `localhost` with your instance name, e.g. `.\SQLEXPRESS`):
+Run from the repository root (replace `.\SQLEXPRESS` with your instance name):
+
+> **Warning:** `build_all.sql` drops and recreates the target database. Always back up any live presentation database before rebuilding, or build into a separate disposable database when running automated test suites.
 
 ```powershell
-sqlcmd -S localhost -E -C -b -I -i build_all.sql
+sqlcmd -S .\SQLEXPRESS -E -C -b -I -i build_all.sql
 ```
 
-- The `-I` switch (`QUOTED_IDENTIFIER ON`) is required because filtered unique indexes (such as `persons.national_id`) require it.
-- All schema, seed, logic, view, trigger, index, and security files are idempotent and run in deterministic order (seeds run before triggers).
+- The `-I` switch (`QUOTED_IDENTIFIER ON`) is required for filtered unique indexes and persisted computed columns.
+- All 139 schema, seed, logic, view, trigger, index, and security scripts execute in deterministic dependency order.
 
 ## Least-Privilege App Login (`cv_app` / `r_app`) Setup
-`build_all.sql` runs `sql/05_security/grants_cv_app.sql`, which creates the least-privilege server login `cv_app` and database role `r_app` with:
-- `EXECUTE` only on the audited stored procedures and `dbo.fn_officer_can` / `dbo.fn_get_setting_int`
-- `SELECT` only on the audited views (including `dbo.v_case_summary` and `dbo.v_incident_etags`) and read-only lookup/operational tables
-- **Zero** direct `INSERT`/`UPDATE`/`DELETE` table grants (all writes go through stored procedures)
-- Explicit `DENY SELECT, INSERT, UPDATE, DELETE` on `dbo.user_accounts`, `dbo.complaint_etags`, and `dbo.audit_logs`
+`build_all.sql` executes `sql/05_security/grants_cv_app.sql` and `sql/05_security/grants_cv_app_c.sql`, configuring server login `cv_app` and database role `r_app` with:
+- `EXECUTE` only on audited stored procedures and helper functions
+- `SELECT` only on audited views (including `dbo.v_case_summary`, `dbo.v_incident_etags`, `dbo.v_auditor_activity`, `dbo.v_prosecution_queue`) and operational read tables
+- **Zero** direct `INSERT`/`UPDATE`/`DELETE` table permissions (every write routes through audited stored procedures)
+- Explicit `DENY SELECT, INSERT, UPDATE, DELETE` on `dbo.user_accounts`, `dbo.complaint_etags`, and `dbo.audit_logs` (the `/api/audit` route reads safely via `dbo.v_auditor_activity` ownership chaining)
 
-No production password is hard-coded in committed files. After running `build_all.sql`, set a strong password for `cv_app` once:
-
+Set a strong password for `cv_app` once after building:
 ```powershell
-sqlcmd -S localhost -E -C -b -I -Q "ALTER LOGIN cv_app WITH PASSWORD = '<your-strong-password>';"
+sqlcmd -S .\SQLEXPRESS -E -C -b -I -Q "ALTER LOGIN cv_app WITH PASSWORD = '<your-strong-password>';"
 ```
 
 ## Environment Variables (`report_app/.env`)
-Copy `report_app/.env.example` to `report_app/.env` and configure all variables:
+Copy `report_app/.env.example` to `report_app/.env` and configure:
 
 | Variable | Description | Example |
 | :--- | :--- | :--- |
@@ -39,7 +54,7 @@ Copy `report_app/.env.example` to `report_app/.env` and configure all variables:
 | `DB_NAME` | Database name | `casevault` |
 | `DB_USER` | Least-privilege app login | `cv_app` |
 | `DB_PASSWORD` | Password set via `ALTER LOGIN cv_app` | *(your strong password)* |
-| `SESSION_SECRET` | **Required** (>= 16 chars; app refuses to start if unset) | *(64-char random hex)* |
+| `SESSION_SECRET` | **Required** (`>= 16` chars; app refuses to start if unset) | *(64-char random hex)* |
 | `PORT` | HTTP server port | `3000` |
 
 Generate a secure `SESSION_SECRET`:
@@ -47,8 +62,8 @@ Generate a secure `SESSION_SECRET`:
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-## Running the Web App
-Terminal 1 — API & built frontend (`http://localhost:3000`):
+## Running the Web Application
+Terminal 1 — Express API & built React frontend (`http://localhost:3000`):
 ```powershell
 cd report_app
 copy .env.example .env
@@ -57,7 +72,7 @@ npm install
 node server.js
 ```
 
-Terminal 2 — React client (dev server or production build):
+Terminal 2 — React client (development server or production build):
 ```powershell
 cd report_app/client
 npm install
@@ -65,44 +80,43 @@ npm run dev      # development with Vite HMR
 # or: npm run build  (builds dist/ served directly by report_app/server.js)
 ```
 
-## Running Tests
-See [docs/test_order.md](docs/test_order.md) for the exact execution order. Quick commands:
+## Running Automated Verification Suites
+See [docs/test_order.md](docs/test_order.md) and [docs/TEST_VERIFICATION_REPORT.md](docs/TEST_VERIFICATION_REPORT.md) for full details. Quick commands against a disposable test database:
 
 ```powershell
-# 1. Fresh database build
-sqlcmd -S localhost -E -C -b -I -i build_all.sql
+# 1. SQL Verification Suites (43/43 suites in sql/06_tests/)
+sqlcmd -S .\SQLEXPRESS -d casevault_test_final -E -C -b -I -i sql/06_tests/test_phase15_pakistan_compliance.sql
+sqlcmd -S .\SQLEXPRESS -d casevault_test_final -E -C -b -I -i sql/06_tests/test_phase16_final_integrity.sql
 
-# 2. Run Phase 1-3 & FYP SQL verification suites (every test prints PASS/FAIL)
-sqlcmd -S localhost -d casevault -E -C -b -I -i sql/06_tests/test_phase1_permissions.sql
-sqlcmd -S localhost -d casevault -E -C -b -I -i sql/06_tests/test_phase2_security.sql
-sqlcmd -S localhost -d casevault -E -C -b -I -i sql/06_tests/test_phase3_schema.sql
-sqlcmd -S localhost -d casevault -E -C -b -I -i sql/06_tests/test_phase13_fyp_b.sql
-
-# 3. Live Express API & 20-account RBAC verification (with server.js running)
+# 2. Live Express API & 24-Account RBAC Verification (with server.js running under r_app)
 cd report_app
-node check_api.js
-node check_roles.js
+node check_api.js        # 37/37 read, audit view, hierarchy & periodic report endpoints
+node check_roles.js      # 384/384 RBAC, scope, summary-only & Beat-area checks across 24 demo accounts
+node check_compliance.js # 33/33 end-to-end compliance, multi-suspect, PCPSA s.9(6) & Art. 18A checks
 ```
 
-## Documentation
-- [docs/police_hierarchy.md](docs/police_hierarchy.md) — 19 posts, 6 Lahore divisions, circles, stations, dual-wing chains & permission matrix
-- [docs/data_dictionary.md](docs/data_dictionary.md) — Tables, columns, constraints, and views
-- [docs/test_order.md](docs/test_order.md) — Full SQL, API, and frontend test guide
-- [docs/conventions.md](docs/conventions.md) — Coding and schema conventions
+## Documentation Index
+- [docs/PAKISTAN_POLICE_COMPLIANCE.md](docs/PAKISTAN_POLICE_COMPLIANCE.md) — Verified legal references, Lahore Directory reconciliation, statutory vs. SOP vs. academic scope
+- [docs/FINAL_EVALUATION_REPORT.md](docs/FINAL_EVALUATION_REPORT.md) — Comprehensive DBMS audit, rubric scoring, architecture review & known limitations
+- [docs/TEST_VERIFICATION_REPORT.md](docs/TEST_VERIFICATION_REPORT.md) — Exact live SQL, API, least-privilege `r_app`, and headless Chromium browser E2E test results
+- [docs/FINAL_CHANGELOG.md](docs/FINAL_CHANGELOG.md) — Complete itemized changelog across SQL, API, React Digital Case Dossier UI, tests & docs
+- [docs/VIVA_PREPARATION.md](docs/VIVA_PREPARATION.md) — 60 professor viva questions & statutory/DBMS answers
+- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — 12–15 minute live evaluation walkthrough & synthetic demo account sheet
+- [docs/police_hierarchy.md](docs/police_hierarchy.md) — Dual-wing Lahore hierarchy, independent Public Prosecution Service, 12 ranks & 20 designations
+- [docs/case_workflow.md](docs/case_workflow.md) — 5-stage primary lifecycle, 7-stage s.173/PCPSA prosecution pipeline & error code reference (`50601–50625`)
+- [docs/seed_counts.md](docs/seed_counts.md) — Exact verified row counts across all 66 tables
+- [docs/test_order.md](docs/test_order.md) — Ordered execution guide for all 43 SQL suites, 3 API suites & React build
 
-## Ownership
-| Member | Role | Name |
-| --- | --- | --- |
-| A | Foundation and Security | (fill in) |
-| B | Legal workflow, citizen E-Tag tracker, printable documents, Challan SLA, AI section assistant (B1 to B5) | (fill in) |
-| C | Forensics (PFSA), warrants and PO watch-list, SHA-256 integrity verifier, Urdu/RTL interface, mobile Beat view with GPS and voice (C1 to C5) | (fill in) |
+## Team Contributions (From Git History)
+| Member | Contributor | Focus Areas |
+| :---: | :--- | :--- |
+| **A** | Umm-e-Aimen | Core relational schema, indexes, SQL Server logins/roles, auditor/analytics views & core security tests |
+| **B** | areeshabadar-29 | Punjab Police dual-wing Lahore hierarchy, RBAC engine, FIR/custody/remand/bail/s.173/Art. 18A/Public Prosecutor procedures & triggers, E-Tag tracker, historical Challan SLA, AI section assistant, Express API, redesigned Digital Case Dossier UI & compliance test suites |
+| **C** | Manahil Amin | Evidence & Malkhana chain-of-custody, officer leave cover, s.161/s.164 statements, PFSA forensics, Warrants & Proclaimed Offenders, SHA-256 integrity verification, Urdu/RTL localization & mobile beat view |
 
-Rules: see [docs/conventions.md](docs/conventions.md). Work reaches `main` only through a pull request.
-
-### Troubleshooting: slow screens or "Timeout: Request failed to complete"
-SQL Server Express on a low-memory laptop can starve heavy queries (`RESOURCE_SEMAPHORE`). Fix once per machine, then restart SQL Server:
+### Troubleshooting: SQL Server Express Memory Tuning
+If SQL Server Express on a low-memory laptop experiences query memory pressure (`RESOURCE_SEMAPHORE`), configure once and restart the SQL Server service:
 ```powershell
 sqlcmd -S .\SQLEXPRESS -E -C -Q "EXEC sp_configure 'show advanced options',1; RECONFIGURE; EXEC sp_configure 'min server memory (MB)',768; EXEC sp_configure 'max server memory (MB)',1400; RECONFIGURE;"
 sqlcmd -S .\SQLEXPRESS -d casevault -E -C -Q "ALTER DATABASE casevault SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE; EXEC sp_updatestats;"
 ```
-The API pool and the 60-second request timeout are set in `report_app/server.js`.

@@ -154,7 +154,7 @@ DECLARE @m_st_before INT = (SELECT status_id FROM dbo.cases WHERE case_id = @m_c
 DECLARE @m_st_after INT;
 BEGIN TRANSACTION;
 EXEC dbo.sp_record_bail_application @m_case, @m_part, 'Post-arrest', 3, '2026-12-01', @m_sho, 'Filed in LHC', @bail OUTPUT;
-EXEC dbo.sp_record_bail_decision @bail, 'Granted', @m_sho, '2026-12-05', 'High Court granted bail on further inquiry';
+EXEC dbo.sp_record_bail_decision @bail, 'Granted', @m_sho, '2026-12-05', 'High Court granted bail on further inquiry', 'BAIL-HC-2026-157';
 SELECT @m_st_after = status_id FROM dbo.cases WHERE case_id = @m_case;
 SELECT @n = COUNT(*) FROM dbo.bail_records WHERE bail_id = @bail AND decision = 'Granted';
 SET @err = 0;
@@ -310,9 +310,9 @@ EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint f
 EXEC dbo.sp_forward_final_report @fr, 70;
 EXEC dbo.sp_check_final_report @fr, 68;
 EXEC dbo.sp_approve_final_report @fr, 62;
-EXEC dbo.sp_submit_to_prosecution @fr, 1, 62, @p10rev OUTPUT;
-EXEC dbo.sp_prosecutor_review_report @p10rev, 'Accepted for Filing', 78, NULL, 'Cancellation scrutinized under PCPSA s.9';
-EXEC dbo.sp_file_report_in_court @fr, 78, 1, 'DPP-P10-510A';
+EXEC dbo.sp_submit_to_prosecution @fr, 2, 62, @p10rev OUTPUT;
+EXEC dbo.sp_prosecutor_review_report @p10rev, 'Accepted for Filing', 79, NULL, 'Cancellation scrutinized under PCPSA s.9';
+EXEC dbo.sp_file_report_in_court @fr, 79, 1, 'DPP-P10-510A';
 BEGIN TRY EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'Try closing before Magistrate order', 'Withdrawn'; END TRY
 BEGIN CATCH SET @err_no_mag = ERROR_NUMBER(); END CATCH
 IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
@@ -323,9 +323,9 @@ EXEC dbo.sp_prepare_final_report 6, 'Cancellation Recommended', 12, 'Complaint f
 EXEC dbo.sp_forward_final_report @fr, 70;
 EXEC dbo.sp_check_final_report @fr, 68;
 EXEC dbo.sp_approve_final_report @fr, 62;
-EXEC dbo.sp_submit_to_prosecution @fr, 1, 62, @p10rev OUTPUT;
-EXEC dbo.sp_prosecutor_review_report @p10rev, 'Accepted for Filing', 78, NULL, 'Cancellation scrutinized under PCPSA s.9';
-EXEC dbo.sp_file_report_in_court @fr, 78, 1, 'DPP-P10-510B';
+EXEC dbo.sp_submit_to_prosecution @fr, 2, 62, @p10rev OUTPUT;
+EXEC dbo.sp_prosecutor_review_report @p10rev, 'Accepted for Filing', 79, NULL, 'Cancellation scrutinized under PCPSA s.9';
+EXEC dbo.sp_file_report_in_court @fr, 79, 1, 'DPP-P10-510B';
 EXEC dbo.sp_record_magistrate_decision @fr, 'Accepted', 70, NULL, 'Magistrate approved cancellation', 1, 'JM-P10-510B';
 EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'Closed after Magistrate order', 'Withdrawn';
 SELECT @st_closed = status_id FROM dbo.cases WHERE case_id = 6;
@@ -369,6 +369,7 @@ DECLARE @login TABLE (
   role_name VARCHAR(50), full_name VARCHAR(100), badge_number VARCHAR(20),
   branch VARCHAR(20), wing VARCHAR(20), office_location VARCHAR(200), duty_status VARCHAR(20),
   rank_id INT, rank_name VARCHAR(50), rank_code VARCHAR(15), rank_level TINYINT, is_gazetted BIT,
+  prosecutor_id INT, prosecutor_rank VARCHAR(60), prosecutor_office VARCHAR(150), prosecutor_bar_license VARCHAR(50), prosecutor_division_id INT,
   designation_id INT, designation_name VARCHAR(60), designation_code VARCHAR(20),
   station_id INT, station_name VARCHAR(100),
   sub_division_id INT, sub_division_name VARCHAR(100), sdpo_office_address VARCHAR(255),
@@ -383,7 +384,7 @@ INSERT @login EXEC dbo.sp_app_login 'clerk.gulberg';
 
 SELECT @n = COUNT(*) FROM @login
 WHERE (designation_code = 'SHO'      AND visibility_scope = 'Station'      AND district_name = 'Lahore')
-   OR (designation_code = 'SDPO'     AND visibility_scope = 'Sub-Division' AND sub_division_name = 'Cantt Circle')
+   OR (designation_code = 'SDPO'     AND visibility_scope = 'Sub-Division' AND sub_division_name = 'Barki Circle')
    OR (designation_code = 'CPO'      AND visibility_scope = 'District'     AND is_gazetted = 1)
    OR (designation_code IN ('MOHARRIR','FDO') AND visibility_scope = 'Station');
 INSERT @r VALUES ('7.1 sp_app_login returns rank, designation, sub-division, district, and visibility_scope for all roles',

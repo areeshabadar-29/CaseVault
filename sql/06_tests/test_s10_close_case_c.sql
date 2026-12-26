@@ -67,9 +67,9 @@ BEGIN TRY
   EXEC dbo.sp_forward_final_report @p6fr, 70;
   EXEC dbo.sp_check_final_report @p6fr, 68;
   EXEC dbo.sp_approve_final_report @p6fr, 62;
-  EXEC dbo.sp_submit_to_prosecution @p6fr, 1, 62, @p6rev OUTPUT;
-  EXEC dbo.sp_prosecutor_review_report @p6rev, 'Accepted for Filing', 78, NULL, 'Untraced report scrutinized under PCPSA s.9';
-  EXEC dbo.sp_file_report_in_court @p6fr, 78, 1, 'DPP-S10-C6';
+  EXEC dbo.sp_submit_to_prosecution @p6fr, 2, 62, @p6rev OUTPUT;
+  EXEC dbo.sp_prosecutor_review_report @p6rev, 'Accepted for Filing', 79, NULL, 'Untraced report scrutinized under PCPSA s.9';
+  EXEC dbo.sp_file_report_in_court @p6fr, 79, 1, 'DPP-S10-C6';
   EXEC dbo.sp_record_magistrate_decision @p6fr, 'Accepted', 70, NULL, 'Magistrate accepted untraced report', 1, 'JM-S10-C6';
   EXEC dbo.sp_change_case_status 6, 'Closed', 23, 'S10: all evidence has a disposition, case solved', 'Solved';
   INSERT #r (test_name, expected, actual) VALUES ('C1 SHO New Anarkali closes case 6', 'ok', 'ok');

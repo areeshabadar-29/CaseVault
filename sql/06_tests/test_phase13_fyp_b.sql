@@ -306,11 +306,11 @@ BEGIN
   BEGIN TRANSACTION;
     DECLARE @mtid INT;
     DECLARE @m_sho INT = (SELECT sho_officer_id FROM dbo.cases WHERE case_id = @murder_no_jit);
-    -- Request without pre-assigning to_officer_id, then attempt approving with SI (Officer 3, rank_level 4)
+    -- Request without pre-assigning to_officer_id, then attempt approving with Investigation Wing SI (Officer 2 Ayesha Khan, rank_level 4)
     EXEC dbo.sp_request_investigation_transfer @murder_no_jit, 'Complainant', 'Murder rank guard test', @m_sho, NULL, @mtid OUTPUT;
     EXEC dbo.sp_record_board_recommendation @mtid, 'Recommend Approve', 5, 'Board deliberation for murder rank guard test';
     BEGIN TRY
-      EXEC dbo.sp_decide_investigation_transfer @mtid, 'Approved', 62, 'Attempt assigning SI to Murder case', 3;
+      EXEC dbo.sp_decide_investigation_transfer @mtid, 'Approved', 62, 'Attempt assigning SI to Murder case', 2;
     END TRY
     BEGIN CATCH
       SET @e_murder = ERROR_NUMBER();
@@ -360,7 +360,7 @@ INSERT @r VALUES (
   CONCAT('cases=', @sla_total, ', divs=', @sla_divs, ', stations=', @sla_stns)
 );
 
--- B4.2 Every row has non-negative days_since_fir and exact CrPC s.173 SLA band classification using REAL court_submitted_at (0 invalid rows)
+-- B4.2 Every row has non-negative days_since_fir and exact CrPC s.173 historical SLA band classification using REAL first_court_submitted_at (0 invalid rows)
 DECLARE @sla_bad INT;
 SELECT @sla_bad = COUNT(*)
 FROM dbo.v_challan_sla_scorecard
@@ -369,6 +369,8 @@ WHERE days_since_fir < 0
      N'Filed in Court On Time (<=14d)',
      N'Interim Filed Within 17d',
      N'Filed in Court Late (>14d)',
+     N'Overdue (>17d) - Under Prosecutor',
+     N'Overdue (>17d) - Returned by Prosecutor',
      N'Under Prosecutor Scrutiny',
      N'Returned by Prosecutor',
      N'Accepted - Pending Court Filing',
@@ -377,13 +379,13 @@ WHERE days_since_fir < 0
      N'Interim Window (15-17d)',
      N'Overdue (>17d)'
    )
-   OR (court_submitted_at IS NOT NULL AND days_since_fir <= 14 AND sla_code <> 'SUBMITTED_ON_TIME')
-   OR (court_submitted_at IS NOT NULL AND days_since_fir > 17  AND sla_code <> 'SUBMITTED_LATE')
-   OR (court_submitted_at IS NULL AND ISNULL(prosecution_status, 'Not Submitted') IN ('Under Scrutiny','Accepted for Filing') AND sla_code <> 'UNDER_PROSECUTION')
-   OR (court_submitted_at IS NULL AND ISNULL(prosecution_status, 'Not Submitted') = 'Returned for Correction' AND sla_code <> 'RETURNED_PROSECUTOR')
-   OR (court_submitted_at IS NULL AND ISNULL(prosecution_status, 'Not Submitted') NOT IN ('Under Scrutiny','Accepted for Filing','Returned for Correction') AND days_since_fir <= 14 AND sla_code <> 'OPEN_ON_TRACK')
-   OR (court_submitted_at IS NULL AND ISNULL(prosecution_status, 'Not Submitted') NOT IN ('Under Scrutiny','Accepted for Filing','Returned for Correction') AND days_since_fir BETWEEN 15 AND 17 AND sla_code <> 'INTERIM_WINDOW')
-   OR (court_submitted_at IS NULL AND ISNULL(prosecution_status, 'Not Submitted') NOT IN ('Under Scrutiny','Accepted for Filing','Returned for Correction') AND days_since_fir > 17 AND sla_code <> 'OVERDUE');
+   OR (first_court_submitted_at IS NOT NULL AND statutory_deadline_met = 1 AND sla_code <> 'SUBMITTED_ON_TIME')
+   OR (first_court_submitted_at IS NOT NULL AND statutory_deadline_met = 0 AND sla_code <> 'SUBMITTED_LATE')
+   OR (first_court_submitted_at IS NULL AND elapsed_days_since_fir > 17 AND sla_code <> 'OVERDUE')
+   OR (first_court_submitted_at IS NULL AND elapsed_days_since_fir <= 17 AND ISNULL(prosecution_status, 'Not Submitted') IN ('Under Scrutiny','Accepted for Filing') AND sla_code <> 'UNDER_PROSECUTION')
+   OR (first_court_submitted_at IS NULL AND elapsed_days_since_fir <= 17 AND ISNULL(prosecution_status, 'Not Submitted') = 'Returned for Correction' AND sla_code <> 'RETURNED_PROSECUTOR')
+   OR (first_court_submitted_at IS NULL AND elapsed_days_since_fir <= 14 AND ISNULL(prosecution_status, 'Not Submitted') NOT IN ('Under Scrutiny','Accepted for Filing','Returned for Correction') AND sla_code <> 'OPEN_ON_TRACK')
+   OR (first_court_submitted_at IS NULL AND elapsed_days_since_fir BETWEEN 15 AND 17 AND ISNULL(prosecution_status, 'Not Submitted') NOT IN ('Under Scrutiny','Accepted for Filing','Returned for Correction') AND sla_code <> 'INTERIM_WINDOW');
 INSERT @r VALUES (
   'B4.2 v_challan_sla_scorecard days_since_fir & SLA bands match real court_submitted_at CrPC s.173 rules with 0 misclassifications',
   CASE WHEN @sla_bad = 0 THEN 'PASS' ELSE 'FAIL' END,
